@@ -4,7 +4,7 @@
 
 **0.5.0 测试版** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-[下载 Android 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md)
+[下载 Android 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md) · [开发交接与下一步](docs/HANDOFF.md)
 
 | 资料库 | 套索选择与编辑 |
 | --- | --- |
