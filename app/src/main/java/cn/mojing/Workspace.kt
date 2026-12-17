@@ -1,0 +1,281 @@
+package cn.mojing
+
+import android.app.Application
+import android.net.Uri
+import androidx.room.withTransaction
+import cn.mojing.core.Box
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import cn.mojing.data.*
+import cn.mojing.editor.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class Workspace(app:Application):AndroidViewModel(app) {
+    private val database=Library.open(app)
+    private val uiLifetime=viewModelScope.coroutineContext.job
+    // The final Activity may go away before Room has finished a stroke. Complete queued
+    // edits on an independent scope and close Room only after all observers have stopped.
+    private val edits=SupervisorJob()
+    private val editingScope=CoroutineScope(edits+Dispatchers.Main.immediate)
+    internal val released=CompletableDeferred<Unit>()
+    override fun onCleared() {
+        listOfNotNull(session.value,secondary.value).forEach { it.flush(); it.close() }
+        edits.complete()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                joinAll(uiLifetime,edits)
+                database.close()
+                released.complete(Unit)
+            } catch(e:Exception) {
+                released.completeExceptionally(e)
+                android.util.Log.e("Mojing","关闭资料库失败",e)
+            }
+        }
+        super.onCleared()
+    }
+    private val catalog=database.catalog()
+    private val preferences=PreferencesStore(app)
+    private val files=Originals(app,catalog)
+    private val archive=Archive(app,database)
+    val transfer=MutableStateFlow<String?>(null)
+    fun annotatedPdf(uri:Uri,id:String)=transition {
+        if (session.value!=null) return@transition
+        try {
+            val pages=PdfExport(getApplication(),catalog).export(id,uri) { transfer.value=it }
+            message.value="已另存 $pages 页 PDF，原件和可编辑笔迹保留在墨境中。"
+        } catch(e:Exception) {
+            if(e is CancellationException) throw e
+            message.value="导出失败，原件仍保留。请勿使用本次生成的文件。"+e.shortReason()
+        } catch(e:LinkageError) {
+            message.value="此文档使用了不支持的 PDF 特性，原件仍保留。请改用导出工程。"
+        } finally { transfer.value=null }
+    }
+    fun backup(uri:Uri,root:String?)=transition {
+        transfer.value="正在导出，请保持应用打开"
+        try {
+            val n=archive.export(uri,root)
+            message.value="已导出 $n 份文档，包含笔迹和编辑历史。"
+        } catch(e:Exception) {
+            if (e is CancellationException) throw e
+            message.value="导出未完成，请勿使用本次生成的文件。"+e.shortReason()
+        } finally { transfer.value=null }
+    }
+    fun setBackupFolder(uri:Uri?)=transition {
+        val old=preferences.options.first().backup
+        val next=uri?.toString().orEmpty()
+        withContext(Dispatchers.IO) {
+            val folder=uri?.let { LocalTree(getApplication(),it) }
+            folder?.grant()
+            try {
+                preferences.backup(if(next==old.tree) old else BackupLocation(next))
+            } catch(e:Exception) {
+                if(old.tree!=next && e !is CancellationException) folder?.release()
+                throw e
+            }
+            if(old.tree.isNotEmpty() && old.tree!=next) LocalTree(getApplication(),Uri.parse(old.tree)).release()
+        }
+        message.value=if(uri==null) "已关闭自动备份，原有备份文件保留。"
+            else "已设置备份目录。每天首次从编辑器返回资料库时自动备份，也可在设置中立即备份。"
+    }
+    fun backupNow()=transition { dailyBackup(true) }
+    private suspend fun dailyBackup(force:Boolean) {
+        val target=preferences.options.first().backup
+        if(target.tree.isEmpty() || (!force && !target.due())) return
+        transfer.value="正在自动备份资料库，请保持应用打开"
+        try {
+            val n=DailyBackup(archive).save(LocalTree(getApplication(),Uri.parse(target.tree))) {
+                transfer.value="正在回读并校验备份"
+            }
+            preferences.backup(target.copy(verifiedAt=System.currentTimeMillis()))
+            if(force) message.value="已备份并校验 $n 份文档。"
+        } catch(e:Exception) {
+            if(e is CancellationException) throw e
+            message.value="自动备份未完成，本地资料库保留。请检查可用空间或重选目录后重试。"+e.shortReason()
+        } finally { transfer.value=null }
+    }
+    fun restore(uri:Uri)=transition {
+        transfer.value="正在校验并恢复，请保持应用打开"
+        try {
+            val n=archive.import(uri)
+            message.value="已恢复 $n 份文档。可在「恢复」文件夹中查看，原笔记保留。"
+        } catch(e:Exception) {
+            if (e is CancellationException) throw e
+            message.value="恢复失败，原资料库已保留。请检查文件完整性和可用空间。"
+        } finally { transfer.value=null }
+    }
+    private val relations=database.relations()
+    val secondary=MutableStateFlow<Session?>(null)
+    val activeId=MutableStateFlow("")
+    data class Locate(val id:String,val area:Box,val nonce:String=uid())
+    val locate=MutableStateFlow<Locate?>(null)
+    val session=MutableStateFlow<Session?>(null)
+    val busy=MutableStateFlow(true)
+    val message=MutableStateFlow<String?>(null)
+    val brush=MutableStateFlow(Brush())
+    val inkClipboard=MutableStateFlow<cn.mojing.core.InkGroup?>(null)
+    val hiddenPdf=MutableStateFlow<String?>(null)
+    val options=preferences.options.catch { alert(it); emit(Options()) }
+        .stateIn(viewModelScope,SharingStarted.Eagerly,Options())
+    private fun <T> Flow<List<T>>.observe()=catch { alert(it) }
+        .stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
+    val documents=catalog.documents().observe()
+    val folders=catalog.folders().observe()
+    val tags=catalog.tags().observe()
+    val links=catalog.memberships().observe()
+    val pairs=relations.pairs().observe()
+    val excerpts=relations.excerpts().observe()
+    private fun alert(e:Throwable) {
+        if (e is CancellationException) throw e
+        message.value="操作失败。"+e.shortReason()
+    }
+    private fun perform(action:suspend ()->Unit) {
+        viewModelScope.launch { try { action() } catch(e:Exception) { alert(e) } }
+    }
+    private fun transition(action:suspend ()->Unit) {
+        if (busy.value) return
+        busy.value=true
+        perform { try { action() } finally { busy.value=false } }
+    }
+    init {
+        perform {
+            try {
+                val prefs=preferences.options.first()
+                if (prefs.last.isNotEmpty()) catalog.find(prefs.last)?.takeUnless { it.trash }?.let { main ->
+                    val other=if (prefs.companionId.isBlank()) null
+                        else catalog.find(prefs.companionId)?.takeUnless { it.trash || it.kind==Kind.PDF }
+                    load(main,if(main.kind==Kind.PDF) other else null)
+                }
+            } finally { busy.value=false }
+        }
+    }
+    private suspend fun prepare(d:Document):Session {
+        require(d.page in 0 until d.pages)
+        val pdf=if (d.kind==Kind.PDF) files.file(d.id) else null
+        val size=withContext(Dispatchers.IO) {
+            pdf?.openPdf()?.use { source ->
+                source.openPage(d.page).use {
+                    require(it.width in 1..1000000 && it.height in 1..1000000) { "不支持此页面尺寸" }
+                    it.width to it.height
+                }
+            } ?: (0 to 0)
+        }
+        val pose=catalog.camera(d.id,d.page)?.pose
+        return Session(d,pdf,catalog,editingScope,size.first,size.second,pose)
+    }
+    private suspend fun load(d:Document, other:Document?=null, target:Locate?=null) {
+        require(!d.trash && other?.trash!=true) { "请先从回收站恢复文档" }
+        require(other==null || (d.kind==Kind.PDF && other.kind!=Kind.PDF))
+        val old=listOfNotNull(session.value,secondary.value)
+        fun reused(doc:Document)=old.find { it.doc.id==doc.id && it.page==doc.page }
+        val main=reused(d) ?: prepare(d)
+        val side=other?.let { reused(it) ?: prepare(it) }
+        val now=System.currentTimeMillis()
+        database.withTransaction {
+            if (other!=null) {
+                relations.connect(Pairing(d.id,other.id,now))
+                catalog.opened(other.id,other.page,now)
+            }
+            catalog.opened(d.id,d.page,now)
+        }
+        preferences.last(d.id,other?.id.orEmpty())
+        old.filter { it!==main && it!==side }.forEach { it.close() }
+        if (main.doc.id!=hiddenPdf.value) hiddenPdf.value=null
+        secondary.value=side
+        session.value=main
+        activeId.value=target?.id ?: d.id
+        locate.value=target
+    }
+    fun flush() {
+        session.value?.flush()
+        secondary.value?.flush()
+    }
+    private suspend fun ready():Boolean =
+        listOfNotNull(session.value,secondary.value).all { safeToLeave(it) }
+    fun link(pdf:Document,board:Document)=transition {
+        if (ready()) load(pdf,board)
+    }
+    fun newBoard(pdf:Document,title:String)=transition {
+        if (!ready()) return@transition
+        val board=Document(name=title,kind=Kind.BOARD,folder=pdf.folder)
+        catalog.create(board)
+        load(pdf,board)
+    }
+    fun standalone(doc:Document)=transition { if (ready()) load(doc) }
+    fun jumpTo(clip:Excerpt,source:Boolean)=transition {
+        if (!ready()) return@transition
+        val pdf=checkNotNull(catalog.find(clip.pdf))
+        val board=checkNotNull(catalog.find(clip.board))
+        val target=if (source) Locate(pdf.id,clip.crop) else Locate(board.id,clip.bounds)
+        load(pdf.copy(page=clip.page),board,target)
+    }
+    fun insert(clip:Excerpt) {
+        val board=secondary.value ?: return
+        val pdf=session.value ?: return
+        if (board.doc.id!=clip.board || pdf.doc.id!=clip.pdf || pdf.page!=clip.page) return
+        board.enqueue { relations.insert(clip) }
+        activeId.value=board.doc.id
+    }
+    fun moveClip(board:Session,clip:Excerpt) {
+        if (clip.board==board.doc.id) board.enqueue { relations.move(clip.id,clip.x,clip.y) }
+    }
+    fun deleteClip(clip:Excerpt)=perform { relations.delete(clip) }
+    private suspend fun safeToLeave(s:Session):Boolean {
+        if (s.penDown) return false
+        s.flush()
+        val state=s.state.first { it.pending==0 || it.error!=null }
+        if (state.pending!=0) {
+            message.value="还有编辑未保存，请先重试保存。"
+            return false
+        }
+        return true
+    }
+    fun leave()=transition {
+        val s=session.value ?: return@transition
+        if (!ready()) return@transition
+        preferences.last("")
+        s.close()
+        secondary.value?.close()
+        secondary.value=null
+        locate.value=null
+        session.value=null
+        hiddenPdf.value=null
+        dailyBackup(false)
+    }
+    fun page(index:Int)=transition {
+        val s=session.value ?: return@transition
+        if (index in 0 until s.doc.pages && index!=s.page && safeToLeave(s))
+            load((catalog.find(s.doc.id) ?: s.doc).copy(page=index),secondary.value?.doc)
+    }
+    fun open(d:Document)=transition { load(d) }
+    fun create(name:String,k:Kind,parent:String?)=transition {
+        val d=Document(name=name,kind=k,folder=parent)
+        catalog.create(d)
+        load(d)
+    }
+    fun import(uri:Uri,parent:String?)=transition { load(files.import(uri,parent)) }
+    fun folder(name:String,parent:String?)=perform { catalog.folder(Folder(name=name,parent=parent)) }
+    fun tag(name:String)=perform { catalog.tag(Tag(name=name)) }
+    fun assign(m:Membership,active:Boolean)=perform { if (active) catalog.assign(m) else catalog.unassign(m) }
+    fun move(d:Document,f:String?)=perform { catalog.move(d.id,f) }
+    fun rename(d:Document,name:String)=perform { catalog.rename(d.id,name) }
+    fun star(d:Document)=perform { catalog.star(d.id) }
+    fun pin(d:Document)=perform { catalog.pin(d.id) }
+    fun trash(d:Document)=perform { catalog.trash(d.id) }
+    fun paper(p:Paper)=perform { (secondary.value ?: session.value)?.let { catalog.paper(it.doc.id,p) } }
+    fun theme(t:Theme)=perform { preferences.theme(t) }
+    fun grid(value:Boolean)=perform { preferences.grid(value) }
+    fun finger(value:Boolean)=perform { preferences.finger(value) }
+    fun smooth(value:Float)=perform { preferences.smooth(value) }
+    fun shortcut(key:Int,shift:Boolean):Boolean {
+        val s=secondary.value?.takeIf { it.doc.id==activeId.value } ?: session.value ?: return false
+        if (hiddenPdf.value==s.doc.id && key!=android.view.KeyEvent.KEYCODE_S) return false
+        when (key) {
+            android.view.KeyEvent.KEYCODE_Z -> s.history(!shift)
+            android.view.KeyEvent.KEYCODE_Y -> s.history(false)
+            android.view.KeyEvent.KEYCODE_S -> flush()
+            else -> return false
+        }
+        return true
+    }
+}

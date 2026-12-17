@@ -1,0 +1,88 @@
+package cn.mojing.core
+
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
+import kotlin.math.*
+
+enum class Pen { FOUNTAIN, BALL, PENCIL, MARKER }
+data class Tip(val pen: Pen, val argb: Int, val width: Float) {
+    init { require(width in .005f..10000f) }
+    fun diameter(p: Float) = width * when (pen) {
+        Pen.FOUNTAIN -> .25f + .94f * sqrt(p.coerceIn(0f,1f))
+        Pen.PENCIL -> .5f + .55f * p
+        Pen.BALL -> .94f + .08f * p
+        Pen.MARKER -> 1f
+    }
+}
+data class Dot(val x: Double, val y: Double, val pressure: Float = .6f, val ms: Int = 0) {
+    init {
+        require(abs(x) <= 1e12 && abs(y) <= 1e12 && pressure in 0f..1f && ms >= 0)
+    }
+}
+data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
+    fun touches(o: Box) = r >= o.l && b >= o.t && l <= o.r && t <= o.b
+    fun contains(o: Box) = l <= o.l && t <= o.t && r >= o.r && b >= o.b
+    fun expand(d: Double) = Box(l-d,t-d,r+d,b+d)
+    fun union(o: Box) = Box(min(l,o.l),min(t,o.t),max(r,o.r),max(b,o.b))
+    companion object {
+        fun between(a: Dot, b: Dot) = Box(min(a.x,b.x),min(a.y,b.y),max(a.x,b.x),max(a.y,b.y))
+    }
+}
+
+data class Stroke(val id: String, val tip: Tip, val points: List<Dot>) {
+    init { require(points.size in 1..InkCodec.LIMIT) }
+    val bounds: Box by lazy {
+        var l = points[0].x
+        var r = l
+        var t = points[0].y
+        var b = t
+        for (p in points) {
+            l = min(l,p.x); r = max(r,p.x); t = min(t,p.y); b = max(b,p.y)
+        }
+        Box(l,t,r,b).expand(tip.width.toDouble())
+    }
+    fun hit(a: Dot, b: Dot, radius: Double): Boolean {
+        val d = radius + tip.width * .6
+        var p = points.first()
+        for (q in points) {
+            if (near(p,a,b,d) || near(q,a,b,d) || near(a,p,q,d) || near(b,p,q,d) ||
+                (side(a,b,p)*side(a,b,q)<0 && side(p,q,a)*side(p,q,b)<0)) return true
+            p = q
+        }
+        return false
+    }
+    private fun side(a: Dot,b: Dot,p: Dot) = (p.x-a.x)*(b.y-a.y)-(p.y-a.y)*(b.x-a.x)
+    private fun near(p: Dot,a: Dot,b: Dot,d: Double): Boolean {
+        val x = b.x-a.x; val y = b.y-a.y
+        val u = (((p.x-a.x)*x+(p.y-a.y)*y)/max(x*x+y*y,1e-24)).coerceIn(0.0,1.0)
+        val dx = p.x-a.x-x*u; val dy = p.y-a.y-y*u
+        return dx*dx+dy*dy <= d*d
+    }
+}
+
+object InkCodec {
+    const val LIMIT = 60000 // keep each SQLite blob well below 2 MiB
+    private const val MAGIC = 0x4D4A494E
+    private const val HEADER = 18
+    private const val SAMPLE = 24
+    private fun crc(bytes: ByteArray) = CRC32().run { update(bytes,0,bytes.size-4); value.toInt() }
+    fun encode(s: Stroke): ByteArray {
+        val out = ByteBuffer.allocate(HEADER + SAMPLE*s.points.size + 4)
+        out.putInt(MAGIC).put(1).put(s.tip.pen.ordinal.toByte()).putInt(s.tip.argb)
+            .putFloat(s.tip.width).putInt(s.points.size)
+        for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
+        out.putInt(crc(out.array()))
+        return out.array()
+    }
+    fun decode(id: String, bytes: ByteArray): Stroke {
+        require(bytes.size >= HEADER+SAMPLE+4)
+        val buf = ByteBuffer.wrap(bytes)
+        require(buf.int == MAGIC && buf.get().toInt() == 1) { "笔迹版本不受支持" }
+        require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
+        val pen = requireNotNull(Pen.entries.getOrNull(buf.get().toInt()))
+        val tip = Tip(pen,buf.int,buf.float)
+        val n = buf.int
+        require(n in 1..LIMIT && bytes.size == HEADER+n*SAMPLE+4)
+        return Stroke(id,tip,List(n) { Dot(buf.double,buf.double,buf.float,buf.int) })
+    }
+}

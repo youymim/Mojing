@@ -1,0 +1,181 @@
+package cn.mojing.data
+
+import android.content.Context
+import androidx.room.*
+import cn.mojing.core.*
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+fun uid(): String = UUID.randomUUID().toString()
+enum class Kind { NOTE, BOARD, PDF }
+enum class Paper { PLAIN, DOTS, GRID, LINES, CREAM }
+
+@Entity(tableName="documents", indices=[Index("folder"), Index("access")])
+data class Document(
+    @PrimaryKey val id: String = uid(), val name: String, val kind: Kind,
+    val folder: String? = null, val pages: Int = 1, val page: Int = 0,
+    val sha256: String? = null, val access: Long = System.currentTimeMillis(),
+    val favorite: Boolean = false, val pinned: Boolean = false, val trash: Boolean = false,
+    val paper: Paper = if (kind==Kind.NOTE) Paper.LINES else Paper.DOTS
+)
+@Entity(tableName="folders")
+data class Folder(@PrimaryKey val id: String = uid(), val name: String, val parent: String? = null)
+@Entity(tableName="tags", indices=[Index(value=["name"], unique=true)])
+data class Tag(@PrimaryKey val id: String = uid(), val name: String)
+@Entity(tableName="document_tags", primaryKeys=["doc","tag"])
+data class Membership(val doc: String,val tag: String)
+@Entity(tableName="cameras", primaryKeys=["doc","page"])
+data class CameraRow(val doc: String,val page: Int, @Embedded val pose: Pose)
+@Entity(tableName="strokes",indices=[Index("doc","page","layer","visible","l"),Index("doc","page","visible","t")])
+data class InkRow(@PrimaryKey val id: String,val doc: String,val page: Int,
+                  @Embedded val bounds: Box,val data: ByteArray,val visible: Boolean = true,
+                  @ColumnInfo(defaultValue="'base'") val layer:String="base")
+@Entity(tableName="edits",indices=[Index("doc","page","undone","seq"),Index(value=["token"],unique=true)])
+data class Edit(@PrimaryKey(autoGenerate=true) val seq: Long=0,val token: String,
+                val doc: String,val page: Int,val draw: Boolean,val ids: String,
+                val undone: Boolean=false,val time: Long=System.currentTimeMillis(),
+                @ColumnInfo(defaultValue="''") val priorIds:String="",
+                @ColumnInfo(defaultValue="'base'") val layer:String="base")
+
+data class ExportRow(val ordinal:Long, val id:String, val data:ByteArray)
+
+@Dao
+abstract class Catalog {
+    @Query("SELECT * FROM layers WHERE doc=:doc ORDER BY rank")
+    abstract suspend fun layers(doc:String):List<Layer>
+    @Upsert abstract suspend fun putLayers(stack:List<Layer>)
+    @Query("""INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible,layer)
+        SELECT lower(hex(randomblob(16))),doc,page,l,t,r,b,data,1,:target FROM strokes
+        WHERE doc=:doc AND layer=:source AND visible=1 ORDER BY rowid""")
+    protected abstract suspend fun copyInk(doc:String,source:String,target:String)
+    @Transaction
+    open suspend fun changeLayers(doc:String,stack:List<Layer>,source:String?) {
+        validateLayers(doc,stack)
+        val old=layers(doc).ifEmpty { listOf(Layer(doc)) }
+        if(old==stack) return
+        require(old.all { l-> stack.any { it.id==l.id } })
+        if(source!=null) {
+            val dest=stack.single { it.active }.id
+            require(old.any { it.id==source } && old.none { it.id==dest })
+            copyInk(doc,source,dest)
+        }
+        putLayers(stack)
+    }
+    @Query("SELECT * FROM documents ORDER BY pinned DESC, access DESC") abstract fun documents(): Flow<List<Document>>
+    @Query("SELECT * FROM folders ORDER BY name") abstract fun folders(): Flow<List<Folder>>
+    @Query("SELECT * FROM tags ORDER BY name") abstract fun tags(): Flow<List<Tag>>
+    @Query("SELECT * FROM document_tags") abstract fun memberships(): Flow<List<Membership>>
+    @Query("SELECT * FROM documents WHERE id=:doc") abstract suspend fun find(doc: String): Document?
+    @Insert abstract suspend fun create(d: Document)
+    @Insert abstract suspend fun folder(f: Folder)
+    @Insert(onConflict=OnConflictStrategy.IGNORE) abstract suspend fun tag(t: Tag)
+    @Insert(onConflict=OnConflictStrategy.IGNORE) abstract suspend fun assign(m: Membership)
+    @Delete abstract suspend fun unassign(m: Membership)
+    @Query("UPDATE documents SET folder=:parent WHERE id=:doc") abstract suspend fun move(doc:String,parent:String?)
+    @Query("UPDATE documents SET trash=NOT trash WHERE id=:doc") abstract suspend fun trash(doc:String)
+    @Query("UPDATE documents SET favorite=NOT favorite WHERE id=:doc") abstract suspend fun star(doc:String)
+    @Query("UPDATE documents SET pinned=NOT pinned WHERE id=:doc") abstract suspend fun pin(doc:String)
+    @Query("UPDATE documents SET name=:name WHERE id=:doc") abstract suspend fun rename(doc:String,name:String)
+    @Query("UPDATE documents SET paper=:paper WHERE id=:doc") abstract suspend fun paper(doc:String,paper: Paper)
+    @Query("UPDATE documents SET access=:at, page=:p WHERE id=:doc") abstract suspend fun opened(doc:String,p:Int,at:Long)
+    @Query("SELECT * FROM cameras WHERE doc=:doc AND page=:p") abstract suspend fun camera(doc:String,p:Int): CameraRow?
+    @Upsert abstract suspend fun camera(row:CameraRow)
+    @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
+    abstract suspend fun region(doc:String,p:Int,left:Double,top:Double,right:Double,bottom:Double): List<InkRow>
+    @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1 AND layer=:layer
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
+    abstract suspend fun layerRegion(doc:String,p:Int,layer:String,left:Double,top:Double,right:Double,bottom:Double):List<InkRow>
+    @Query("SELECT DISTINCT page FROM strokes WHERE doc=:doc AND visible=1 ORDER BY page")
+    abstract suspend fun markedPages(doc:String):List<Int>
+    @Query("""SELECT rowid AS ordinal, id, data FROM strokes
+        WHERE doc=:doc AND page=:page AND visible=1 AND rowid>:after ORDER BY rowid LIMIT 16""")
+    abstract suspend fun visibleBatch(doc:String,page:Int,after:Long):List<ExportRow>
+    @Insert abstract suspend fun insertStroke(row:InkRow)
+    @Insert abstract suspend fun restoreEdit(edit:Edit)
+    @Query("SELECT * FROM cameras WHERE doc=:doc ORDER BY page")
+    abstract suspend fun cameras(doc:String):List<CameraRow>
+    @Query("SELECT * FROM strokes WHERE doc=:doc ORDER BY rowid LIMIT 128 OFFSET :offset")
+    abstract suspend fun inkBatch(doc:String,offset:Int):List<InkRow>
+    @Query("SELECT * FROM edits WHERE doc=:doc AND seq>:after ORDER BY seq LIMIT 256")
+    abstract suspend fun historyBatch(doc:String,after:Long):List<Edit>
+    @Query("SELECT id FROM tags WHERE name=:name")
+    abstract suspend fun tagId(name:String):String?
+    @Insert protected abstract suspend fun log(edit:Edit)
+    @Query("SELECT EXISTS (SELECT 1 FROM edits WHERE token=:token)") protected abstract suspend fun logged(token:String): Boolean
+    @Query("UPDATE strokes SET visible=:show WHERE id IN (:ids) AND doc=:doc AND page=:p AND layer=:layer AND visible!=:show")
+    protected abstract suspend fun visibility(doc:String,p:Int,ids:List<String>,show:Boolean,layer:String): Int
+    @Query("DELETE FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=1")
+    protected abstract suspend fun clearRedo(doc:String,p:Int,layer:String)
+    @Query("SELECT * FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=0 ORDER BY seq DESC LIMIT 1")
+    abstract suspend fun undoTop(doc:String,p:Int,layer:String="base"): Edit?
+    @Query("SELECT * FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=1 ORDER BY seq LIMIT 1")
+    abstract suspend fun redoTop(doc:String,p:Int,layer:String="base"): Edit?
+    @Query("UPDATE edits SET undone=:undone WHERE seq=:seq")
+    protected abstract suspend fun mark(seq:Long,undone:Boolean)
+
+    private suspend fun applyVisibility(e:Edit,show:Boolean,ids:String=e.ids) {
+        ids.split(',').chunked(400).forEach {
+            check(visibility(e.doc,e.page,it,show,e.layer)==it.size) { "编辑记录缺少关联笔迹" }
+        }
+    }
+    @Transaction
+    open suspend fun record(e:Edit,ink:InkRow?) {
+        if (logged(e.token)) return
+        require(e.ids.isNotEmpty() && !e.undone && e.priorIds.isEmpty())
+        clearRedo(e.doc,e.page,e.layer)
+        if (e.draw) {
+            require(ink!=null && ink.doc==e.doc && ink.page==e.page && ink.id==e.ids && ink.layer==e.layer)
+            insertStroke(ink)
+        } else applyVisibility(e,false)
+        log(e)
+    }
+    /** Originals remain available for a one-step undo. The transaction never exposes a half-moved group. */
+    @Transaction
+    open suspend fun recordGroup(e:Edit,rows:List<InkRow>) {
+        if(logged(e.token)) return
+        require(e.draw && !e.undone && rows.size in 1..2000)
+        require(rows.all { it.doc==e.doc && it.page==e.page && it.layer==e.layer && it.visible && it.id.isNotEmpty() && ',' !in it.id })
+        require(e.ids==rows.joinToString(",") { it.id })
+        require(e.priorIds.isEmpty() || e.priorIds.split(',').size==rows.size)
+        clearRedo(e.doc,e.page,e.layer)
+        if(e.priorIds.isNotEmpty()) applyVisibility(e,false,e.priorIds)
+        for (row in rows) insertStroke(row)
+        log(e)
+    }
+    @Transaction
+    open suspend fun step(e:Edit,undo:Boolean) {
+        val top = if (undo) undoTop(e.doc,e.page,e.layer) else redoTop(e.doc,e.page,e.layer)
+        require(top?.token==e.token) { "历史记录已经变化，请重新打开" }
+        requireNotNull(top)
+        applyVisibility(top,top.draw != undo)
+        if(top.priorIds.isNotEmpty()) applyVisibility(top,undo,top.priorIds)
+        mark(top.seq,undo)
+    }
+}
+
+@Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class],version=4,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3)])
+abstract class Library: RoomDatabase() {
+    abstract fun catalog(): Catalog
+    abstract fun relations():Relations
+    companion object {
+        // Room would rebuild the complete BLOB table for an index change. Keep all existing rowids.
+        private val addLayers=object:androidx.room.migration.Migration(3,4) {
+            override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE edits ADD COLUMN layer TEXT NOT NULL DEFAULT 'base'")
+                db.execSQL("ALTER TABLE strokes ADD COLUMN layer TEXT NOT NULL DEFAULT 'base'")
+                db.execSQL("""CREATE TABLE layers (doc TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,
+                    rank INTEGER NOT NULL,shown INTEGER NOT NULL,locked INTEGER NOT NULL,active INTEGER NOT NULL,
+                    PRIMARY KEY(doc,id))""")
+                db.execSQL("CREATE INDEX index_strokes_doc_page_layer_visible_l ON strokes(doc,page,layer,visible,l)")
+                db.execSQL("DROP INDEX IF EXISTS index_strokes_doc_page_visible_l")
+            }
+        }
+        fun open(context: Context, name: String="mojing.db") =
+            Room.databaseBuilder(context.applicationContext,Library::class.java,name)
+                .addMigrations(addLayers)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build()
+    }
+}

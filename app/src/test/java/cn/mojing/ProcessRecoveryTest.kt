@@ -1,0 +1,91 @@
+package cn.mojing
+
+import android.app.Application
+import androidx.room.withTransaction
+import androidx.test.core.app.ApplicationProvider
+import cn.mojing.core.*
+import cn.mojing.data.*
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.*
+
+/** Ordinary unit runs use explicit rollback. tools/check-process.py interrupts a separate JVM. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class ProcessRecoveryTest {
+    private val stack=listOf(Layer("b",locked=true,active=false),Layer("b","work","推导",1))
+    private val pose=Pose(-7300.25,404.75,2.5)
+    private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L)
+    private fun ink(id:String,x:Double)=Stroke(id,Tip(Pen.BALL,0xff174580.toInt(),2f),
+        listOf(Dot(x,410.0,.2f),Dot(x+17,431.0,.85f,18)))
+    private val current=ink("moved",-7300.0)
+    private fun row(s:Stroke)=InkRow(s.id,"b",0,s.bounds,InkCodec.encode(s),layer="work")
+    private fun edit(id:String,prior:String="")=Edit(token=uid(),doc="b",page=0,
+        draw=true,ids=id,priorIds=prior,layer="work")
+    private class Rollback:Exception()
+
+    @Test fun recoverCommittedGroupAndDiscardPartialUndo()=runBlocking {
+        val context=ApplicationProvider.getApplicationContext<Application>()
+        val mode=System.getProperty("mojing.recovery.mode") ?: "unit"
+        require(mode in setOf("unit","seed","verify"))
+        val dir=if(mode=="unit") null else File(requireNotNull(System.getProperty("mojing.recovery.path")))
+        val name=if(dir==null) uid()+".db" else File(dir,"ledger.db").absolutePath
+        if(mode!="verify") {
+            val db=Library.open(context,name)
+            try {
+                val dao=db.catalog()
+                dao.create(Document("b","题解",Kind.BOARD))
+                dao.create(Document("p","教材",Kind.PDF,pages=1001,page=1000))
+                db.relations().connect(Pairing("p","b",123L))
+                db.relations().insert(clip)
+                dao.changeLayers("b",stack,null)
+                dao.record(edit("first"),row(ink("first",-7000.0)))
+                dao.recordGroup(edit(current.id,"first"),listOf(row(current)))
+                dao.camera(CameraRow("b",0,pose))
+                try {
+                    db.withTransaction {
+                        dao.step(dao.undoTop("b",0,"work")!!,true)
+                        dao.rename("b","未提交")
+                        assertEquals("first",dao.undoTop("b",0,"work")!!.ids)
+                        assertEquals("未提交",dao.find("b")!!.name)
+                        if(dir!=null) {
+                            check(File(name+"-wal").length()>32) { "Missing WAL at $name" }
+                            File(dir,"ready").writeText("transaction-open")
+                            delay(120_000)
+                            error("Driver did not terminate the seed JVM")
+                        }
+                        throw Rollback()
+                    }
+                } catch (_:Rollback) { check(mode=="unit") }
+            } finally { db.close() }
+        }
+        val db=Library.open(context,name)
+        try {
+            val dao=db.catalog()
+            assertEquals("题解",dao.find("b")!!.name)
+            assertEquals(1000,dao.find("p")!!.page)
+            assertEquals(clip,db.relations().excerpts().first().single())
+            assertEquals(Pairing("p","b",123L),db.relations().pairs().first().single())
+            assertEquals(stack,dao.layers("b"))
+            assertEquals(pose,dao.camera("b",0)!!.pose)
+            assertEquals(2,dao.historyBatch("b",0).size)
+            suspend fun visible()=dao.region("b",0,-8000.0,380.0,-6800.0,500.0).single()
+                .let { InkCodec.decode(it.id,it.data) }
+            assertEquals(current,visible())
+            assertNull(dao.redoTop("b",0,"work"))
+            dao.step(dao.undoTop("b",0,"work")!!,true)
+            assertEquals(ink("first",-7000.0),visible())
+            dao.step(dao.redoTop("b",0,"work")!!,false)
+            assertEquals(current,visible())
+        } finally { db.close() }
+        if(mode=="unit") context.deleteDatabase(name)
+        Unit
+    }
+}

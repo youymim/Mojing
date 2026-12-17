@@ -1,0 +1,160 @@
+package cn.mojing
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.lifecycle.ViewModelProvider
+import cn.mojing.data.*
+import cn.mojing.editor.SheetView
+import cn.mojing.core.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.*
+import org.robolectric.annotation.*
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],qualifiers="zh-rCN-w960dp-h640dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ActivitySmokeTest {
+    private fun View.sheet():SheetView? {
+        if (this is SheetView) return this
+        if (this is ViewGroup) for (i in 0 until childCount) {
+            getChildAt(i).sheet()?.let { return it }
+        }
+        return null
+    }
+    @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+
+    @Test fun composeHostCreatesWritesAndReopensBoard() {
+        val root=ui.activity.window.decorView
+        val vm=ui.runOnIdle { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        fun settle(condition:()->Boolean) {
+            repeat(200) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                ui.waitForIdle()
+                if (condition()) return
+                Thread.sleep(15)
+            }
+            fail("切换超时 busy=${vm.busy.value} message=${vm.message.value} state=${vm.session.value?.state?.value} view=${root.sheet()} tree="+ui.onRoot().printToString())
+        }
+        fun capture(name:String) {
+            ui.runOnIdle {
+                val image=android.graphics.Bitmap.createBitmap(root.width,root.height,android.graphics.Bitmap.Config.ARGB_8888)
+                root.draw(android.graphics.Canvas(image))
+                val target=java.io.File("build/verification/$name.png")
+                target.parentFile!!.mkdirs()
+                target.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+                image.recycle()
+            }
+        }
+        settle { !vm.busy.value }
+        capture("home")
+        ui.onNodeWithContentDescription("主题与备份").performClick()
+        ui.onNodeWithText("本地自动备份").performClick()
+        ui.onNodeWithText("选择本地文件夹").assertIsDisplayed()
+        ui.onNodeWithText("返回").performClick()
+        ui.onNodeWithText("新建画布").performClick()
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("函数图像")
+        ui.onNodeWithText("确定").performClick()
+        settle {
+            !vm.busy.value && (root.sheet()?.width ?: 0)>0 && vm.session.value?.state?.value?.busy==false
+        }
+        var clock=100L
+        fun gesture(vararg samples:Pair<Int,Int>,cancel:Boolean=false) {
+            ui.runOnIdle {
+                val surface=requireNotNull(root.sheet())
+                val data=MotionEvent.PointerProperties().apply {id=0;toolType=MotionEvent.TOOL_TYPE_STYLUS}
+                val down=clock
+                for ((i,point) in samples.withIndex()) {
+                    clock+=15L
+                    val action=when(i) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        samples.lastIndex -> if(cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                    val pos=MotionEvent.PointerCoords().apply {
+                        x=surface.width/2f+point.first
+                        y=surface.height/2f+point.second
+                        pressure=.6f
+                    }
+                    val event=MotionEvent.obtain(down,clock,action,1,arrayOf(data),arrayOf(pos),
+                        0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_STYLUS,0)
+                    surface.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            settle { vm.session.value?.state?.value?.busy==false && vm.session.value?.penDown==false }
+        }
+        gesture(0 to 0,10 to 0,20 to 0)
+        settle { vm.session.value?.state?.value?.busy==false }
+        ui.runOnIdle { assertEquals(1,vm.session.value?.space?.size) }
+        capture("editor")
+        ui.onNodeWithContentDescription("返回资料库").performClick()
+        settle { !vm.busy.value && root.sheet()==null }
+        ui.onNodeWithText("函数图像").performClick()
+        settle { vm.session.value?.space?.size==1 && root.sheet()!=null }
+        ui.runOnIdle {
+            val stroke=requireNotNull(vm.session.value).space.query(Box(-5.0,-5.0,5.0,5.0)).single()
+            assertEquals(0.0,stroke.points.first().x,.01)
+        }
+        settle { vm.session.value?.state?.value?.busy==false }
+        gesture(-80 to 30,-40 to -40,0 to 30)
+        gesture(0 to 30,40 to -40,80 to 30)
+        val session=vm.session.value!!
+        val surface=root.sheet()!!
+        ui.onNodeWithContentDescription("套索").performClick()
+        settle { surface.brush.lasso }
+        gesture(-110 to -70,110 to -70,110 to 65,-110 to 65,-110 to -70)
+        assertEquals(3,surface.lasso.state.value.count)
+        val area=Box(-500.0,-400.0,500.0,400.0)
+        val before=session.space.query(area)
+        gesture(0 to 0,10 to 10,50 to 25,cancel=true)
+        assertEquals(before,session.space.query(area))
+        gesture(0 to 0,20 to 10,120 to 40)
+        assertEquals(120.0,session.space.query(area).first().points.first().x,.01)
+        ui.onNodeWithText("复制").performClick()
+        settle { vm.inkClipboard.value?.strokes?.size==3 }
+        capture("lasso")
+        ui.onNodeWithText("右转 15°").performClick()
+        settle { !session.penDown && !session.state.value.busy }
+        ui.onNodeWithContentDescription("放大选区").performClick()
+        settle { !session.penDown && !session.state.value.busy }
+        val transformed=session.space.query(area)
+        assertEquals(before.first().tip.width*1.25f,transformed.first().tip.width,.001f)
+        assertNotEquals(40.0,transformed.first().points.first().y,.01)
+        ui.onNodeWithText("粘贴").performClick()
+        settle { !session.penDown && !session.state.value.busy && session.space.size==6 }
+        ui.onNodeWithText("删除").performClick()
+        settle { !session.state.value.busy && session.space.size==3 }
+        assertEquals(transformed,session.space.query(area))
+        ui.onNodeWithContentDescription("撤销").performClick()
+        settle { !session.state.value.busy && session.space.size==6 }
+        ui.onNodeWithContentDescription("重做").performClick()
+        settle { !session.state.value.busy && session.space.size==3 }
+        ui.onNodeWithText("完成").performClick()
+        ui.onNodeWithContentDescription("返回资料库").performClick()
+        settle { !vm.busy.value && root.sheet()==null }
+        ui.onNodeWithText("函数图像").performClick()
+        settle { vm.session.value?.space?.size==3 && root.sheet()!=null }
+        assertEquals(transformed,vm.session.value!!.space.query(area))
+        ui.onNodeWithText("图层 · 底稿").performClick()
+        ui.onNodeWithText("新建图层").performClick()
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("推导")
+        ui.onNodeWithText("确定").performClick()
+        settle { vm.session.value?.currentLayer?.name=="推导" && vm.session.value?.state?.value?.busy==false }
+        assertEquals(3,vm.session.value!!.below.size)
+        ui.onNodeWithText("完成").performClick()
+        gesture(0 to 10,30 to 20,55 to 10)
+        assertEquals(1,vm.session.value!!.space.size)
+        ui.onNodeWithText("图层 · 推导").performClick()
+        ui.onAllNodesWithText("锁定")[0].performClick()
+        settle { vm.session.value!!.currentLayer.locked && !vm.session.value!!.state.value.busy }
+        ui.onNodeWithText("完成").performClick()
+        gesture(20 to 10,40 to 10,55 to 30)
+        assertEquals(1,vm.session.value!!.space.size)
+    }
+}

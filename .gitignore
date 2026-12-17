@@ -1,0 +1,46 @@
+# Android Studio and local SDK settings
+.idea/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Gradle, Kotlin and generated output
+.gradle/
+.kotlin/
+build/
+out/
+*.apk
+*.aab
+*.apks
+*.idsig
+*.hprof
+*.log
+__pycache__/
+*.pyc
+
+# Signing material and machine-specific secrets
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+key.properties
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+
+# Local notes and runtime databases
+*.mojing
+*.partial
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# The Gradle wrapper, exported Room schemas and PDF test fixtures belong in Git.
+!gradle/wrapper/gradle-wrapper.jar

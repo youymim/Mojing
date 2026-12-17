@@ -1,0 +1,211 @@
+package cn.mojing.data
+
+import android.content.Context
+import android.net.Uri
+import cn.mojing.core.InkCodec
+import cn.mojing.core.Pen
+import cn.mojing.core.Stroke
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.*
+import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
+import com.tom_roush.pdfbox.util.Matrix
+import kotlinx.coroutines.*
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.security.MessageDigest
+import kotlin.math.hypot
+
+/** Read only the library copy. A destination is opened for writing only after preflight. */
+class PdfExport(private val context:Context,private val catalog:Catalog) {
+    suspend fun export(id:String,destination:Uri,progress:(String)->Unit):Int {
+        require(destination.scheme=="content") { "请使用系统文件选择器另存副本" }
+        return writeVerified(id,progress) {
+            context.contentResolver.openOutputStream(destination,"wt") ?: throw IOException("无法写入目标文件")
+        }
+    }
+
+    internal suspend fun writeVerified(id:String,progress:(String)->Unit,
+        destination:()->OutputStream):Int=withContext(Dispatchers.IO) {
+        val doc=requireNotNull(catalog.find(id))
+        require(doc.kind==Kind.PDF && !doc.trash)
+        val source=Originals(context,catalog).file(doc.id)
+        progress("正在校验原件")
+        val sha=MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(128*1024)
+        source.inputStream().use { input ->
+            while(true) {
+                ensureActive()
+                val n=input.read(buffer)
+                if(n<0) break
+                sha.update(buffer,0,n)
+            }
+        }
+        check(sha.digest().joinToString("") { "%02x".format(it) }==doc.sha256) { "原始 PDF 校验失败" }
+        val pages=catalog.markedPages(id)
+        val temp=File.createTempFile("mojing-export-", ".pdf",context.cacheDir)
+        try {
+            val result=if (pages.isEmpty()) source else {
+                check(context.cacheDir.usableSpace > source.length()+16L*1024*1024) { "本机临时空间不足" }
+                // PdfRenderer defines the exact dimensions used by the editor, even for fractional boxes.
+                source.openPdf().use { reader ->
+                    check(reader.pageCount==doc.pages)
+                    compose(source,temp,doc,pages,progress) { page ->
+                        reader.openPage(page).use { it.width to it.height }
+                    }
+                }
+                progress("正在检查导出副本")
+                temp.openPdf().use { reader ->
+                    check(reader.pageCount==doc.pages) { "导出页数异常" }
+                    for(index in pages) {
+                        ensureActive()
+                        reader.openPage(index).use { check(it.width>0 && it.height>0) }
+                    }
+                }
+                temp
+            }
+            progress("正在写入副本")
+            ensureActive()
+            destination().use { out ->
+                result.inputStream().use { input ->
+                    while(true) {
+                        ensureActive()
+                        val n=input.read(buffer)
+                        if(n<0) break
+                        out.write(buffer,0,n)
+                    }
+                }
+                out.flush()
+            }
+            doc.pages
+        } finally { temp.delete() }
+    }
+
+    /** Kept separate for rotation regression tests with exact page sizes supplied by the fixture. */
+    internal suspend fun compose(source:File,temp:File,doc:Document,pages:List<Int>,
+        progress:(String)->Unit,dimensions:(Int)->Pair<Int,Int>) {
+        require(temp.canonicalFile!=source.canonicalFile)
+        PDFBoxResourceLoader.init(context)
+        val memory=MemoryUsageSetting.setupMixed(8L*1024*1024).setTempDir(context.cacheDir)
+        PDDocument.load(source,memory).use { pdf ->
+            require(!pdf.isEncrypted) { "受保护的 PDF 暂不支持导出批注" }
+            require(pdf.signatureDictionaries.isEmpty()) { "为保留数字签名，请改用导出工程" }
+            require(pdf.numberOfPages==doc.pages) { "PDF 页数与资料库记录不一致" }
+            if(pdf.version<1.4f) pdf.version=1.4f
+            val opacity=mutableMapOf<Int,PDExtendedGraphicsState>()
+            for((n,index) in pages.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                require(index in 0 until doc.pages)
+                progress("正在合并批注页  ${n+1} / ${pages.size}")
+                val page=pdf.getPage(index)
+                val (width,height)=dimensions(index)
+                val matrix=toPdf(page,width,height)
+                // Resources and contents arrays can be shared across several source pages.
+                val entries=page.cosObject.getDictionaryObject(COSName.CONTENTS)
+                if(entries is COSArray) {
+                    page.cosObject.setItem(COSName.CONTENTS,COSArray().apply { addAll(entries) })
+                }
+                page.resources?.let {
+                    val local=COSDictionary(it.cosObject)
+                    val states=local.getDictionaryObject(COSName.EXT_G_STATE)
+                    if(states is COSDictionary) local.setItem(COSName.EXT_G_STATE,COSDictionary(states))
+                    page.resources=PDResources(local)
+                }
+                PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { out ->
+                    out.saveGraphicsState()
+                    out.transform(matrix)
+                    var cursor=0L
+                    var alpha=-1
+                    do {
+                        val rows=catalog.visibleBatch(doc.id,index,cursor)
+                        for(row in rows) {
+                            currentCoroutineContext().ensureActive()
+                            val stroke=InkCodec.decode(row.id,row.data)
+                            val argb=stroke.tip.argb
+                            val a=argb ushr 24
+                            if(alpha!=a) {
+                                out.setGraphicsStateParameters(opacity.getOrPut(a) {
+                                    PDExtendedGraphicsState().apply {
+                                        nonStrokingAlphaConstant=a/255f
+                                        strokingAlphaConstant=a/255f
+                                    }
+                                })
+                                alpha=a
+                            }
+                            out.drawInk(stroke)
+                            cursor=row.ordinal
+                        }
+                    } while(rows.isNotEmpty())
+                    out.restoreGraphicsState()
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            progress("正在生成 PDF")
+            pdf.save(temp)
+        }
+    }
+
+    // PDF uses a bottom-left origin. Editor points are relative to the displayed, rotated CropBox.
+    private fun toPdf(page:PDPage,width:Int,height:Int):Matrix {
+        val box=page.cropBox
+        val l=box.lowerLeftX; val b=box.lowerLeftY
+        val r=box.upperRightX; val t=box.upperRightY
+        require(width>0 && height>0 && r>l && t>b) { "页面尺寸无效" }
+        val w=r-l; val h=t-b
+        return when(page.rotation) {
+            0 -> Matrix(w/width,0f,0f,-h/height,l,t)
+            90 -> Matrix(0f,h/width,w/height,0f,l,b)
+            180 -> Matrix(-w/width,0f,0f,h/height,r,b)
+            270 -> Matrix(0f,-h/width,-w/height,0f,r,t)
+            else -> error("页面旋转角度不受支持")
+        }
+    }
+}
+
+private fun PDPageContentStream.drawInk(stroke:Stroke) {
+    val argb=stroke.tip.argb
+    val red=((argb ushr 16) and 255)/255f
+    val green=((argb ushr 8) and 255)/255f
+    val blue=(argb and 255)/255f
+    if(stroke.tip.pen==Pen.MARKER && stroke.points.size>1 &&
+        stroke.points.any { it.x!=stroke.points.first().x || it.y!=stroke.points.first().y }) {
+        setStrokingColor(red,green,blue)
+        setLineWidth(stroke.tip.width)
+        setLineCapStyle(1)
+        setLineJoinStyle(1)
+        stroke.points.forEachIndexed { i,p ->
+            if(i==0) moveTo(p.x.toFloat(),p.y.toFloat()) else lineTo(p.x.toFloat(),p.y.toFloat())
+        }
+        stroke()
+        return
+    }
+    setNonStrokingColor(red,green,blue)
+    // Same winding as Ribbon. One non-zero fill avoids dark seams across translucent pressure samples.
+    var x=0f; var y=0f; var radius=0f
+    for(p in stroke.points) {
+        val u=p.x.toFloat(); val v=p.y.toFloat()
+        val s=stroke.tip.diameter(p.pressure)*.5f
+        val dx=u-x; val dy=v-y; val len=hypot(dx,dy)
+        if(radius>0f && len>.0001f) {
+            val nx=dy/len; val ny=-dx/len
+            moveTo(x+nx*radius,y+ny*radius)
+            lineTo(u+nx*s,v+ny*s)
+            lineTo(u-nx*s,v-ny*s)
+            lineTo(x-nx*radius,y-ny*radius)
+            closePath()
+        }
+        val k=.55228475f*s
+        moveTo(u+s,v)
+        curveTo(u+s,v+k,u+k,v+s,u,v+s)
+        curveTo(u-k,v+s,u-s,v+k,u-s,v)
+        curveTo(u-s,v-k,u-k,v-s,u,v-s)
+        curveTo(u+k,v-s,u+s,v-k,u+s,v)
+        closePath()
+        x=u; y=v; radius=s
+    }
+    fill()
+}

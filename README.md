@@ -1,0 +1,130 @@
+# 墨境 · Mojing
+
+一款为 **Android 平板** 设计的离线手写笔记应用。把教材和草稿纸并排打开，框选一道题拖到画布上演算，轻点摘录就能回到原文。无需注册，没有广告，应用不申请联网权限。
+
+**0.5.0 测试版** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
+
+[下载 Android 安装包](https://github.com/youymim/Mojing/releases/download/v0.5.0/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md)
+
+| 资料库 | 套索选择与编辑 |
+| --- | --- |
+| ![资料库中的新建笔记、新建画布和导入 PDF 入口](docs/images/home.png) | ![套索选中三笔后可复制、旋转、缩放及删除](docs/images/lasso.png) |
+
+## 下载安装
+
+1. 在平板浏览器中点上方的「下载 Android 安装包」，或打开 [版本发布页](https://github.com/youymim/Mojing/releases)，在 **Assets** 里选 `Mojing-0.5.0-debug.apk`（约 28 MB）。只使用应用时无需下载源码。
+2. 从「文件管理」的「下载」目录打开 APK，按照系统提示安装。如果系统要求授权，请只允许你正在使用的可信文件管理器安装应用，安装后可撤销该权限。
+3. 打开「墨境」，点「新建画布」试写。默认手写笔书写、单指平移、双指缩放。没有手写笔时，点底栏「手指书写」即可开启。
+
+> 此版本使用调试签名。升级前请在资料库设置中执行「备份资料库」，另存原始 PDF。签名冲突时请保留原应用，卸载或清除数据会移除应用私有目录的笔记。建议先用资料副本试用。
+
+发布 APK 的 SHA-256 为 `1e754969fbe828f0f1dccb6a309ec833dc87540d9a616c1209573d8f8aa76869`。自行编译时会使用本机调试签名。
+
+## 当前功能
+
+| 使用场景 | 0.5.0 已实现 |
+| --- | --- |
+| 手写推导 | 钢笔、圆珠笔、铅笔、荧光笔，压感、颜色、粗细、透明度、平滑度，整笔擦除、撤销和重做 |
+| 读教材 | 本地导入未加密 PDF，分块显示、翻页、跳页、缩放，文字窗查找与复制，隐藏批注，另存带笔迹的 PDF |
+| 整理错题 | 横屏左右、竖屏上下分栏，可拖动分隔条、交换位置、单侧全屏。PDF 与画布各自保留视口，摘录支持双向定位 |
+| 自由画布 | 空白、点阵、方格、横线和护眼纸，图层显示、锁定、复制、调序，套索移动、复制粘贴、旋转、缩放和删除 |
+| 管理笔记 | 文件夹、标签、收藏、置顶、搜索、回收站、列表与网格视图，浅色、深色和米黄主题 |
+| 本地保存 | 矢量笔迹与操作历史增量写入，工程导入导出、资料库备份、校验与副本恢复 |
+
+### 从教材摘一道题
+
+1. 点「导入 PDF」，打开教材后选择「联动」→「打开双栏联动」，新建或选择一张画布。
+2. 点「框选摘录」，在 PDF 上画一个矩形。拖动选区到画布，或轻点选区将它放到画布中央。
+3. 在题目旁写推导。用手指轻点摘录即可回到来源页。要从教材找对应的解答，选「分栏」→「查看关联摘录」→「定位画布」。
+
+### 如何保存与备份
+
+抬笔后会排队保存，退出前请确认顶部显示「已保存」。遇到存储错误时，先释放空间再点「重试」。导出批注 PDF 会把可见笔迹合并到页面内容中。需要继续编辑、撤销或保留摘录链接时，请导出 `.mojing` 工程。
+
+在设置中开启「本地自动备份」并选择本机专用目录。每天首次从编辑器返回资料库时会生成全量副本，也可点「立即备份」。备份包含回收站、原始 PDF 和历史记录，未经加密，旧副本会保留。请留意可用空间并定期验证恢复。
+
+## 获取完整源码
+
+点仓库首页绿色 **Code → Download ZIP**，解压后用 Android Studio 打开包含 `settings.gradle` 的根目录。也可使用 Git 获取完整工程。
+
+```sh
+git clone https://github.com/youymim/Mojing.git
+cd Mojing
+```
+
+- `app/` 包含 Compose 界面、原生手写视图、PDF 引擎、Room、DataStore、备份实现及测试。
+- `core/` 包含 Kotlin 笔迹编解码、视口变换、空间索引和套索算法。
+- `app/schemas/`、`app/src/androidTest/assets/` 分别保留数据库迁移结构与 PDF 测试文件。
+- `gradle/wrapper/`、`gradlew` 提供构建入口。`tools/` 包含测试脚本，`docs/` 包含设计、使用指南和验收场景。
+
+工程不包含签名私钥、个人笔记、本机 SDK 路径和构建缓存。第三方 PDF 库的许可和声明见 [notices](app/src/main/assets/notices)。
+
+## 待开发与验证
+
+- [ ] 画布框选导出 PNG / PDF、缩略地图、区域命名和位置书签。
+- [ ] PDF 连续滚动、双页阅读、目录、页面缩略图、原页文字选区与批注筛选。
+- [ ] 像素擦除、区域擦除、形状识别、直尺、快捷工具盘与多指手势。
+- [ ] 多页纸本、草稿层、错题本、遮挡背诵、离线 OCR 与手写搜索。
+- [ ] 备份加密、后台定时备份和旧副本轮换。
+- [ ] 在小米平板 7S Pro 12.5 上实测手写延迟、拒掌、高刷新率、长时间发热与内存占用。
+
+已在 Android 10 模拟器上安装测试包，完成 24 项主机测试。1001 页 PDF 只抽查了其中 5 页的分块和摘录渲染，10 万笔测试覆盖空间索引。大文档快速翻页、真机画布渲染和系统强停恢复仍需 [专项验收](docs/验收场景.md)。
+
+## 工程构建
+
+使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Android Studio Ladybug Feature Drop 或能加载 AGP 8.8.2 的更新版本。将 ANDROID_HOME 指向 SDK，或让 Android Studio 生成 local.properties。Gradle Wrapper 已包含。首次构建需要获取构建工具及 Maven 依赖，应用运行不需要网络。
+
+```sh
+./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n cn.mojing/.MainActivity
+```
+
+Robolectric 首次执行会下载对应的 Android 框架测试库。连接一台可清空的测试设备后运行以下命令。设备测试创建自己的临时数据库、原件和 PDF。
+
+```sh
+./gradlew :app:connectedDebugAndroidTest
+python3 tools/fixture.py /tmp/mojing-1001.pdf
+adb push /tmp/mojing-1001.pdf /sdcard/Download/
+```
+
+### 两进程恢复验证
+
+使用 JDK 17 和 Python 3。脚本单独创建临时测试库，启动一个写入进程，在事务未提交时强制终止该子进程，再使用另一进程验证已提交数据和未完成事务。Gradle 进程不会被终止。已有离线 Robolectric 资源时，可将 MOJING_ROBOLECTRIC 环境变量指向包含框架 JAR 的目录。
+
+```sh
+./gradlew :app:recoveryClasspath
+python3 tools/check-process.py
+```
+
+Android 强停另用独立模拟器。先安装应用和 androidTest 两个对应的 APK，在开发机执行以下命令。脚本会创建测试资料并重开，禁止指向有个人资料的设备。
+
+```sh
+bash tools/check-recovery.sh emulator-5554
+```
+
+### 在模拟器抽查系统 PDF 渲染
+
+连接独立的 Android 10 模拟器，先编译 debug APK，使用 JDK 17 和 SDK 35，设置 ANDROID_HOME。脚本将探针、APK 和测试 PDF 传到模拟器的临时目录，结束后清理。它直接调用应用内的分块和摘录方法，无需安装应用。每页通过后会输出页码。此检查不能替代设备安装和 UI 测试。
+
+```sh
+bash tools/check-render.sh emulator-5554
+```
+
+### 独立校验导出副本
+
+先运行上面的主机侧测试，再安装 Poppler 和 Python 3 的 Pillow。执行下列命令，比较四种页面旋转下的导出文字与校准点。此步骤只供开发者测试，应用运行不依赖它。
+
+```sh
+python3 tools/check-export.py
+```
+
+## 数据与代码
+
+- core 是独立 Kotlin/JVM 模块。每个样本 24 字节，依次为两个 Float64 坐标、Float32 压力和 Int32 毫秒。固定头 18 字节，依次为 MJIN、版本 1、笔种编号、Int32 ARGB、Float32 宽度、Int32 数量。尾部 UInt32 为前序数据的 CRC32。字节序为大端。连续笔画每到 60000 点分段，分段独立撤销。
+- app 使用 AndroidView 承载两个原生 View，底层缓存可见矢量分块的绘制指令，前层只画进行中的笔迹。空间网格以 256 个世界单位分桶。相机范围外的空白不会分配位图。
+- PDF 使用只读描述符、单协程和 512 像素的分块，缓存大小受应用堆限制。缩放时根据当前可见面积选择精度。导入原件位于 files/originals。数据库名为 mojing.db。Room 结构见 app/schemas。偏好由 Preferences DataStore 保存。
+- Android PdfRenderer 负责阅读分块和摘录。离线导出与文字处理使用 PdfBox-Android 2.0.27.0，采用 Apache 2.0 许可证，声明及许可在 app/src/main/assets/notices。项目未打包公钥加密组件。先用可信、未加密文档测试。发行前应复核解析库更新和安全公告。
+- 操作历史与笔迹写入同一个 Room 事务。已完成的手写操作排队写入，有极短的未提交窗口。摄像机状态延迟 350 毫秒写入，结束手势、暂停及退出编辑器时主动提交。系统回收进程后尝试恢复最近未关闭的文件。数据损坏会显示错误，不执行自动清库。文件摘要在导入时生成，尚无定期巡检。
+- 套索用空间索引筛选候选笔迹，再通过分桶多边形相交检测确定整笔选区。变换记录的 priorIds 对应原始笔迹，ids 对应新笔迹。Room v4 把历史归属到文档、页面、图层，重新打开时保留所有已提交操作。画布图层由后向前排序，三个独立空间索引分别存放当前层下方、当前层和当前层上方的可见笔迹。
+- 参阅 [设计与实施](docs/设计与实施.md)、[验收场景](docs/验收场景.md) 和 [验证记录](docs/验证记录.md)。
