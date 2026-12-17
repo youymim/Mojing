@@ -4,7 +4,7 @@
 
 **0.5.0 测试版** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-[下载 Android 安装包](https://github.com/youymim/Mojing/releases/download/v0.5.0/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md)
+[下载 Android 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md)
 
 | 资料库 | 套索选择与编辑 |
 | --- | --- |
@@ -12,7 +12,7 @@
 
 ## 下载安装
 
-1. 在平板浏览器中点上方的「下载 Android 安装包」，或打开 [版本发布页](https://github.com/youymim/Mojing/releases)，在 **Assets** 里选 `Mojing-0.5.0-debug.apk`（约 28 MB）。只使用应用时无需下载源码。
+1. 在平板浏览器中点上方的「下载 Android 安装包」，或打开 [版本发布页](https://github.com/youymim/Mojing/releases)，点击发布说明中的 APK 链接（约 28 MB）。只使用应用时无需下载源码。
 2. 从「文件管理」的「下载」目录打开 APK，按照系统提示安装。如果系统要求授权，请只允许你正在使用的可信文件管理器安装应用，安装后可撤销该权限。
 3. 打开「墨境」，点「新建画布」试写。默认手写笔书写、单指平移、双指缩放。没有手写笔时，点底栏「手指书写」即可开启。
 
@@ -48,7 +48,7 @@
 点仓库首页绿色 **Code → Download ZIP**，解压后用 Android Studio 打开包含 `settings.gradle` 的根目录。也可使用 Git 获取完整工程。
 
 ```sh
-git clone https://github.com/youymim/Mojing.git
+git clone --single-branch --branch main https://github.com/youymim/Mojing.git
 cd Mojing
 ```
 
