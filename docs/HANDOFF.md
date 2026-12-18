@@ -1,6 +1,6 @@
 # 墨境｜开发交接与下一步
 
-**交接基线为 v0.6.0，Android 并装测试版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
+**仅维护原版 cn.mojing。沿用 main 的 v0.6.0 功能，升级对照原版 0.5.0。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
 ## 1. 给新对话的起始指令
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
 | 复现已发布版本 | [v0.6.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.6.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.6.0.zip) |
-| 平板安装 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
+| 历史预览版 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
@@ -87,8 +87,6 @@ cd Mojing
 ./gradlew :app:recoveryClasspath
 python3 tools/check-process.py
 python3 tools/check-export.py
-# 交付并装包
-./gradlew -PmojingParallel :app:assembleDebug
 ```
 
 - APK 产物在 `app/build/outputs/apk/debug/app-debug.apk`。独立导出检查需要 Poppler 和 Pillow。设备端命令与依赖见 [README](https://github.com/youymim/Mojing#工程构建)。只在隔离模拟器运行强停测试，先安装对应 app 和 androidTest 包。

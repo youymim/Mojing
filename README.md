@@ -2,9 +2,9 @@
 
 一款为 **Android 平板** 设计的离线手写笔记应用。把教材和草稿纸并排打开，框选一道题拖到画布上演算，轻点摘录就能回到原文。无需注册，没有广告，应用不申请联网权限。
 
-**0.6.0 并装测试版** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
+**仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-[下载 Android 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md) · [开发交接与下一步](docs/HANDOFF.md)
+[下载原版 0.5.0 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md) · [开发交接与下一步](docs/START_HERE.md)
 
 | 资料库 | 套索选择与编辑 |
 | --- | --- |
@@ -12,9 +12,9 @@
 
 ## 下载安装
 
-1. 旧版用户先在「墨境」资料库设置中点「备份资料库」，保存好 `.mojing` 文件。请保留旧应用及其数据。
-2. 下载上方的调试签名 APK，打开安装。新图标名为「墨境·预览」，包名为 `cn.mojing.preview`。本次签名与 [0.5.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 不同，可同时安装。两边的资料库和后续编辑相互独立。
-3. 在「墨境·预览」设置中点「恢复备份或导入工程」，选择备份并核对副本。也可以直接新建画布试写。默认笔写、单指移动、双指缩放。
+1. 新用户下载上方原版调试签名 APK，在平板上打开安装。应用包名为 `cn.mojing`。已有原版的用户无需重复安装。升级前请在设置中「备份资料库」。
+2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。其画布选区导出功能保留在 main 源码中，尚未发布到原版 APK。
+3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，等兼容的原版更新后再恢复副本并核对。请勿降级或清空数据。
 
 APK 的 SHA-256 见 [校验清单](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS)，签名证书见 [验证记录](docs/验证记录.md)。
 
@@ -86,7 +86,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n cn.mojing/.MainActivity
 ```
 
-默认构建保留原包名 `cn.mojing`。使用 `./gradlew -PmojingParallel :app:assembleDebug` 构建并装版，启动命令为 `adb shell am start -n cn.mojing.preview/cn.mojing.MainActivity`。自行编译会使用本机证书。
+发布目标为原版 `cn.mojing`。请省略 `mojingParallel` 参数。自行编译的调试包使用本机证书，不能保证覆盖已发布版本。
 
 Robolectric 首次执行会下载对应的 Android 框架测试库。连接一台可清空的测试设备后运行以下命令。设备测试创建自己的临时数据库、原件和 PDF。
 
