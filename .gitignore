@@ -44,3 +44,7 @@ secrets.properties
 
 # The Gradle wrapper, exported Room schemas and PDF test fixtures belong in Git.
 !gradle/wrapper/gradle-wrapper.jar
+
+# GitHub CLI downloaded by the owner's local signing setup
+/tools/signing/bin/
+/tools/signing/LICENSE

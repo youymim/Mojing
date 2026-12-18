@@ -78,6 +78,8 @@ cd Mojing
 
 ## 工程构建
 
+[GitHub Actions 原版构建、环境审批与签名指南](tools/signing/README.md) · [查看运行记录](https://github.com/youymim/Mojing/actions/workflows/original.yml)
+
 使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Android Studio Ladybug Feature Drop 或能加载 AGP 8.8.2 的更新版本。将 ANDROID_HOME 指向 SDK，或让 Android Studio 生成 local.properties。Gradle Wrapper 已包含。首次构建需要获取构建工具及 Maven 依赖，应用运行不需要网络。
 
 ```sh
