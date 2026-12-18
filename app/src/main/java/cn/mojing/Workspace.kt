@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.room.withTransaction
 import cn.mojing.core.Box
+import cn.mojing.core.Reading
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.mojing.data.*
@@ -184,7 +185,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
             } ?: (0 to 0)
         }
         val pose=catalog.camera(d.id,d.page)?.pose
-        return Session(d,pdf,catalog,editingScope,size.first,size.second,pose)
+        return Session(d,pdf,catalog,editingScope,size.first,size.second,pose,catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL)
     }
     private suspend fun load(d:Document, other:Document?=null, target:Locate?=null) {
         require(!d.trash && other?.trash!=true) { "请先从回收站恢复文档" }
@@ -235,7 +236,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun insert(clip:Excerpt) {
         val board=secondary.value ?: return
         val pdf=session.value ?: return
-        if (board.doc.id!=clip.board || pdf.doc.id!=clip.pdf || pdf.page!=clip.page) return
+        if (board.doc.id!=clip.board || pdf.doc.id!=clip.pdf || clip.page !in 0 until pdf.doc.pages) return
         board.enqueue { relations.insert(clip) }
         activeId.value=board.doc.id
     }
@@ -244,6 +245,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     }
     fun deleteClip(clip:Excerpt)=perform { relations.delete(clip) }
     private suspend fun safeToLeave(s:Session):Boolean {
+        s.awaitSeek()
         if (s.penDown) return false
         s.flush()
         val state=s.state.first { it.pending==0 || it.error!=null }
@@ -265,10 +267,8 @@ class Workspace(app:Application):AndroidViewModel(app) {
         hiddenPdf.value=null
         dailyBackup(false)
     }
-    fun page(index:Int)=transition {
-        val s=session.value ?: return@transition
-        if (index in 0 until s.doc.pages && index!=s.page && safeToLeave(s))
-            load((catalog.find(s.doc.id) ?: s.doc).copy(page=index),secondary.value?.doc)
+    fun page(index:Int) {
+        if(!busy.value && selection.value==null) session.value?.seek(index)
     }
     fun open(d:Document)=transition { load(d) }
     fun create(name:String,k:Kind,parent:String?)=transition {

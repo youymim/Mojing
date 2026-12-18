@@ -17,12 +17,13 @@ tablet() { "$ANDROID_HOME/platform-tools/adb" -s "$device" "$@"; }
 dir=$(tablet shell mktemp -d /data/local/tmp/mojing-probe-XXXXXX | tr -d '\r')
 [[ "$dir" =~ ^/data/local/tmp/mojing-probe-[a-zA-Z0-9]+$ ]]
 cleanup() {
-    tablet shell "rm -f $dir/probe.jar $dir/notes.apk $dir/geometry.pdf && rmdir $dir" || true
+    tablet shell "rm -f $dir/probe.jar $dir/notes.apk $dir/geometry.pdf $dir/reading.pdf && rmdir $dir" || true
 }
 trap cleanup EXIT
 tablet push "$work/probe.jar" "$dir/probe.jar"
 tablet push app/src/androidTest/assets/geometry.pdf "$dir/geometry.pdf"
+tablet push app/src/androidTest/assets/reading.pdf "$dir/reading.pdf"
 tablet push "$app" "$dir/notes.apk"
-tablet shell "CLASSPATH=$dir/probe.jar:$dir/notes.apk app_process /system/bin PageProbe $dir/geometry.pdf" \
+tablet shell "CLASSPATH=$dir/probe.jar:$dir/notes.apk app_process /system/bin PageProbe $dir/geometry.pdf $dir/reading.pdf" \
     | tee "$work/results.log"
 grep -q MOJING_RENDER_PASS "$work/results.log"

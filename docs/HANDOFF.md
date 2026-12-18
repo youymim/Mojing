@@ -1,6 +1,6 @@
 # 墨境｜开发交接与下一步
 
-**仅维护原版 cn.mojing。0.7.0 增加位置书签，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
+**仅维护原版 cn.mojing。0.8.0 增加连续阅读和页面导航，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
 ## 1. 给新对话的起始指令
 
@@ -32,7 +32,7 @@
 | 资料库 | 多级文件夹、标签、搜索、最近打开、收藏、置顶、回收站、列表和网格 | 笔记和画布共用自由画布，尚无多页纸本 |
 | 笔迹 | 四种笔、压感、历史采样、粗细颜色透明度和平滑设置、整笔擦除、撤销重做、键盘快捷键 | 默认笔写、单指平移、双指缩放，可开启手指书写。真实拒掌和延迟待测 |
 | 画布 | 双精度世界坐标、空间分桶、按视口加载、分块绘制、五种纸张，矩形选区导出 PNG 和单页 PDF；图层显示、锁定、复制、调序；套索移动、复制粘贴、旋转、缩放、删除 | 图层最多 32 层。套索针对当前可编辑层的整笔，最多 2000 笔、20 万个采样点 |
-| PDF | 导入本地未加密 PDF，分页、跳页、缩放、记忆位置、文字窗选取复制和全文搜索、手写批注、临时隐藏、另存矢量批注 PDF | 原文件与笔迹分离。导出合并为页面内容。扫描件尚无 OCR，签名或加密文档不支持合并批注 |
+| PDF | 导入本地未加密 PDF，双方向连续与滑动分页、缩略图、页面书签、跳页、缩放、记忆位置、文字窗选取复制和全文搜索、手写批注、临时隐藏、另存矢量批注 PDF | 原文件与笔迹分离。导出合并为页面内容。扫描件尚无 OCR，签名或加密文档不支持合并批注 |
 | 联动 | 独立 PDF、独立画布、双栏模式；横屏左右、竖屏上下，可交换、拖动分隔条、单侧全屏；多对多关联、框选拖放、双向定位和高亮 | 摘录来自原件，保留页号与页面坐标。摘录与手写笔迹独立移动 |
 | 保存 | 抬笔排队增量写入、操作历史、事务、重开恢复、工程及全库导出、校验与副本恢复 | 未提交内容可能因强杀丢失。每日自动备份默认关闭，开启后每天首次返回资料库时执行，可立即备份。全量、未加密、无自动轮换 |
 
@@ -40,7 +40,7 @@
 
 ## 5. 改代码从哪里开始
 
-使用 Kotlin 2.0.21、Compose、Material 3、MVVM、Coroutines、Flow、Room 2.6.1、Preferences DataStore。默认包名 `cn.mojing`，并装版 `cn.mojing.preview`，versionCode 6，最低 API 29，目标及编译 API 35。下面的应用路径均相对 `app/src/main/java/cn/mojing/`。
+使用 Kotlin 2.0.21、Compose、Material 3、MVVM、Coroutines、Flow、Room 2.6.1、Preferences DataStore。唯一包名 `cn.mojing`，versionCode 8，最低 API 29，目标及编译 API 35。下面的应用路径均相对 `app/src/main/java/cn/mojing/`。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -50,6 +50,7 @@
 | editor/InkTiles.kt、InkLasso.kt | 笔迹轮廓、RenderNode 缓存、套索选区和变换 |
 | editor/PdfTiles.kt、ExcerptLayer.kt | 系统 PdfRenderer 按需分块、摘录预览 |
 | data/Library.kt、Layers.kt、Relations.kt | Room 实体、DAO、迁移、编辑日志、图层、文档配对和摘录 |
+| ui/PdfNavigation.kt、core/Pages.kt | 缩略图、PDF 书签、按源页编号定位的稀疏布局和裁切旋转坐标 |
 | ui/BookmarkPanel.kt、editor/Session.kt、editor/SheetView.kt | 按文档保存书签，通过当前画布恢复中心和缩放 |
 | data/Files.kt、Archive.kt、DailyBackup.kt | 原件副本、偏好、归档、恢复及本地自动备份 |
 | data/BoardExport.kt、ClippedInk.kt | 选区尺寸预算、纸张与摘录、笔迹分批读取、跨边界轮廓裁剪、临时文件检查 |
@@ -59,9 +60,9 @@
 
 **数据安全约束**
 
-1. Room v5，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移和 v4→v5 自动迁移（新增 bookmarks 表）。禁止破坏性清库。归档 v4 兼容 v1 至 v3，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
+1. Room v6，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移和 v4→v5 自动迁移（新增 bookmarks 表）。禁止破坏性清库。归档 v4 兼容 v1 至 v3，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
 2. PDF 坐标使用显示页面左上角为原点的页面点，画布使用世界坐标。保持双精度，最后才转换成局部绘制坐标。不可将屏幕像素存成文档坐标。
-3. 笔迹和编辑记录同事务提交，撤销重做按文档、页和层隔离。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
+3. 笔迹和编辑记录同事务提交，画布撤销按文档和层隔离。PDF 按文档的 seq 顺序撤销，跨页片段共用一个 Edit，引用的每个 InkRow 保留原页。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
 4. 不覆盖原始 PDF，不在仓库放密钥、用户笔记和私人文档。升级前先备份。新环境生成的调试密钥通常不同，不能保证覆盖安装。不得用卸载或清数据的方式解决签名冲突。
 
 ## 6. 已交付的画布框选导出
@@ -73,18 +74,20 @@
 
 ## 7. 后续清单
 
-- 第二阶段余项：PDF 连续滚动与双页模式、缩略图、目录和书签、原页选字与高亮、批注筛选、页面与边距管理。画布补图片、文字、组合与对齐、连接线、命名区域、缩略地图、定位全部内容、对象双向链接。资料库补多选、封面、历史版本和可选加密保护。
+- 第二阶段余项：PDF 双页模式、目录、原页选字与高亮、批注筛选、页面与边距管理。画布补图片、文字、组合与对齐、连接线、命名区域、缩略地图、定位全部内容、对象双向链接。资料库补多选、封面、历史版本和可选加密保护。
 - 第三阶段：像素与区域擦除、只擦荧光笔、双指撤销和三指重做、长按形状、直尺、预设笔、左右手模式、侧键映射、可停靠工具盘、草稿层、错题本、遮挡背诵、练习卷和计时。
 - 第四阶段：小米真机兼容性、低延迟方案对比、长时功耗、内存与磁盘缓存优化、离线 OCR、手写及公式检索、局部放大、录音时间轴和知识图谱。高级功能不要阻塞基础可靠性修复。
 
 ## 8. 构建、回归与交付
+
+当前验证见[验证记录](验证记录.md)。下列 7 + 23 项是 0.7.0 历史基线。0.8.0 必须同时构建 release 和 androidTest，签名前复核 main、指定审批人和版本号，保留此前 APK。
 
 已有工作区先执行 `git status -sb` 和 `git log -1 --oneline`。没有工程时克隆 main。使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0、AGP 8.8.2、Gradle 8.10.2。工程已带 Wrapper。首次构建需要下载依赖，应用运行离线。
 
 ```sh
 git clone --single-branch --branch main https://github.com/youymim/Mojing.git
 cd Mojing
-./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ./gradlew :app:recoveryClasspath
 python3 tools/check-process.py
 python3 tools/check-export.py

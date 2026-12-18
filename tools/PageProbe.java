@@ -46,6 +46,26 @@ public final class PageProbe {
                 }
             }
         }
+        if(args.length>1) {
+            long peak=0;
+            try(PdfRenderer pdf=new PdfRenderer(ParcelFileDescriptor.open(new File(args[1]),ParcelFileDescriptor.MODE_READ_ONLY))) {
+                if(pdf.getPageCount()!=1001) throw new AssertionError("mixed page count");
+                for(int n:new int[]{0,1000,1,999,2,998,3,499,0}) {
+                    try(PdfRenderer.Page pg=pdf.openPage(n)) {
+                        int x=pg.getWidth()/2+7, y=pg.getHeight()/2+7;
+                        Bitmap tile=PdfTiles.Companion.render$app_debug(pg,256,x/256,y/256,1f);
+                        int pixel=tile.getPixel(x%256,y%256);
+                        if(Math.abs(Color.red(pixel)-(n%32+1)*255/34)>2 ||
+                            Math.abs(Color.green(pixel)-(n/32+1)*255/34)>2 || Math.abs(Color.blue(pixel)-64)>2)
+                            throw new AssertionError("mixed source "+(n+1)+" pixel "+Integer.toHexString(pixel));
+                        peak=Math.max(peak,android.os.Debug.getPss());
+                        tile.recycle();
+                        System.out.println("PASS mixed page="+(n+1)+" size="+pg.getWidth()+"x"+pg.getHeight());
+                    }
+                }
+            }
+            System.out.println("mixed wrong=0 maxSampledPssKiB="+peak);
+        }
         System.out.println("MOJING_RENDER_PASS");
     }
 }

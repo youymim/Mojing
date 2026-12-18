@@ -33,6 +33,18 @@ data class Bookmark(val doc:String,val name:String,@Embedded val pose:Pose,val i
         require(pose.zoom in .08..48.0 && kotlin.math.abs(pose.x)<=1e10 && kotlin.math.abs(pose.y)<=1e10)
     }
 }
+@Entity(tableName="reading")
+data class ReaderSettings(@PrimaryKey val doc:String,val mode:Reading)
+
+@Entity(tableName="pdf_marks",primaryKeys=["doc","id"])
+data class PdfMark(val doc:String,val page:Int,val name:String,@Embedded val pose:Pose,
+                   val archived:Boolean=false,val id:String=uid()) {
+    init {
+        require(page>=0 && name.isNotBlank() && name.length<=120)
+        require(pose.zoom in .08..48.0 && kotlin.math.abs(pose.x)<=1e10 && kotlin.math.abs(pose.y)<=1e10)
+    }
+}
+
 @Entity(tableName="strokes",indices=[Index("doc","page","layer","visible","l"),Index("doc","page","visible","t")])
 data class InkRow(@PrimaryKey val id: String,val doc: String,val page: Int,
                   @Embedded val bounds: Box,val data: ByteArray,val visible: Boolean = true,
@@ -48,6 +60,20 @@ data class ExportRow(val ordinal:Long, val id:String, val data:ByteArray)
 
 @Dao
 abstract class Catalog {
+    @Query("SELECT * FROM reading WHERE doc=:doc")
+    abstract suspend fun reader(doc:String):ReaderSettings?
+    @Upsert abstract suspend fun putReader(settings:ReaderSettings)
+    @Transaction
+    open suspend fun position(row:CameraRow,mode:Reading) {
+        camera(row)
+        putReader(ReaderSettings(row.doc,mode))
+        opened(row.doc,row.page,System.currentTimeMillis())
+    }
+    @Query("SELECT * FROM pdf_marks WHERE doc=:doc ORDER BY rowid DESC")
+    abstract fun pdfMarks(doc:String):Flow<List<PdfMark>>
+    @Upsert abstract suspend fun putMark(item:PdfMark)
+    @Delete abstract suspend fun deleteMark(item:PdfMark)
+
     @Query("SELECT * FROM layers WHERE doc=:doc ORDER BY rank")
     abstract suspend fun layers(doc:String):List<Layer>
     @Upsert abstract suspend fun putLayers(stack:List<Layer>)
@@ -130,6 +156,46 @@ abstract class Catalog {
     @Query("UPDATE edits SET undone=:undone WHERE seq=:seq")
     protected abstract suspend fun mark(seq:Long,undone:Boolean)
 
+    // PDF history spans the document. The first fragment identifies the source page.
+    @Query("SELECT * FROM edits WHERE doc=:doc AND undone=0 ORDER BY seq DESC LIMIT 1")
+    abstract suspend fun pdfUndo(doc:String):Edit?
+    @Query("SELECT * FROM edits WHERE doc=:doc AND undone=1 ORDER BY seq LIMIT 1")
+    abstract suspend fun pdfRedo(doc:String):Edit?
+    @Query("DELETE FROM edits WHERE doc=:doc AND undone=1")
+    protected abstract suspend fun clearPdfRedo(doc:String)
+    @Query("UPDATE strokes SET visible=:show WHERE doc=:doc AND layer='base' AND id IN (:ids) AND visible!=:show")
+    protected abstract suspend fun pdfVisibility(doc:String,ids:List<String>,show:Boolean):Int
+
+    private suspend fun setPdf(doc:String,ids:String,show:Boolean) {
+        ids.split(',').chunked(400).forEach { check(pdfVisibility(doc,it,show)==it.size) { "批注记录不完整" } }
+    }
+    @Transaction
+    open suspend fun recordPdf(e:Edit,rows:List<InkRow>) {
+        if(logged(e.token)) return
+        val d=requireNotNull(find(e.doc))
+        require(d.kind==Kind.PDF && e.page in 0 until d.pages && !e.undone && e.layer=="base")
+        require(e.ids.isNotEmpty() && rows.size<=56000)
+        clearPdfRedo(e.doc)
+        if(e.draw) {
+            require(e.ids==rows.joinToString(",") { it.id } && rows.first().page==e.page)
+            require(rows.all { it.doc==e.doc && it.page in 0 until d.pages && it.visible && it.layer=="base" })
+            if(e.priorIds.isNotEmpty()) setPdf(e.doc,e.priorIds,false)
+            rows.forEach { insertStroke(it) }
+        } else {
+            require(rows.isEmpty() && e.priorIds.isEmpty())
+            setPdf(e.doc,e.ids,false)
+        }
+        log(e)
+    }
+    @Transaction
+    open suspend fun stepPdf(doc:String,undo:Boolean) {
+        require(find(doc)?.kind==Kind.PDF)
+        val top=(if(undo) pdfUndo(doc) else pdfRedo(doc)) ?: return
+        setPdf(doc,top.ids,top.draw!=undo)
+        if(top.priorIds.isNotEmpty()) setPdf(doc,top.priorIds,undo)
+        mark(top.seq,undo)
+    }
+
     private suspend fun applyVisibility(e:Edit,show:Boolean,ids:String=e.ids) {
         ids.split(',').chunked(400).forEach {
             check(visibility(e.doc,e.page,it,show,e.layer)==it.size) { "编辑记录缺少关联笔迹" }
@@ -171,8 +237,8 @@ abstract class Catalog {
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class],version=5,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5)])
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=6,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

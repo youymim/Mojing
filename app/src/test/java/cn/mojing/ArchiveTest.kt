@@ -22,7 +22,7 @@ class ArchiveTest {
         val name=uid()
         val db=Library.open(ctx,name)
         // A one-note snapshot in the old binary layout, independent of the current writer.
-        fun snapshot(format:Int):ByteArray {
+        fun snapshot(format:Int,invalid:Boolean=false):ByteArray {
             val bytes=ByteArrayOutputStream()
             java.io.DataOutputStream(bytes).use {
                 with(it) {
@@ -38,7 +38,7 @@ class ArchiveTest {
                     }
                     writeInt(1);writeInt(0);writeDouble(-3.5);writeDouble(45.0);writeDouble(2.0)
                     if(format>=4) {
-                        writeInt(1);writeUTF("越界");writeDouble(0.0);writeDouble(0.0);writeDouble(49.0)
+                        writeInt(1);writeUTF("旧位置");writeDouble(0.0);writeDouble(0.0);writeDouble(if(invalid) 49.0 else 1.0)
                     }
                     repeat(5) { writeInt(0) }
                 }
@@ -50,13 +50,16 @@ class ArchiveTest {
             val archive=Archive(ctx,db)
             val dao=db.catalog()
             for(format in 1..3) assertEquals(1,archive.restore(snapshot(format).inputStream()))
-            assertTrue(runCatching { archive.restore(snapshot(4).inputStream()) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(runCatching { archive.restore(snapshot(4,true).inputStream()) }.exceptionOrNull() is IllegalArgumentException)
             val docs=dao.documents().first()
             assertEquals(3,docs.size)
             for(doc in docs) {
                 assertTrue(dao.bookmarks(doc.id).first().isEmpty())
                 assertEquals(Pose(-3.5,45.0,2.0),dao.camera(doc.id,0)?.pose)
             }
+            assertEquals(1,archive.restore(snapshot(4).inputStream()))
+            val added=dao.documents().first().single { it !in docs }
+            assertEquals("旧位置",dao.bookmarks(added.id).first().single().name)
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 

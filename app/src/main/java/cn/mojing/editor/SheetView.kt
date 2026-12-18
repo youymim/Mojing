@@ -21,6 +21,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private val lower=InkTiles(40)
     private val upper=InkTiles(40)
     private var pdf:PdfTiles?=null
+    private var visible=emptyList<Frame>()
+    private var neighbors=emptyList<Frame>()
+    private var missing=emptyList<Int>()
+    private var sourceFrame:Frame?=null
+    val selectionPage get()=sourceFrame?.page ?: session.page
+    private var swipeFrom:Pose?=null
+    private var swipeX=0f
+    private var swipeY=0f
+    private val fragments=mutableListOf<Pair<Int,Stroke>>()
     private val grid=Paint(Paint.ANTI_ALIAS_FLAG)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private var live:Ribbon?=null
@@ -219,8 +228,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if (selection?.touches(hit)==true) gesture=2
                 else {
                     selection=null
-                    selectingFrom=Dot(p.x.coerceIn(0.0,session.pageWidth.toDouble()),
-                        p.y.coerceIn(0.0,session.pageHeight.toDouble()))
+                    val frame=visible.firstOrNull { it.contains(p) } ?: return true
+                    sourceFrame=frame
+                    selectingFrom=p
                     gesture=1
                 }
             } else if(session.pdf==null && (!pen || brush.hand) && !brush.erase) {
@@ -256,7 +266,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             1 -> {
                 val p=cam.world(e.x,e.y)
                 val b=Box.between(requireNotNull(selectingFrom),
-                    Dot(p.x.coerceIn(0.0,session.pageWidth.toDouble()),p.y.coerceIn(0.0,session.pageHeight.toDouble())))
+                    requireNotNull(sourceFrame).clamp(p))
                 selection=if((b.r-b.l)*cam.scale>=6*density && (b.b-b.t)*cam.scale>=6*density) b else null
                 overlay.invalidate()
             }
@@ -267,7 +277,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             } else if(done) selection?.let {
                 val loc=IntArray(2)
                 getLocationOnScreen(loc)
-                val ok=if (moved) onDrop(it,e.x+loc[0],e.y+loc[1]) else onDrop(it,null,null)
+                val cropped=requireNotNull(sourceFrame).local(it)
+                val ok=if (moved) onDrop(cropped,e.x+loc[0],e.y+loc[1]) else onDrop(cropped,null,null)
                 if(ok) selection=null
             }
             3 -> dragging?.let { original ->
@@ -290,14 +301,20 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             canvas.drawColor(if (options.theme==Theme.NIGHT) 0xff1b2028.toInt() else 0xffe5eaf0.toInt())
             canvas.save()
             if (session.pdf!=null) {
-                clipPaper(canvas)
-                canvas.drawColor(Color.WHITE)
-                pdf?.draw(canvas,cam)
+                pdf?.draw(canvas,cam,visible,neighbors,missing)
+                if(showInk) for(frame in visible) {
+                    val ink=session.ink(frame.page) ?: continue
+                    if(ink.size==0) continue
+                    canvas.save()
+                    clipPaper(canvas,frame)
+                    history.draw(canvas,frame.camera(cam),ink,hidden,frame.page)
+                    canvas.restore()
+                }
             } else {
                 drawPaper(canvas)
                 excerpts?.draw(canvas,cam,clips,moving)
             }
-            if (showInk) {
+            if (showInk && session.pdf==null) {
                 if(session.below.size>0) lower.draw(canvas,cam,session.below,emptySet())
                 history.draw(canvas,cam,session.space,hidden)
                 if(session.above.size>0) upper.draw(canvas,cam,session.above,emptySet())
@@ -323,10 +340,13 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 canvas.drawCircle(cursorX,cursorY,penRadius,paint)
                 paint.style=Paint.Style.FILL
             } else {
-                canvas.save()
-                clipPaper(canvas)
-                live?.draw(canvas,paint)
-                canvas.restore()
+                if(session.pdf==null) live?.draw(canvas,paint)
+                else for(frame in visible) {
+                    canvas.save()
+                    clipPaper(canvas,frame)
+                    live?.draw(canvas,paint)
+                    canvas.restore()
+                }
             }
         }
     }
@@ -336,19 +356,35 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         addView(base,LayoutParams(-1,-1))
         addView(overlay,LayoutParams(-1,-1))
     }
+    private val pageChanged:()->Unit={
+        if(::cam.isInitialized && width>0 && height>0) {
+            selection=null
+            highlight=null
+            endObjectGesture()
+            val size=requireNotNull(session.index[session.page])
+            cam=Camera(width,height,size.fit(width,height),session.pose ?: size.center)
+            changed()
+        }
+    }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onChange=updateTiles
         if(session.pdf==null) excerpts=ExcerptLayer(java.io.File(context.filesDir,"originals")) { base.postInvalidateOnAnimation() }
         session.pdf?.let {
-            pdf=PdfTiles(it,session.page,session.pageWidth,session.pageHeight,
-                { base.postInvalidateOnAnimation() },{ reason -> onError("页面渲染失败。$reason") })
+            session.onPage=pageChanged
+            session.onFailure={ reason -> onError(reason) }
+            pdf=PdfTiles(it,{ base.postInvalidateOnAnimation() },{ reason -> onError("页面渲染失败。$reason") }) { n,size ->
+                session.index[n]=size
+                if(::cam.isInitialized && !session.penDown && n in missing) layoutPages()
+            }
+            if(::cam.isInitialized) pageChanged()
         }
     }
     override fun onDetachedFromWindow() {
         cancelStroke()
         endObjectGesture()
         if (session.onChange===updateTiles) session.onChange=null
+        if(session.onPage===pageChanged) { session.onPage=null; session.onFailure=null }
         removeCallbacks(clearFocusBox)
         excerpts?.close()
         excerpts=null
@@ -373,10 +409,14 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         pendingFocus=null
         if(target!=null) locate(target) else changed()
     }
-    private fun changed() {
+    private fun changed(drag:Boolean=false) {
         if (brush.lasso) lasso.clear()
-        session.moved(cam.pose)
-        session.request(cam.area())
+        if(session.pdf!=null) layoutPages(drag)
+        else {
+            session.moved(cam.pose)
+            session.request(cam.area())
+        }
+        overlay.invalidate()
         onZoom(cam.pose.zoom.toFloat())
         base.invalidate()
     }
@@ -400,9 +440,65 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         cam.move(width/2f,height/2f,width/2f,height/2f,factor)
         changed()
     }
-    private fun clipPaper(canvas:Canvas) {
-        if (session.pdf!=null) canvas.clipRect(cam.sx(0.0),cam.sy(0.0),
-            cam.sx(session.pageWidth.toDouble()),cam.sy(session.pageHeight.toDouble()))
+    fun reading(mode:Reading) {
+        if(session.pdf==null || session.penDown || !::cam.isInitialized) return
+        session.mode.value=mode
+        selection=null
+        changed()
+        session.flush()
+    }
+    fun fitWidth() {
+        if(session.pdf==null || session.penDown || !::cam.isInitialized) return
+        val zoom=(width*.96/session.pageWidth/cam.base).coerceIn(.08,48.0)
+        cam.pose=cam.pose.copy(x=session.pageWidth*.5,zoom=zoom)
+        changed()
+    }
+    private fun layoutPages(drag:Boolean=false) {
+        val mode=session.mode.value
+        val index=session.index
+        val pending=mutableListOf<Int>()
+        var frames=index.layout(session.page,mode,cam.area()) { pending.add(it) }
+        if(mode.continuous) {
+            val closest=frames.minBy { f ->
+                val b=f.bounds
+                if(mode.vertical) abs(cam.pose.y-cam.pose.y.coerceIn(b.t,b.b))
+                else abs(cam.pose.x-cam.pose.x.coerceIn(b.l,b.r))
+            }
+            if(closest.page!=session.page) {
+                val base=closest.size.fit(width,height)
+                val local=closest.camera(cam).pose.copy(zoom=(cam.scale/base).coerceIn(.08,48.0))
+                session.anchor(closest.page,local)
+                cam=Camera(width,height,base,local)
+                selection=null
+                highlight=null
+            }
+        }
+        // Leave the last line reachable, but never lose the document off screen.
+        val w=session.pageWidth.toDouble()
+        val h=session.pageHeight.toDouble()
+        val padX=min(w*.5,width*.5/cam.scale)
+        val padY=min(h*.5,height*.5/cam.scale)
+        fun bound(v:Double,length:Double,pad:Double,axis:Boolean):Double {
+            val inset=if(drag) pad else 0.0
+            val low=if(axis && session.page>0) -8.0 else inset
+            val high=if(axis && session.page+1<session.doc.pages) length+8 else length-inset
+            return v.coerceIn(low,high)
+        }
+        val p=cam.pose
+        cam.pose=p.copy(x=bound(p.x,w,padX,mode.continuous && !mode.vertical),
+            y=bound(p.y,h,padY,mode.continuous && mode.vertical))
+        pending.clear()
+        frames=index.layout(session.page,mode,cam.area()) { pending.add(it) }
+        visible=frames.filter { (mode.continuous || it.page==session.page) && it.bounds.touches(cam.area()) }
+        neighbors=frames.filter { it !in visible }
+        missing=pending
+        session.moved(cam.pose)
+        session.requestPdf(visible.associate { it.page to it.local(cam.area()) })
+        base.invalidate()
+        overlay.invalidate()
+    }
+    private fun clipPaper(canvas:Canvas,frame:Frame) {
+        canvas.clipRect(cam.sx(frame.x),cam.sy(frame.y),cam.sx(frame.bounds.r),cam.sy(frame.bounds.b))
     }
     private fun drawPaper(canvas:Canvas) {
         canvas.drawColor(if (paper==Paper.CREAM) 0xfff9f2dc.toInt() else 0xfffdfdfc.toInt())
@@ -431,10 +527,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
     }
     private fun start(e:MotionEvent,i:Int,stylus:Boolean) {
-        if (session.state.value.loading || session.state.value.error!=null) return
+        if (session.state.value.error!=null) return
+        if (session.state.value.loading && (session.pdf==null || brush.erase ||
+            e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER || e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY!=0)) return
         val p=cam.world(e.getX(i),e.getY(i))
-        if (session.pdf!=null && (p.x !in 0.0..session.pageWidth.toDouble() ||
-                    p.y !in 0.0..session.pageHeight.toDouble())) return
+        if(session.pdf!=null && visible.none { it.contains(p) }) return
         active=e.getPointerId(i)
         session.penDown=true
         isPen=stylus
@@ -466,20 +563,24 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             (time-started).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt())
         if (eraser) {
             val radius=penRadius/cam.scale
-            session.space.query(Box.between(prev,dot).expand(radius)).forEach {
-                if (it.id !in hidden && it.hit(prev,dot,radius)) {
-                    hidden.add(it.id)
-                    history.dirty(it.bounds)
-                    base.invalidate()
+            fun erase(part:Space,a:Dot,b:Dot) {
+                part.query(Box.between(a,b).expand(radius)).forEach {
+                    if(it.id !in hidden && it.hit(a,b,radius)) {
+                        hidden.add(it.id)
+                        history.dirty(it.bounds)
+                        base.invalidate()
+                    }
                 }
             }
+            if(session.pdf==null) erase(session.space,prev,dot)
+            else for(f in visible) session.ink(f.page)?.let { erase(it,f.local(prev),f.local(dot)) }
         } else {
             if (last!=null && hypot(prev.x-dot.x,prev.y-dot.y)*cam.scale<.15) return
             points.add(dot)
             live?.append(dot)
             if (points.size==InkCodec.LIMIT) {
                 val ribbon=requireNotNull(live)
-                session.draw(Stroke(uid(),ribbon.tip,points))
+                collectInk(ribbon.tip)
                 points=arrayListOf(dot)
                 live=Ribbon(ribbon.tip,cam.world(0f,0f).x,cam.world(0f,0f).y,cam.scale).also { it.append(dot) }
             }
@@ -492,9 +593,16 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         append(e.getX(i),e.getY(i),e.getPressure(i),e.eventTime,final)
         overlay.invalidate()
     }
+    private fun collectInk(tip:Tip) {
+        if(session.pdf==null) session.draw(Stroke(uid(),tip,points))
+        else for(f in visible) for(part in f.split(points)) fragments.add(f.page to Stroke(uid(),tip,part))
+    }
     private fun finish() {
         if (eraser) session.erase(hidden)
-        else if (points.isNotEmpty()) session.draw(Stroke(uid(),requireNotNull(live).tip,points))
+        else if(points.isNotEmpty()) {
+            collectInk(requireNotNull(live).tip)
+            if(fragments.isNotEmpty()) session.drawPdf(fragments.toList())
+        }
         hidden.clear()
         cancelStroke()
     }
@@ -506,27 +614,49 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             base.invalidate()
         }
         session.penDown=false
+        fragments.clear()
         active=-1
         last=null
         points=ArrayList()
         live=null
+        if(session.pdf!=null && isAttachedToWindow) layoutPages()
         overlay.invalidate()
     }
     private fun navigation(e:MotionEvent,move:Boolean) {
         val multi=e.pointerCount>=2
+        if(multi) swipeFrom=null
+        else if(!move) {
+            swipeFrom=cam.pose
+            swipeX=e.x
+            swipeY=e.y
+        }
         val fx=if (multi) (e.x+e.getX(1))*.5f else e.x
         val fy=if (multi) (e.y+e.getY(1))*.5f else e.y
         val d=if (multi) hypot(e.x-e.getX(1),e.y-e.getY(1)) else 0f
         if (move && pan) {
             val factor=if (distance>4 && d>4) (d/distance).toDouble() else 1.0
             cam.move(lastX,lastY,fx,fy,factor)
-            changed()
+            changed(drag=true)
         }
         lastX=fx; lastY=fy; distance=d; pan=true
+    }
+    private fun swipe(e:MotionEvent) {
+        val start=swipeFrom ?: return
+        swipeFrom=null
+        val mode=session.mode.value
+        if(session.pdf==null || mode.continuous) return
+        val dx=swipeX-e.x
+        val dy=swipeY-e.y
+        val delta=if(mode.vertical) dy else dx
+        val other=if(mode.vertical) dx else dy
+        val used=(if(mode.vertical) cam.pose.y-start.y else cam.pose.x-start.x)*cam.scale
+        if(abs(delta)>abs(other) && abs(delta-used)>min(64*density,(if(mode.vertical) height else width)*.2f))
+            session.seek(session.page+if(delta>0) 1 else -1)
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         if (!::cam.isInitialized) return true
         if(exporting) { exportTouch(e); return true }
+        if(e.actionMasked==MotionEvent.ACTION_DOWN) session.interruptSeek()
         val i=e.actionIndex
         val tool=e.getToolType(i)
         val stylus=tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER
@@ -575,6 +705,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                     else { sample(e,i,true); finish() }
                     if (stylus) { lastPen=e.eventTime; ignoreUntilUp=true }
                 }
+                if(pan && e.actionMasked==MotionEvent.ACTION_UP) swipe(e)
                 pan=false
                 if (e.actionMasked==MotionEvent.ACTION_UP) {
                     parent?.requestDisallowInterceptTouchEvent(false)

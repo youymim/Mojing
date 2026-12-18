@@ -2,7 +2,7 @@ package cn.mojing.data
 
 import android.content.Context
 import android.net.Uri
-import cn.mojing.core.Box
+import cn.mojing.core.*
 import cn.mojing.core.InkCodec
 import cn.mojing.core.Pen
 import cn.mojing.core.Stroke
@@ -153,17 +153,13 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
     // PDF uses a bottom-left origin. Editor points are relative to the displayed, rotated CropBox.
     private fun toPdf(page:PDPage,width:Int,height:Int):Matrix {
         val box=page.cropBox
-        val l=box.lowerLeftX; val b=box.lowerLeftY
-        val r=box.upperRightX; val t=box.upperRightY
-        require(width>0 && height>0 && r>l && t>b) { "页面尺寸无效" }
-        val w=r-l; val h=t-b
-        return when(page.rotation) {
-            0 -> Matrix(w/width,0f,0f,-h/height,l,t)
-            90 -> Matrix(0f,h/width,w/height,0f,l,b)
-            180 -> Matrix(-w/width,0f,0f,h/height,r,b)
-            270 -> Matrix(0f,-h/width,-w/height,0f,r,t)
-            else -> error("页面旋转角度不受支持")
-        }
+        val geometry=PageGeometry(PageSize(width,height),Box(box.lowerLeftX.toDouble(),
+            box.lowerLeftY.toDouble(),box.upperRightX.toDouble(),box.upperRightY.toDouble()),page.rotation)
+        val origin=geometry.original(Dot(0.0,0.0))
+        val u=geometry.original(Dot(1.0,0.0))
+        val v=geometry.original(Dot(0.0,1.0))
+        return Matrix((u.x-origin.x).toFloat(),(u.y-origin.y).toFloat(),(v.x-origin.x).toFloat(),
+            (v.y-origin.y).toFloat(),origin.x.toFloat(),origin.y.toFloat())
     }
 }
 

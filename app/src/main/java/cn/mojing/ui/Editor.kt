@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mojing.Workspace
 import cn.mojing.core.Pen
+import cn.mojing.core.Reading
 import cn.mojing.data.*
 import cn.mojing.editor.*
 import kotlin.math.roundToInt
@@ -70,6 +71,11 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     val zoom=if(active===s) firstZoom else otherZoom
     var focus by rememberSaveable { mutableStateOf(false) }
     var reader by rememberSaveable(s.doc.id) { mutableStateOf(false) }
+    val page by s.currentPage.collectAsStateWithLifecycle()
+    val mode by s.mode.collectAsStateWithLifecycle()
+    var reading by remember(s) { mutableStateOf(false) }
+    var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
+    var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     var papers by remember { mutableStateOf(false) }
@@ -82,6 +88,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     BackHandler { when {
         exporting -> vm.selection.value=null
         selecting -> selecting=false
+        rail -> rail=false
         brush.lasso -> vm.brush.value=brush.copy(lasso=false)
         focus -> focus=false
         display!=0 -> show(0)
@@ -221,6 +228,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Deck(vm,s,side,o,brush,paper,display,swap,selecting,active.doc.id,
+                rail=rail && !focus && !exporting && !selecting,closeRail={rail=false},
                 onSelectDone={selecting=false;display=0},
                 onView={item,v-> if(item===s) firstView=v else otherView=v },
                 onZoom={item,value->if(item.pdf!=null || side==null) firstZoom=value else otherZoom=value})
@@ -268,9 +276,23 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                         if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id
                     }) { Text(if (hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") }
                     Tool(Glyph.SEARCH,"查找与复制 PDF 文字"){reader=true}
-                    Tool(Glyph.LEFT,"上一页",enabled=s.page>0){vm.page(s.page-1)}
-                    TextButton({jump=true}) { Text("${s.page+1} / ${s.doc.pages} 页") }
-                    Tool(Glyph.RIGHT,"下一页",enabled=s.page+1<s.doc.pages){vm.page(s.page+1)}
+                    Tool(Glyph.LEFT,"上一页",enabled=page>0){vm.page(page-1)}
+                    TextButton({jump=true}) { Text("${page+1} / ${s.doc.pages} 页") }
+                    Tool(Glyph.RIGHT,"下一页",enabled=page+1<s.doc.pages){vm.page(page+1)}
+                    Box {
+                        TextButton({reading=true}) { Text(mode.label+" ▾") }
+                        DropdownMenu(reading,{reading=false}) {
+                            Reading.entries.forEach { m ->
+                                Entry((if(mode==m) "✓ " else "")+m.label) {
+                                    firstView?.reading(m)
+                                    reading=false
+                                }
+                            }
+                        }
+                    }
+                    TextButton({firstView?.fitWidth()}) { Text("适应宽度") }
+                    TextButton({rail=!rail;selecting=false}) { Text(if(rail) "收起缩略图" else "缩略图") }
+                    TextButton({pageMarks=true}) { Text("页面书签") }
                     Separator()
                 }
                 if(active.pdf==null) {
@@ -290,6 +312,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
             }
         }
     }
+    if(pageMarks && s.pdf!=null) PageMarks(s) { pageMarks=false }
     if(bookmarks && active.pdf==null && view!=null) {
         BookmarkPanel(active,view) { bookmarks=false }
     }

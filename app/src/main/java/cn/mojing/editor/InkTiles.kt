@@ -36,7 +36,7 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
 }
 
 class InkTiles(capacity:Int=96) {
-    private data class Key(val level:Int,val x:Long,val y:Long) {
+    private data class Key(val page:Int,val level:Int,val x:Long,val y:Long) {
         val unit get()=2.0.pow(level)
         fun area()=Box(x*unit,y*unit,(x+1)*unit,(y+1)*unit)
     }
@@ -57,7 +57,7 @@ class InkTiles(capacity:Int=96) {
             ribbon.draw(canvas,paint)
         }
     }
-    fun draw(canvas:Canvas,c:Camera,space:Space,hidden:Set<String>) {
+    fun draw(canvas:Canvas,c:Camera,space:Space,hidden:Set<String>,page:Int=0) {
         val area=c.area()
         if (!canvas.isHardwareAccelerated) {
             record(canvas,area,c.scale,space.query(area),hidden)
@@ -68,7 +68,7 @@ class InkTiles(capacity:Int=96) {
         val scale=512/step
         for (y in floor(area.t/step).toLong()..floor(area.b/step).toLong()) {
             for (x in floor(area.l/step).toLong()..floor(area.r/step).toLong()) {
-                val key=Key(level,x,y)
+                val key=Key(page,level,x,y)
                 val box=key.area()
                 var node=cache.get(key)
                 if (node==null || !node.hasDisplayList()) {

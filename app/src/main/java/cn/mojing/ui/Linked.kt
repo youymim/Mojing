@@ -104,7 +104,7 @@ import cn.mojing.editor.*
 /** Pane bounds are measured independently of the zoom and last page on either side. */
 @Composable internal fun Deck(
     vm:Workspace,s:Session,board:Session?,o:Options,brush:Brush,paper:Paper,
-    display:Int,swap:Boolean,selecting:Boolean,active:String,
+    display:Int,swap:Boolean,selecting:Boolean,active:String,rail:Boolean,closeRail:()->Unit,
     onSelectDone:()->Unit,onView:(Session,SheetView)->Unit,onZoom:(Session,Float)->Unit
 ) {
     var ratio by rememberSaveable { mutableFloatStateOf(.5f) }
@@ -171,7 +171,7 @@ import cn.mojing.editor.*
                         }
                         v.onDrag={x,y->pointer=if (x==null || y==null) null else Offset(x,y)-origin}
                         v.onDrop={box,x,y->
-                            val clip=destination?.place(s.doc,box,x,y)
+                            val clip=destination?.place(s.doc.copy(page=v.selectionPage),box,x,y)
                             if(clip!=null) {
                                 vm.insert(clip)
                                 onSelectDone()
@@ -185,6 +185,7 @@ import cn.mojing.editor.*
                             }
                         }
                     })
+                    if(rail && item.pdf!=null) PageRail(item,closeRail)
                     if(activeSide && selected) Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
                     if(save.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }

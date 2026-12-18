@@ -13,14 +13,15 @@ import kotlinx.coroutines.flow.first
 
 /** Logical snapshot, independent of SQLite's WAL and database layout. All output IDs and paths
  * on restore are allocated locally. The SHA-256 footer detects damage, not the producer's identity. */
-class Archive(private val ctx:Context,private val lib:Library) {
+class Archive(private val ctx:Context,private val lib:Library,
+              private val pageCount:(File)->Int={ file -> file.openPdf().use { it.pageCount } }) {
     private val dao=lib.catalog()
     private val rel=lib.relations()
     private val originals=Originals(ctx,dao)
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=4
+    private val version=5
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -120,6 +121,17 @@ class Archive(private val ctx:Context,private val lib:Library) {
                     for (item in bookmarks.asReversed()) {
                         writeUTF(item.name)
                         writeDouble(item.pose.x);writeDouble(item.pose.y);writeDouble(item.pose.zoom)
+                    }
+                    if(d.kind==Kind.PDF) {
+                        writeUTF((dao.reader(d.id)?.mode ?: Reading.HORIZONTAL).name)
+                        val marks=dao.pdfMarks(d.id).first()
+                        require(marks.size<=200000)
+                        writeInt(marks.size)
+                        for(m in marks.asReversed()) {
+                            require(m.page in 0 until d.pages)
+                            writeInt(m.page);writeUTF(m.name);writeBoolean(m.archived)
+                            writeDouble(m.pose.x);writeDouble(m.pose.y);writeDouble(m.pose.zoom)
+                        }
                     }
                     var offset=0
                     while (true) {
@@ -272,6 +284,16 @@ class Archive(private val ctx:Context,private val lib:Library) {
                 job.ensureActive()
                 dao.putBookmark(Bookmark(id,label(),Pose(readDouble(),readDouble(),readDouble())))
             }
+            if(format>=5 && kind==Kind.PDF) {
+                dao.putReader(ReaderSettings(id,Reading.valueOf(readUTF())))
+                repeat(count()) {
+                    job.ensureActive()
+                    val source=index(pages)
+                    val name=label()
+                    val archived=readBoolean()
+                    dao.putMark(PdfMark(id,source,name,Pose(readDouble(),readDouble(),readDouble()),archived))
+                }
+            }
             val strokes=hashMapOf<String,Triple<String,Int,String>>()
             while (true) {
                 job.ensureActive()
@@ -299,12 +321,13 @@ class Archive(private val ctx:Context,private val lib:Library) {
                     val prior=if(format==1) emptyList() else bytes(2000*81).decodeToString()
                         .let { if(it.isEmpty()) emptyList() else it.split(',') }
                     val layer=layerKey()
-                    val limit=if(!draw) 56000 else if(format==1) 1 else 2000
+                    val across=format>=5 && kind==Kind.PDF
+                    val limit=if(!draw || across) 56000 else if(format==1) 1 else 2000
                     require(ids.size<=limit && (prior.isEmpty() || (draw && prior.size==ids.size)))
                     require((ids+prior).distinct().size==ids.size+prior.size)
                     fun remap(list:List<String>)=list.joinToString(",") {
                         val pair=strokes.getValue(it)
-                        require(pair.second==p && pair.third==layer)
+                        require((pair.second==p || across) && pair.third==layer)
                         pair.first
                     }
                     dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer))
@@ -352,7 +375,7 @@ class Archive(private val ctx:Context,private val lib:Library) {
         }
         val digest=readUTF()
         require(digest==hash.digest().hex()) { "备份中的 PDF 校验失败" }
-        tmp.openPdf().use { require(it.pageCount==pages) { "PDF 页数不符" } }
+        require(pageCount(tmp)==pages) { "PDF 页数不符" }
         return digest
     }
 }

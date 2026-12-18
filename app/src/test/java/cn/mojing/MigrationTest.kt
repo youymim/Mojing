@@ -18,9 +18,12 @@ import org.robolectric.annotation.*
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
     @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV5WithoutDeletingInk()=checkUpgrade(5)
     @Test fun openV4WithoutDeletingInk()=checkUpgrade(4)
 
-    private fun checkUpgrade(version:Int)=runBlocking {
+    @Test fun conflictingV5TableRollsBack()=checkUpgrade(5,true)
+
+    private fun checkUpgrade(version:Int,conflict:Boolean=false)=runBlocking {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val dbName=uid()
         val schema=java.io.File("schemas/cn.mojing.data.Library/$version.json").bufferedReader().use {
@@ -41,10 +44,25 @@ class MigrationTest {
             raw.execSQL("INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible) VALUES(?,'book',0,40,12,45,20,?,1)",
                 arrayOf(sample.id,InkCodec.encode(sample)))
             raw.execSQL("INSERT INTO cameras VALUES('book',0,1.5,-4.5,2.0)")
+            if(conflict) raw.execSQL("CREATE TABLE reading (invalid TEXT)")
             raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
         try {
+            if(conflict) {
+                assertTrue(runCatching { lib.catalog().find("book") }.isFailure)
+                ctx.openOrCreateDatabase(dbName,0,null).use { old ->
+                    assertEquals(5,old.version)
+                    old.rawQuery("SELECT data FROM strokes WHERE doc='book'",null).use {
+                        assertTrue(it.moveToFirst())
+                        assertArrayEquals(InkCodec.encode(sample),it.getBlob(0))
+                    }
+                    old.rawQuery("SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
+                        assertFalse(it.moveToFirst())
+                    }
+                }
+                return@runBlocking
+            }
             val dao=lib.catalog()
             assertEquals("代数",dao.find("book")?.name)
             val row=dao.region("book",0,0.0,0.0,50.0,50.0).single()

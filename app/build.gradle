@@ -12,12 +12,9 @@ android {
         minSdk 29
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionCode 7
-        versionName '0.7.0'
-        // Independent install for testing when the original debug certificate is unavailable.
-        def parallelInstall = providers.gradleProperty('mojingParallel').isPresent()
-        if (parallelInstall) applicationIdSuffix '.preview'
-        manifestPlaceholders = [appLabel: parallelInstall ? '墨境·预览' : '墨境']
+        versionCode 8
+        versionName '0.8.0'
+        manifestPlaceholders = [appLabel: '墨境']
         resourceConfigurations += ['zh','en']
     }
     buildFeatures { compose true }

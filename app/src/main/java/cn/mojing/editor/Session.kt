@@ -14,12 +14,67 @@ data class SaveState(val pending:Int=0,val error:String?=null,val loading:Boolea
 
 /** Public mutations are confined to Main. An error stalls the FIFO at the failed operation. */
 class Session(
-    val doc:Document, val pdf:File?, private val db:Catalog, private val scope:CoroutineScope,
-    val pageWidth:Int, val pageHeight:Int, var pose:Pose?
+    doc:Document, val pdf:File?, private val db:Catalog, private val scope:CoroutineScope,
+    pageWidth:Int, pageHeight:Int, var pose:Pose?, initialMode:Reading=Reading.HORIZONTAL
 ) {
-    val page = doc.page
+    var doc=doc
+        private set
+    val page get()=doc.page
+    val currentPage=MutableStateFlow(doc.page)
+    val mode=MutableStateFlow(initialMode)
+    val index=PageIndex(doc.id,doc.pages).apply {
+        if(pdf!=null) this[doc.page]=PageSize(pageWidth,pageHeight)
+    }
+    val pageWidth get()=index[page]?.width ?: 0
+    val pageHeight get()=index[page]?.height ?: 0
+    private var savedPage=doc.page
+    private var savedMode=initialMode
+    private var seekJob:Job?=null
+    var onPage:(()->Unit)?=null
+    var onFailure:((String)->Unit)?=null
+    private val spaces=mutableMapOf<Int,Space>()
+    fun ink(page:Int)=spaces[page]
+    fun anchor(slot:Int,p:Pose) {
+        if(slot!=page) {
+            doc=doc.copy(page=slot)
+            currentPage.value=slot
+            space=spaces.getOrPut(slot) { Space() }
+        }
+        moved(p)
+    }
+    suspend fun awaitSeek() { seekJob?.join() }
+    fun interruptSeek() { seekJob?.cancel() }
+    fun seek(slot:Int,target:Pose?=null) {
+        if(pdf==null || closed || penDown || slot !in 0 until doc.pages) return
+        seekJob?.cancel()
+        flush()
+        seekJob=scope.launch {
+            try {
+                val known=index[slot]
+                val size=known ?: withContext(Dispatchers.IO) {
+                    pdf.openPdf().use { src -> src.openPage(slot).use { PageSize(it.width,it.height) } }
+                }
+                val position=target ?: db.camera(doc.id,slot)?.pose ?: size.center
+                ensureActive()
+                if(closed || penDown) return@launch
+                index[slot]=size
+                anchor(slot,position)
+                onPage?.invoke()
+                flush()
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { onFailure?.invoke("跳页失败。"+e.shortReason()) }
+        }
+    }
+    val marks=db.pdfMarks(doc.id)
+    fun putMark(item:PdfMark) {
+        if(pdf!=null && !closed && item.doc==doc.id && item.page in 0 until doc.pages)
+            enqueue { db.putMark(item) }
+    }
+    fun removeMark(item:PdfMark) {
+        if(pdf!=null && !closed && item.doc==doc.id) enqueue { db.deleteMark(item) }
+    }
     val state = MutableStateFlow(SaveState())
-    val reset = if (pdf==null) Pose(0.0,0.0) else Pose(pageWidth*.5,pageHeight*.5)
+    val reset get()=index[page]?.center ?: Pose(0.0,0.0)
     var space = Space()
         private set
     var below=Space()
@@ -64,9 +119,58 @@ class Session(
     }
     fun tryAgain() {
         if (queue.isNotEmpty()) retry.trySend(Unit)
-        else { readError=null; state.value=state.value.copy(error=null); wanted?.let { request(it,true) } }
+        else { readError=null; state.value=state.value.copy(error=null); if(pdf!=null) requestPdf(requested,true) else wanted?.let { request(it,true) } }
+    }
+    private var windows=emptyMap<Int,Box>()
+    private var requested=emptyMap<Int,Box>()
+    private var inkJob:Job?=null
+    private var revision=0L
+    fun requestPdf(areas:Map<Int,Box>,force:Boolean=false) {
+        requested=areas
+        if(closed || penDown || state.value.error!=null) return
+        if(!force && areas.all { (n,b)->windows[n]?.contains(b)==true } && windows.keys==areas.keys) {
+            inkJob?.cancel()
+            state.value=state.value.copy(loading=false)
+            return
+        }
+        val generation=revision
+        inkJob?.cancel()
+        val padded=areas.mapValues { (_,b)->b.expand(maxOf(b.r-b.l,b.b-b.t)*.35) }
+        state.value=state.value.copy(loading=true)
+        inkJob=scope.launch {
+            try {
+                writer?.join()
+                val (loaded,undo,redo)=withContext(Dispatchers.IO) {
+                    val pages=padded.mapValues { (n,b) ->
+                        val part=Space()
+                        val rows=db.region(doc.id,n,b.l,b.t,b.r,b.b)
+                        for(row in rows) {
+                            ensureActive()
+                            part.add(InkCodec.decode(row.id,row.data))
+                        }
+                        part
+                    }
+                    Triple(pages,db.pdfUndo(doc.id)!=null,db.pdfRedo(doc.id)!=null)
+                }
+                ensureActive()
+                if(closed || penDown || generation!=revision) return@launch
+                spaces.clear()
+                spaces.putAll(loaded)
+                space=spaces.getOrPut(page) { Space() }
+                windows=padded
+                state.value=state.value.copy(undo=undo,redo=redo)
+                onChange?.invoke(null)
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                readError="读取批注失败。"+e.shortReason()
+                state.value=state.value.copy(error=readError)
+            } finally {
+                if(isActive) state.value=state.value.copy(loading=false)
+            }
+        }
     }
     fun request(area:Box,force:Boolean=false) {
+        if(pdf!=null) { requestPdf(requested.ifEmpty { mapOf(page to area) },force);return }
         wanted=area
         if (force) window=null
         if (closed || reading || penDown || state.value.error!=null || window?.contains(area)==true) return
@@ -79,8 +183,7 @@ class Session(
                 val box = requireNotNull(wanted)
                 val padded = box.expand(maxOf(box.r-box.l,box.b-box.t)*.45)
                 val result = withContext(Dispatchers.IO) {
-                    val stack=if(pdf!=null) listOf(Layer(doc.id))
-                        else db.layers(doc.id).ifEmpty { listOf(Layer(doc.id)) }
+                    val stack=db.layers(doc.id).ifEmpty { listOf(Layer(doc.id)) }
                     validateLayers(doc.id,stack)
                     val layer=stack.single { it.active }
                     val snapshot=Snapshot(stack,db.undoTop(doc.id,page,layer.id)!=null,db.redoTop(doc.id,page,layer.id)!=null)
@@ -124,7 +227,21 @@ class Session(
         enqueue { db.changeLayers(doc.id,stack,source) }
         request(area,true)
     }
+    fun drawPdf(parts:List<Pair<Int,Stroke>>) {
+        if(parts.isEmpty()) return
+        revision++
+        val op=Edit(token=uid(),doc=doc.id,page=parts.first().first,draw=true,
+            ids=parts.joinToString(",") { it.second.id })
+        for((n,stroke) in parts) spaces.getOrPut(n) { Space() }.add(stroke)
+        space=spaces.getOrPut(page) { Space() }
+        onChange?.invoke(null)
+        enqueue {
+            db.recordPdf(op,parts.map { (n,s)->InkRow(s.id,op.doc,n,s.bounds,InkCodec.encode(s)) })
+        }
+        state.value=state.value.copy(undo=true,redo=false)
+    }
     fun draw(s:Stroke) {
+        if(pdf!=null) { drawPdf(listOf(page to s));return }
         if(!currentLayer.editable) return
         val e=Edit(token=uid(),doc=doc.id,page=page,draw=true,ids=s.id,layer=currentLayer.id)
         space.add(s)
@@ -143,20 +260,35 @@ class Session(
         previous?.let { onChange?.invoke(it.bounds) }
         onChange?.invoke(result.bounds)
         enqueue {
-            val rows=result.strokes.map { InkRow(it.id,doc.id,page,it.bounds,InkCodec.encode(it),layer=op.layer) }
-            db.recordGroup(op,rows)
+            val rows=result.strokes.map { InkRow(it.id,op.doc,op.page,it.bounds,InkCodec.encode(it),layer=op.layer) }
+            if(pdf!=null) db.recordPdf(op,rows) else db.recordGroup(op,rows)
         }
         state.value=state.value.copy(undo=true,redo=false)
     }
     fun erase(ids:Set<String>) {
         if (ids.isEmpty() || !currentLayer.editable) return
         val e=Edit(token=uid(),doc=doc.id,page=page,draw=false,ids=ids.joinToString(","),layer=currentLayer.id)
+        if(pdf!=null) {
+            revision++
+            for(part in spaces.values) ids.forEach { part.remove(it) }
+            onChange?.invoke(null)
+            enqueue { db.recordPdf(e,emptyList()) }
+            state.value=state.value.copy(undo=true,redo=false)
+            return
+        }
         for (id in ids) space.remove(id)?.let { onChange?.invoke(it.bounds) }
         enqueue { db.record(e,null) }
         state.value=state.value.copy(undo=true,redo=false)
     }
     fun history(undo:Boolean) {
         if (state.value.busy || penDown || !currentLayer.editable) return
+        if(pdf!=null) {
+            revision++
+            windows=emptyMap()
+            enqueue { db.stepPdf(doc.id,undo) }
+            requestPdf(requested,true)
+            return
+        }
         val area=wanted ?: return
         val layer=currentLayer.id
         enqueue {
@@ -182,11 +314,15 @@ class Session(
     }
     fun flush() {
         val p=pose ?: return
-        if (p==saved || closed) return
+        val readingMode=mode.value
+        if (closed || (p==saved && page==savedPage && savedMode==readingMode)) return
         saved=p
-        enqueue { db.camera(CameraRow(doc.id,page,p)) }
+        savedPage=page
+        savedMode=readingMode
+        val row=CameraRow(doc.id,page,p)
+        enqueue { if(pdf==null) db.camera(row) else db.position(row,readingMode) }
     }
-    fun close() { cameraSave?.cancel(); closed=true; retry.close(); onChange=null }
+    fun close() { seekJob?.cancel(); inkJob?.cancel(); onPage=null; onFailure=null; cameraSave?.cancel(); closed=true; retry.close(); onChange=null }
 }
 
 fun Throwable.shortReason():String = when(this) {

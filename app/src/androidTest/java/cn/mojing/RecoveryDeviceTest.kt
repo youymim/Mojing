@@ -55,7 +55,10 @@ class RecoveryDeviceTest {
                     action { vm.import(Uri.fromFile(input),null) }
                 } finally { input.delete() }
                 assertEquals(1001,vm.session.value!!.doc.pages)
-                for(page in listOf(499,1,1000)) action { vm.page(page) }
+                for(page in listOf(499,1,1000)) {
+                    action { vm.page(page) }
+                    withTimeout(180000) { vm.session.value!!.currentPage.first { it==page } }
+                }
                 val source=vm.session.value!!.doc
                 action { vm.newBoard(source,"几何推导") }
                 val pdf=vm.session.value!!
