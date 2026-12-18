@@ -26,6 +26,13 @@ data class Tag(@PrimaryKey val id: String = uid(), val name: String)
 data class Membership(val doc: String,val tag: String)
 @Entity(tableName="cameras", primaryKeys=["doc","page"])
 data class CameraRow(val doc: String,val page: Int, @Embedded val pose: Pose)
+@Entity(tableName="bookmarks",primaryKeys=["doc","id"])
+data class Bookmark(val doc:String,val name:String,@Embedded val pose:Pose,val id:String=uid()) {
+    init {
+        require(name.isNotBlank() && name.length<=120)
+        require(pose.zoom in .08..48.0 && kotlin.math.abs(pose.x)<=1e10 && kotlin.math.abs(pose.y)<=1e10)
+    }
+}
 @Entity(tableName="strokes",indices=[Index("doc","page","layer","visible","l"),Index("doc","page","visible","t")])
 data class InkRow(@PrimaryKey val id: String,val doc: String,val page: Int,
                   @Embedded val bounds: Box,val data: ByteArray,val visible: Boolean = true,
@@ -80,6 +87,10 @@ abstract class Catalog {
     @Query("UPDATE documents SET access=:at, page=:p WHERE id=:doc") abstract suspend fun opened(doc:String,p:Int,at:Long)
     @Query("SELECT * FROM cameras WHERE doc=:doc AND page=:p") abstract suspend fun camera(doc:String,p:Int): CameraRow?
     @Upsert abstract suspend fun camera(row:CameraRow)
+    @Query("SELECT * FROM bookmarks WHERE doc=:doc ORDER BY rowid DESC")
+    abstract fun bookmarks(doc:String):Flow<List<Bookmark>>
+    @Upsert abstract suspend fun putBookmark(item:Bookmark)
+    @Delete abstract suspend fun deleteBookmark(item:Bookmark)
     @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1
         AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
     abstract suspend fun region(doc:String,p:Int,left:Double,top:Double,right:Double,bottom:Double): List<InkRow>
@@ -160,8 +171,8 @@ abstract class Catalog {
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class],version=4,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3)])
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class],version=5,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

@@ -22,6 +22,7 @@ import org.robolectric.annotation.*
 class ProcessRecoveryTest {
     private val stack=listOf(Layer("b",locked=true,active=false),Layer("b","work","推导",1))
     private val pose=Pose(-7300.25,404.75,2.5)
+    private val mark=Bookmark("b","步骤",Pose(931.0,202.5,.75),"step")
     private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L)
     private fun ink(id:String,x:Double)=Stroke(id,Tip(Pen.BALL,0xff174580.toInt(),2f),
         listOf(Dot(x,410.0,.2f),Dot(x+17,431.0,.85f,18)))
@@ -49,10 +50,12 @@ class ProcessRecoveryTest {
                 dao.record(edit("first"),row(ink("first",-7000.0)))
                 dao.recordGroup(edit(current.id,"first"),listOf(row(current)))
                 dao.camera(CameraRow("b",0,pose))
+                dao.putBookmark(mark)
                 try {
                     db.withTransaction {
                         dao.step(dao.undoTop("b",0,"work")!!,true)
                         dao.rename("b","未提交")
+                        dao.deleteBookmark(mark)
                         assertEquals("first",dao.undoTop("b",0,"work")!!.ids)
                         assertEquals("未提交",dao.find("b")!!.name)
                         if(dir!=null) {
@@ -75,6 +78,7 @@ class ProcessRecoveryTest {
             assertEquals(Pairing("p","b",123L),db.relations().pairs().first().single())
             assertEquals(stack,dao.layers("b"))
             assertEquals(pose,dao.camera("b",0)!!.pose)
+            assertEquals(listOf(mark),dao.bookmarks("b").first())
             assertEquals(2,dao.historyBatch("b",0).size)
             suspend fun visible()=dao.region("b",0,-8000.0,380.0,-6800.0,500.0).single()
                 .let { InkCodec.decode(it.id,it.data) }

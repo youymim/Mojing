@@ -57,6 +57,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     val hiddenPdf by vm.hiddenPdf.collectAsStateWithLifecycle()
     val stack by active.layers.collectAsStateWithLifecycle()
     val layer=stack.single { it.active }
+    var bookmarks by rememberSaveable(active.doc.id) { mutableStateOf(false) }
     var managing by remember(active) { mutableStateOf(false) }
     val canEdit=active.doc.id!=hiddenPdf && layer.editable
     val state=if(active===s) primaryState else secondaryState
@@ -273,6 +274,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                     Separator()
                 }
                 if(active.pdf==null) {
+                    TextButton({bookmarks=true},enabled=view!=null && !active.penDown) { Text("位置书签") }
                     TextButton({managing=true}) {
                         Text("图层 · "+layer.name,Modifier.widthIn(max=150.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
                         Mark(Glyph.UP,size=16.dp)
@@ -287,6 +289,9 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                 TextButton({vm.finger(!o.finger)}){Text(if(o.finger) "手指书写 · 开" else "手指书写 · 关")}
             }
         }
+    }
+    if(bookmarks && active.pdf==null && view!=null) {
+        BookmarkPanel(active,view) { bookmarks=false }
     }
     if(managing && active.pdf==null) LayerPanel(active){managing=false}
     if(choose) PartnerDialog(vm,s.doc,side?.doc){choose=false;show(0)}

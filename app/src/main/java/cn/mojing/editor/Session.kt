@@ -165,6 +165,16 @@ class Session(
         }
         request(area,true)
     }
+    val bookmarks=db.bookmarks(doc.id)
+    fun saveBookmark(name:String,previous:Bookmark?=null) {
+        if(closed || penDown || doc.kind==Kind.PDF || (previous!=null && previous.doc!=doc.id)) return
+        val item=previous?.copy(name=name) ?: Bookmark(doc.id,name,pose ?: return)
+        enqueue { db.putBookmark(item) }
+    }
+    fun deleteBookmark(item:Bookmark) {
+        if(closed || penDown || doc.kind==Kind.PDF || item.doc!=doc.id) return
+        enqueue { db.deleteBookmark(item) }
+    }
     fun moved(p:Pose) {
         pose=p
         cameraSave?.cancel()

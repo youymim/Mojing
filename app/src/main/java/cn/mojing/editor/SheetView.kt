@@ -380,6 +380,16 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         onZoom(cam.pose.zoom.toFloat())
         base.invalidate()
     }
+    fun visitBookmark(item:Bookmark):Boolean {
+        if (session.doc.kind==Kind.PDF || item.doc!=session.doc.id ||
+            !::cam.isInitialized || active>=0 || session.penDown) return false
+        highlight=null
+        overlay.invalidate()
+        cam.pose=item.pose
+        changed()
+        session.flush()
+        return true
+    }
     fun reset() {
         if (!::cam.isInitialized || active>=0 || session.penDown) return
         cam.pose=session.reset

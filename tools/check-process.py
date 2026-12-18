@@ -44,7 +44,7 @@ def check(directory):
             child.kill()
             child.wait()
     subprocess.run(command("verify"), cwd=APP, timeout=120, check=True)
-    print("PASS: committed strokes, history, layers, camera and excerpt recovered. Partial undo rolled back.")
+    print("PASS: committed strokes, history, layers, camera, bookmark and excerpt recovered. Partial undo rolled back.")
 
 
 if __name__ == "__main__":

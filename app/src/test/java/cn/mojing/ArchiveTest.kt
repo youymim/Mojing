@@ -17,6 +17,49 @@ import java.io.ByteArrayOutputStream
 @Config(sdk=[34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ArchiveTest {
+    @Test fun restoreLegacyNoteAndRejectInvalidBookmark()=runBlocking {
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val name=uid()
+        val db=Library.open(ctx,name)
+        // A one-note snapshot in the old binary layout, independent of the current writer.
+        fun snapshot(format:Int):ByteArray {
+            val bytes=ByteArrayOutputStream()
+            java.io.DataOutputStream(bytes).use {
+                with(it) {
+                    writeUTF("MOJING-ARCHIVE");writeInt(format)
+                    writeInt(0);writeInt(0);writeInt(1)
+                    writeUTF("doc");writeUTF("代数");writeUTF("NOTE");writeUTF("")
+                    writeInt(1);writeInt(0);writeLong(1)
+                    repeat(3) { writeBoolean(false) }
+                    writeUTF("LINES")
+                    if(format>=3) {
+                        writeInt(1);writeUTF("base");writeUTF("底稿")
+                        writeBoolean(true);writeBoolean(false);writeBoolean(true)
+                    }
+                    writeInt(1);writeInt(0);writeDouble(-3.5);writeDouble(45.0);writeDouble(2.0)
+                    if(format>=4) {
+                        writeInt(1);writeUTF("越界");writeDouble(0.0);writeDouble(0.0);writeDouble(49.0)
+                    }
+                    repeat(5) { writeInt(0) }
+                }
+            }
+            val body=bytes.toByteArray()
+            return body+java.security.MessageDigest.getInstance("SHA-256").digest(body)
+        }
+        try {
+            val archive=Archive(ctx,db)
+            val dao=db.catalog()
+            for(format in 1..3) assertEquals(1,archive.restore(snapshot(format).inputStream()))
+            assertTrue(runCatching { archive.restore(snapshot(4).inputStream()) }.exceptionOrNull() is IllegalArgumentException)
+            val docs=dao.documents().first()
+            assertEquals(3,docs.size)
+            for(doc in docs) {
+                assertTrue(dao.bookmarks(doc.id).first().isEmpty())
+                assertEquals(Pose(-3.5,45.0,2.0),dao.camera(doc.id,0)?.pose)
+            }
+        } finally { db.close();ctx.deleteDatabase(name) }
+    }
+
     @Test fun mergeCopiesAndRejectDamagedBackups()=runBlocking {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val name=uid()
@@ -37,6 +80,14 @@ class ArchiveTest {
             dao.record(Edit(token=uid(),doc=d.id,page=0,draw=false,ids=stroke.id),null)
             dao.step(dao.undoTop(d.id,0)!!,true)
             dao.camera(CameraRow(d.id,0,Pose(76.0,59.0,2.0)))
+            val first=Bookmark(d.id,"第一题",Pose(-9.8e9,8.1e9,.08))
+            val second=Bookmark(d.id,"结论",Pose(97.25,-66.5,48.0))
+            dao.putBookmark(first)
+            dao.putBookmark(second)
+            fun assertCopy(marks:List<Bookmark>,id:String) {
+                assertEquals(listOf(second,first).map { it.name to it.pose },marks.map { it.name to it.pose })
+                assertTrue(marks.all { it.doc==id && it.id!=first.id && it.id!=second.id })
+            }
             val archive=Archive(ctx,db)
             val bytes=ByteArrayOutputStream().also { assertEquals(2,archive.save(it)) }.toByteArray()
             assertEquals(2,archive.restore(bytes.inputStream()))
@@ -44,6 +95,10 @@ class ArchiveTest {
             assertEquals(4,docs.size)
             assertEquals(2,docs.count { it.trash })
             val copy=docs.single { !it.trash && it.id!=d.id }
+            val restored=dao.bookmarks(copy.id).first()
+            assertCopy(restored,copy.id)
+            dao.deleteBookmark(restored.first())
+            assertEquals(listOf(second,first),dao.bookmarks(d.id).first())
             assertTrue(copy.favorite)
             assertNotEquals(d.folder,copy.folder)
             assertEquals(2.0,dao.camera(copy.id,0)?.pose?.zoom)
@@ -68,6 +123,8 @@ class ArchiveTest {
             assertEquals(1,archive.save(project,d.id))
             assertEquals(1,archive.restore(project.toByteArray().inputStream()))
             assertEquals(5,dao.documents().first().size)
+            val projectId=dao.documents().first().single { it.name==d.name && it.id!=d.id && it.id!=copy.id }.id
+            assertCopy(dao.bookmarks(projectId).first(),projectId)
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 }

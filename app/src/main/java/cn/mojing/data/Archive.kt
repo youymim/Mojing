@@ -20,7 +20,7 @@ class Archive(private val ctx:Context,private val lib:Library) {
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=3
+    private val version=4
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -112,6 +112,14 @@ class Archive(private val ctx:Context,private val lib:Library) {
                     writeInt(cameras.size)
                     for (c in cameras) {
                         writeInt(c.page);writeDouble(c.pose.x);writeDouble(c.pose.y);writeDouble(c.pose.zoom)
+                    }
+                    // Store oldest first so new local IDs preserve the list order on restore.
+                    val bookmarks=dao.bookmarks(d.id).first()
+                    require(bookmarks.size<=200000 && (d.kind!=Kind.PDF || bookmarks.isEmpty()))
+                    writeInt(bookmarks.size)
+                    for (item in bookmarks.asReversed()) {
+                        writeUTF(item.name)
+                        writeDouble(item.pose.x);writeDouble(item.pose.y);writeDouble(item.pose.zoom)
                     }
                     var offset=0
                     while (true) {
@@ -259,6 +267,10 @@ class Archive(private val ctx:Context,private val lib:Library) {
                 val pose=Pose(readDouble(),readDouble(),readDouble())
                 require(pose.zoom in .08..48.0 && kotlin.math.abs(pose.x)<=1e10 && kotlin.math.abs(pose.y)<=1e10)
                 dao.camera(CameraRow(id,p,pose))
+            }
+            if(format>=4) repeat(count(if(kind==Kind.PDF) 0 else 200000)) {
+                job.ensureActive()
+                dao.putBookmark(Bookmark(id,label(),Pose(readDouble(),readDouble(),readDouble())))
             }
             val strokes=hashMapOf<String,Triple<String,Int,String>>()
             while (true) {

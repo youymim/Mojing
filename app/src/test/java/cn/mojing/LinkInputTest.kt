@@ -95,6 +95,16 @@ class LinkInputTest {
             assertEquals(250.0,requireNotNull(p.pose).x,.01)
             assertEquals(350.0,requireNotNull(p.pose).y,.01)
             assertEquals(-140.0,requireNotNull(b.pose).x,.01)
+            val pdfPose=p.pose
+            val item=Bookmark(board.id,"极远处",Pose(-9.8e9,8.1e9,3.25))
+            assertFalse(reader.visitBookmark(item.copy(doc=pdf.id)))
+            assertFalse(canvas.visitBookmark(item.copy(doc=uid())))
+            assertTrue(canvas.visitBookmark(item))
+            assertEquals(item.pose,b.pose)
+            canvas.layout(0,0,800,400)
+            assertEquals(item.pose,b.pose)
+            assertEquals(pdfPose,p.pose)
+            assertEquals(1000,p.page)
         } finally {
             scope.cancel()
             db.close()

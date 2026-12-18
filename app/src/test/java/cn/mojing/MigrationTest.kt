@@ -17,16 +17,19 @@ import org.robolectric.annotation.*
 @Config(sdk=[34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
-    @Test fun openV1WithoutDeletingInk()=runBlocking {
+    @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV4WithoutDeletingInk()=checkUpgrade(4)
+
+    private fun checkUpgrade(version:Int)=runBlocking {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val dbName=uid()
-        val v1=java.io.File("schemas/cn.mojing.data.Library/1.json").bufferedReader().use {
+        val schema=java.io.File("schemas/cn.mojing.data.Library/$version.json").bufferedReader().use {
             JSONObject(it.readText()).getJSONObject("database")
         }
         val sample=Stroke(uid(),Tip(Pen.PENCIL,123,1f),listOf(Dot(42.0,15.0)))
         val raw=ctx.openOrCreateDatabase(dbName,0,null)
         try {
-            val entities=v1.getJSONArray("entities")
+            val entities=schema.getJSONArray("entities")
             repeat(entities.length()) { index ->
                 val item=entities.getJSONObject(index)
                 fun sql(data:JSONObject)=raw.execSQL(data.getString("createSql").replace("\${TABLE_NAME}",item.getString("tableName")))
@@ -37,7 +40,8 @@ class MigrationTest {
             raw.execSQL("INSERT INTO documents VALUES('book','代数','BOARD',null,1,0,null,1,0,0,0,'DOTS')")
             raw.execSQL("INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible) VALUES(?,'book',0,40,12,45,20,?,1)",
                 arrayOf(sample.id,InkCodec.encode(sample)))
-            raw.version=1
+            raw.execSQL("INSERT INTO cameras VALUES('book',0,1.5,-4.5,2.0)")
+            raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
         try {
@@ -45,6 +49,11 @@ class MigrationTest {
             assertEquals("代数",dao.find("book")?.name)
             val row=dao.region("book",0,0.0,0.0,50.0,50.0).single()
             assertEquals(sample,InkCodec.decode(row.id,row.data))
+            assertEquals(Pose(1.5,-4.5,2.0),dao.camera("book",0)?.pose)
+            assertTrue(dao.bookmarks("book").first().isEmpty())
+            val mark=Bookmark("book","重点",Pose(-50.0,100.0,3.5))
+            dao.putBookmark(mark)
+            assertEquals(listOf(mark),dao.bookmarks("book").first())
             assertTrue(lib.relations().pairs().first().isEmpty())
             assertTrue(lib.relations().excerpts().first().isEmpty())
         } finally { lib.close();ctx.deleteDatabase(dbName) }

@@ -178,5 +178,46 @@ class ActivitySmokeTest {
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         settle { vm.selection.value==null }
         assertEquals(1,vm.session.value!!.space.size)
+
+        // Bookmarks remain available with a locked layer and restore the view independently of ink.
+        fun click(text:String) {
+            settle { ui.onAllNodes(hasText(text) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(text).performClick()
+        }
+        fun enter(text:String) {
+            ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(text)
+            click("确定")
+        }
+        fun waitForText(text:String)=settle {
+            ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.runOnIdle { root.sheet()!!.locate(Box(1500.0,-2000.0,1700.0,-1800.0)) }
+        val saved=vm.session.value!!.pose!!
+        assertEquals(1600.0,saved.x,0.0)
+        click("位置书签")
+        click("收藏当前位置")
+        enter("第二题")
+        waitForText("第二题")
+        click("完成")
+        click("回到原点")
+        ui.onNodeWithContentDescription("返回资料库").performClick()
+        settle { !vm.busy.value && root.sheet()==null }
+        click("函数图像")
+        settle { (root.sheet()?.width ?: 0)>0 && vm.session.value?.state?.value?.busy==false }
+        assertEquals(Pose(0.0,0.0),vm.session.value!!.pose)
+        click("位置书签")
+        click("重命名")
+        enter("二次函数")
+        click("二次函数")
+        ui.waitForIdle()
+        assertEquals(saved,vm.session.value?.pose)
+        settle { vm.session.value?.state?.value?.busy==false }
+        click("位置书签")
+        click("删除")
+        click("取消")
+        click("删除")
+        click("删除")
+        waitForText("收藏画布的中心位置和缩放比例，之后轻点书签即可返回。")
+        assertEquals(saved,vm.session.value?.pose)
     }
 }

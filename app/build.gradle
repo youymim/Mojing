@@ -12,8 +12,8 @@ android {
         minSdk 29
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionCode 6
-        versionName '0.6.0'
+        versionCode 7
+        versionName '0.7.0'
         // Independent install for testing when the original debug certificate is unavailable.
         def parallelInstall = providers.gradleProperty('mojingParallel').isPresent()
         if (parallelInstall) applicationIdSuffix '.preview'
