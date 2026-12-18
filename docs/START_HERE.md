@@ -8,7 +8,7 @@
 
 新对话只需仓库地址。开发、编译和测试使用本机调试签名，不需要个人交接包、签名私钥、密码或笔记备份。交付升级包优先使用 [Mojing Original](https://github.com/youymim/Mojing/actions/workflows/original.yml)。见[一次性配置和审批下载](../tools/signing/README.md)。先查最近成功的 sign 任务和签名产物，若环境未配置则仅构建，由持有人在可信本机签名。审批须由持有人本人操作。再用下方脚本与已发布原版 APK 对照。未经核验不得宣称能覆盖安装。
 
-[首次无签名构建](https://github.com/youymim/Mojing/actions/runs/50270862522)成功。签名步骤另在本地通过原版证书和包名校验。云端签名和设备覆盖安装需分别确认，不能用构建成功替代。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
+[首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。后续发布须高于 6 并与最新原版比较。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
 ## 当前进度
 
