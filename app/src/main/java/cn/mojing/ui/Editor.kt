@@ -1,6 +1,8 @@
 package cn.mojing.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +41,14 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     val paper=docs.firstOrNull { it.id==paperDoc.id }?.paper ?: paperDoc.paper
     var display by rememberSaveable(s.doc.id,side?.doc?.id) { mutableIntStateOf(0) }
     var swap by rememberSaveable { mutableStateOf(false) }
+    val selection by vm.selection.collectAsStateWithLifecycle()
+    val exporting=selection!=null
+    val png=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
+        vm.exportBoard(it,BoardFormat.PNG)
+    }
+    val pdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        vm.exportBoard(it,BoardFormat.PDF)
+    }
     var selecting by remember(s,side) { mutableStateOf(false) }
     var choose by remember { mutableStateOf(false) }
     var excerpts by remember { mutableStateOf(false) }
@@ -69,6 +79,7 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
         vm.activeId.value=if(n==2 && side!=null) side.doc.id else s.doc.id
     }
     BackHandler { when {
+        exporting -> vm.selection.value=null
         selecting -> selecting=false
         brush.lasso -> vm.brush.value=brush.copy(lasso=false)
         focus -> focus=false
@@ -76,7 +87,27 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
         else -> vm.leave()
     } }
     Column(Modifier.fillMaxSize().background(colors.surface)) {
-        if (!focus) {
+        if (exporting) {
+            val area=selection?.area
+            val size=area?.let { BoardSize.forArea(it) }
+            val filename=paperDoc.name.take(80).replace('/', '_')+"-选区"
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=8.dp),
+                verticalAlignment=Alignment.CenterVertically) {
+                TextButton({vm.selection.value=null}) { Text("取消") }
+                Text("框选导出",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,maxLines=1)
+                TextButton({vm.selection.value=Workspace.Selection(paperDoc.id)},enabled=area!=null) { Text("重选") }
+                TextButton({png.launch("$filename.png")},enabled=area!=null) { Text("存为 PNG") }
+                TextButton({pdf.launch("$filename.pdf")},enabled=area!=null) { Text("存为 PDF") }
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=16.dp).horizontalScroll(rememberScrollState()),
+                verticalAlignment=Alignment.CenterVertically) {
+                Text(if(size==null) "用笔或手指在画布上拖出矩形" else
+                    "PNG  ${size.width} × ${size.height} 像素    ·    单页 PDF    ·    再次拖动可重选",
+                    color=colors.primary,fontSize=14.sp)
+            }
+            HorizontalDivider()
+        } else if (!focus) {
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Tool(Glyph.BACK,"返回资料库"){vm.leave()}
                 Text(active.doc.name,Modifier.weight(1f).padding(start=6.dp),fontSize=16.sp,
@@ -192,14 +223,14 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                 onSelectDone={selecting=false;display=0},
                 onView={item,v-> if(item===s) firstView=v else otherView=v },
                 onZoom={item,value->if(item.pdf!=null || side==null) firstZoom=value else otherZoom=value})
-            if(!layer.editable) {
+            if(!exporting && !layer.editable) {
                 Surface(onClick={managing=true},modifier=Modifier.align(Alignment.BottomCenter).padding(10.dp),
                     shape=shape,color=colors.primaryContainer) {
                     Text(if(!layer.shown) "当前层已隐藏 · 管理图层" else "当前层已锁定 · 管理图层",
                         Modifier.padding(horizontal=12.dp,vertical=8.dp),color=colors.onPrimaryContainer,fontSize=13.sp)
                 }
             }
-            if (hiddenPdf==s.doc.id && display!=2) {
+            if (!exporting && hiddenPdf==s.doc.id && display!=2) {
                 Surface(onClick={vm.hiddenPdf.value=null},modifier=Modifier.align(Alignment.TopStart).padding(10.dp),
                     shape=shape,color=colors.primaryContainer) {
                     Text("PDF 只读 · 恢复批注",Modifier.padding(horizontal=12.dp,vertical=8.dp),
@@ -210,10 +241,27 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                 Tool(Glyph.FOCUS,"退出专注",true){focus=false}
             }
         }
-        if (!focus) {
+        if (exporting) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=16.dp).horizontalScroll(rememberScrollState()),
+                verticalAlignment=Alignment.CenterVertically) {
+                Text("包含纸张、可见图层和摘录图像，省略来源栏与链接",color=colors.onSurfaceVariant,fontSize=13.sp)
+            }
+        } else if (!focus) {
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                if (paperDoc.kind!=Kind.PDF && display!=1) {
+                    TextButton({
+                        if(!s.penDown && side?.penDown!=true) {
+                            selecting=false
+                            if(brush.lasso) vm.brush.value=brush.copy(lasso=false)
+                            vm.activeId.value=paperDoc.id
+                            vm.selection.value=Workspace.Selection(paperDoc.id)
+                        }
+                    }) { Text("框选导出") }
+                    Separator()
+                }
                 if (s.pdf!=null && display!=2) {
                     TextButton({
                         if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id

@@ -27,6 +27,9 @@ data class Excerpt(
 interface Relations {
     @Query("SELECT * FROM pairs ORDER BY used DESC") fun pairs():Flow<List<Pairing>>
     @Query("SELECT * FROM excerpts ORDER BY created ASC") fun excerpts():Flow<List<Excerpt>>
+    @Query("""SELECT * FROM excerpts WHERE board=:board AND x<:right AND x+width>:left
+        AND y<:bottom AND y+width*(b-t)/(r-l)>:top ORDER BY created ASC, rowid ASC""")
+    suspend fun boardExcerpts(board:String,left:Double,top:Double,right:Double,bottom:Double):List<Excerpt>
     @Upsert suspend fun connect(row:Pairing)
     @Insert suspend fun insert(row:Excerpt)
     @Query("UPDATE excerpts SET x=:x, y=:y WHERE id=:id") suspend fun move(id:String,x:Double,y:Double)

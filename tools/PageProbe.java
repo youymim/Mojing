@@ -1,4 +1,8 @@
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import cn.mojing.data.BoardExportKt;
+import cn.mojing.data.BoardSize;
+import cn.mojing.data.Excerpt;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
@@ -30,7 +34,15 @@ public final class PageProbe {
                     Bitmap excerpt=ExcerptLayer.Companion.preview(pg,area,262144);
                     blueCross(excerpt,256,256);
                     excerpt.recycle();
-                    System.out.println("PASS page="+(i+1)+" size="+pg.getWidth()+"x"+pg.getHeight()+" tile=2x excerpt=4x");
+                    // Partial overlap at negative coordinates, crossing two output tile boundaries.
+                    Excerpt cut=new Excerpt("c","p","b","origin",i,area,-40,-60,384,0);
+                    Box selection=new Box(0,0,320,320);
+                    Bitmap output=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888);
+                    BoardExportKt.drawExcerptPage(new Canvas(output),selection,cut,new BoardSize(640,640,2),pg);
+                    blueCross(output,304,264);
+                    if(output.getPixel(4,4)!=Color.WHITE) throw new AssertionError("board background");
+                    output.recycle();
+                    System.out.println("PASS page="+(i+1)+" size="+pg.getWidth()+"x"+pg.getHeight()+" tile=2x excerpt=4x board=6x");
                 }
             }
         }

@@ -91,6 +91,11 @@ abstract class Catalog {
     @Query("""SELECT rowid AS ordinal, id, data FROM strokes
         WHERE doc=:doc AND page=:page AND visible=1 AND rowid>:after ORDER BY rowid LIMIT 16""")
     abstract suspend fun visibleBatch(doc:String,page:Int,after:Long):List<ExportRow>
+    @Query("""SELECT rowid AS ordinal, id, data FROM strokes
+        WHERE doc=:doc AND page=0 AND layer=:layer AND visible=1 AND rowid>:after
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid LIMIT 16""")
+    abstract suspend fun boardBatch(doc:String,layer:String,after:Long,
+        left:Double,top:Double,right:Double,bottom:Double):List<ExportRow>
     @Insert abstract suspend fun insertStroke(row:InkRow)
     @Insert abstract suspend fun restoreEdit(edit:Edit)
     @Query("SELECT * FROM cameras WHERE doc=:doc ORDER BY page")

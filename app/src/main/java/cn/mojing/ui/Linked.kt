@@ -109,6 +109,7 @@ import cn.mojing.editor.*
 ) {
     var ratio by rememberSaveable { mutableFloatStateOf(.5f) }
     val all by vm.excerpts.collectAsStateWithLifecycle()
+    val selection by vm.selection.collectAsStateWithLifecycle()
     val hiddenPdf by vm.hiddenPdf.collectAsStateWithLifecycle()
     val locate by vm.locate.collectAsStateWithLifecycle()
     val config=LocalConfiguration.current
@@ -163,6 +164,11 @@ import cn.mojing.editor.*
                         v.paper=paper
                         v.clips=clips
                         v.selecting=item.pdf!=null && selecting && activeSide
+                        v.exporting=selection!=null
+                        v.exportArea=selection?.takeIf { it.board==item.doc.id }?.area
+                        v.onArea={ area ->
+                            if(vm.selection.value?.board==item.doc.id) vm.selection.value=Workspace.Selection(item.doc.id,area)
+                        }
                         v.onDrag={x,y->pointer=if (x==null || y==null) null else Offset(x,y)-origin}
                         v.onDrop={box,x,y->
                             val clip=destination?.place(s.doc,box,x,y)

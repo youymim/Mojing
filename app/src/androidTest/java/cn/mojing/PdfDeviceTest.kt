@@ -68,6 +68,28 @@ class PdfDeviceTest {
                 val cut=Excerpt(pdf=doc.id,board=sheet.id,title=doc.name,page=2,
                     crop=Box(300.0,280.0,380.0,400.0),x=-50.0,y=12.0,width=150.0)
                 reopened.relations().insert(cut)
+                val exporter=BoardExport(context,reopened)
+                val area=Box(-25.0,12.0,125.0,237.0)
+                val size=BoardSize.forArea(area)
+                val sample=File(context.cacheDir,"$name-board.pdf")
+                try {
+                    val png=ByteArrayOutputStream()
+                    exporter.writeVerified(sheet.id,area,BoardFormat.PNG,{}) { png }
+                    val bitmap=BitmapFactory.decodeByteArray(png.toByteArray(),0,png.size())
+                    assertEquals(Color.RED,bitmap.getPixel(size.width/3,size.height/2))
+                    bitmap.recycle()
+                    exporter.writeVerified(sheet.id,area,BoardFormat.PDF,{}) { sample.outputStream() }
+                    sample.openPdf().use { reader ->
+                        assertEquals(1,reader.pageCount)
+                        reader.openPage(0).use { page ->
+                            val output=Bitmap.createBitmap(size.width,size.height,Bitmap.Config.ARGB_8888)
+                            page.render(output,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            assertEquals(Color.RED,output.getPixel(size.width/3,size.height/2))
+                            output.recycle()
+                        }
+                    }
+                    assertArrayEquals(source.readBytes(),target.readBytes())
+                } finally { sample.delete() }
                 val archive=Archive(context,reopened)
                 val out=ByteArrayOutputStream()
                 assertEquals(2,archive.save(out,sheet.id))

@@ -1,22 +1,22 @@
 # 墨境｜开发交接与下一步
 
-**交接基线为 v0.5.0，Android 测试版。** 第一阶段已有可运行基础，第二阶段完成了双栏联动、套索、图层和备份等核心能力，仍有功能和设备验收未完成。下一项建议做画布框选导出。此前只查看过相关代码，没有提交该功能。
+**交接基线为 v0.6.0，Android 并装测试版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
 ## 1. 给新对话的起始指令
 
-> 你将接手一个已有的 Kotlin 原生 Android 平板笔记项目「墨境」。请用简体中文沟通。仓库 https://github.com/youymim/Mojing 。先检查当前工作区和 main 分支最新提交，读 docs/HANDOFF.md、README.md、docs/验证记录.md，保留已有改动。若已有更新，以实际代码和最新用户要求为准。不要从零重写，也不用重新输出整套需求文档。若没有其他指定任务，请从第二阶段的画布框选导出 PNG 和 PDF 开始。直接实现真实代码，每完成一个模块就编译、检查、运行测试并修复问题。优先确保本地数据安全、书写连续性、稳定性和操作效率。交付时给出可安装的已签名 APK、完整源码 ZIP、可点击下载链接、测试证据和未完成清单。没有真机数据时不要声称已达到性能目标。
+> 你将接手一个已有的 Kotlin 原生 Android 平板笔记项目「墨境」。请用简体中文沟通。仓库 https://github.com/youymim/Mojing 。先检查当前工作区和 main 分支最新提交，读 docs/HANDOFF.md、README.md、docs/验证记录.md，保留已有改动。若已有更新，以实际代码和最新用户要求为准。不要从零重写，也不用重新输出整套需求文档。若没有其他指定任务，可继续第二阶段的画布位置书签或 PDF 连续滚动。直接实现真实代码，每完成一个模块就编译、检查、运行测试并修复问题。优先确保本地数据安全、书写连续性、稳定性和操作效率。交付时给出可安装的已签名 APK、完整源码 ZIP、可点击下载链接、测试证据和未完成清单。没有真机数据时不要声称已达到性能目标。
 
 ## 2. 获取项目
 
 | 用途 | 入口 |
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
-| 复现已发布版本 | [v0.5.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.5.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.5.0.zip) |
-| 平板安装 | [0.5.0 调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
+| 复现已发布版本 | [v0.6.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.6.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.6.0.zip) |
+| 平板安装 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
-发布提交为 `9ee1968faead3e4a1a08a5ccbd9d8c88e1027673`。交接文档在发布后加入 main，固定版本 ZIP 不含这份文档。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。旧对话的云环境下载页可能过期，以 GitHub 为准。
+以 `v0.6.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，本次交付的 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
 
 ## 3. 产品约束
 
@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | 资料库 | 多级文件夹、标签、搜索、最近打开、收藏、置顶、回收站、列表和网格 | 笔记和画布共用自由画布，尚无多页纸本 |
 | 笔迹 | 四种笔、压感、历史采样、粗细颜色透明度和平滑设置、整笔擦除、撤销重做、键盘快捷键 | 默认笔写、单指平移、双指缩放，可开启手指书写。真实拒掌和延迟待测 |
-| 画布 | 双精度世界坐标、空间分桶、按视口加载、分块绘制、五种纸张；图层显示、锁定、复制、调序；套索移动、复制粘贴、旋转、缩放、删除 | 图层最多 32 层。套索针对当前可编辑层的整笔，最多 2000 笔、20 万个采样点 |
+| 画布 | 双精度世界坐标、空间分桶、按视口加载、分块绘制、五种纸张，矩形选区导出 PNG 和单页 PDF；图层显示、锁定、复制、调序；套索移动、复制粘贴、旋转、缩放、删除 | 图层最多 32 层。套索针对当前可编辑层的整笔，最多 2000 笔、20 万个采样点 |
 | PDF | 导入本地未加密 PDF，分页、跳页、缩放、记忆位置、文字窗选取复制和全文搜索、手写批注、临时隐藏、另存矢量批注 PDF | 原文件与笔迹分离。导出合并为页面内容。扫描件尚无 OCR，签名或加密文档不支持合并批注 |
 | 联动 | 独立 PDF、独立画布、双栏模式；横屏左右、竖屏上下，可交换、拖动分隔条、单侧全屏；多对多关联、框选拖放、双向定位和高亮 | 摘录来自原件，保留页号与页面坐标。摘录与手写笔迹独立移动 |
 | 保存 | 抬笔排队增量写入、操作历史、事务、重开恢复、工程及全库导出、校验与副本恢复 | 未提交内容可能因强杀丢失。每日自动备份默认关闭，开启后每天首次返回资料库时执行，可立即备份。全量、未加密、无自动轮换 |
@@ -40,7 +40,7 @@
 
 ## 5. 改代码从哪里开始
 
-使用 Kotlin 2.0.21、Compose、Material 3、MVVM、Coroutines、Flow、Room 2.6.1、Preferences DataStore。包名 `cn.mojing`，versionCode 5，最低 API 29，目标及编译 API 35。下面的应用路径均相对 `app/src/main/java/cn/mojing/`。
+使用 Kotlin 2.0.21、Compose、Material 3、MVVM、Coroutines、Flow、Room 2.6.1、Preferences DataStore。默认包名 `cn.mojing`，并装版 `cn.mojing.preview`，versionCode 6，最低 API 29，目标及编译 API 35。下面的应用路径均相对 `app/src/main/java/cn/mojing/`。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -51,6 +51,7 @@
 | editor/PdfTiles.kt、ExcerptLayer.kt | 系统 PdfRenderer 按需分块、摘录预览 |
 | data/Library.kt、Layers.kt、Relations.kt | Room 实体、DAO、迁移、编辑日志、图层、文档配对和摘录 |
 | data/Files.kt、Archive.kt、DailyBackup.kt | 原件副本、偏好、归档、恢复及本地自动备份 |
+| data/BoardExport.kt、ClippedInk.kt | 选区尺寸预算、纸张与摘录、笔迹分批读取、跨边界轮廓裁剪、临时文件检查 |
 | data/PdfExport.kt、PdfText.kt | PDFBox-Android 2.0.27.0 处理既有 PDF 的矢量导出和文字提取 |
 
 独立模块 `core/src/main/kotlin/cn/mojing/core/` 中，Ink.kt 负责笔迹与编码，Space.kt 负责 Camera、Pose、空间索引，Lasso.kt 负责套索几何。
@@ -62,16 +63,12 @@
 3. 笔迹和编辑记录同事务提交，撤销重做按文档、页和层隔离。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
 4. 不覆盖原始 PDF，不在仓库放密钥、用户笔记和私人文档。升级前先备份。新环境生成的调试密钥通常不同，不能保证覆盖安装。不得用卸载或清数据的方式解决签名冲突。
 
-## 6. 下一轮建议任务，尚未实现
+## 6. 已交付的画布框选导出
 
-建议下一小版 0.6.0 优先完成 **画布框选导出 PNG 与单页 PDF**。以下为实现建议，具体尺寸上限和导出选项在开发时确定。
-
-1. 从 Editor.kt 给笔记和画布增加「框选导出」，双栏时只作用于目标画布。使用独立手势状态，避免和套索、PDF 摘录、书写冲突。支持反向拖动、取消、重选和系统返回，取消后不修改笔迹历史。
-2. 在 SheetView.kt 用 Camera.world 将框选两角转成世界坐标，归一化为 Box。用相同区域生成预览、PNG 和 PDF。选区不随设备旋转或像素密度变化而漂移。
-3. 新增导出实现，复用笔迹轮廓与页面映射逻辑。按世界区域、可见图层和绘制顺序分批读库，包含锁定但可见的层，排除隐藏、已撤销和已擦除内容。与边界相交的笔画要裁剪。明确纸张背景和摘录是否随图输出。仅输出框内信息，避免 PDF 暗含框外原文。
-4. PNG 先计算像素及内存预算，超限时降采样或提示缩小范围。PDF 尽量保留矢量笔迹，摘录按输出精度从原件按需渲染。禁止用整张画布截图导出。
-5. 用系统文件选择器另存，写入失败、空间不足、原件缺失与取消要有清晰反馈。先验证临时产物，保护源文件和资料库。
-6. 测试负坐标与大坐标、缩放平移、反向拖动、图层遮挡、半透明荧光笔、跨边界长线、摘录、横竖屏、取消和大选区。用独立阅读器或 Poppler 渲染输出 PDF，与 PNG 比较关键定位点。确认文档与撤销栈不变。
+1. Editor 底栏进入独立模式。Workspace.Selection 持有画布 ID 与世界坐标 Box，SheetView 将任意方向拖动的两角用 Camera.world 转换后归一化。双栏冻结 PDF 输入。系统返回和取消不会修改笔迹。配置变化保留已完成的选区，进程被杀后不会保留临时选区。
+2. 系统选择保存位置后等待写入队列排空，按图层顺序、可见性、相交范围和 rowid 每批读取 16 笔。纸张、摘录图像在笔迹下方，隐藏、撤销、擦除内容不导出。锁定且可见的层正常导出。
+3. 只为选区分配 ARGB 位图，最长边 4096 像素、最多 800 万像素，位图字节数上限为堆上限的 1/8。摘录从原件按 512 像素分块重渲染，不写入来源栏和文字层。PDF 以 144 dpi 放置背景，笔迹为矢量。跨边界笔迹按轮廓分片裁剪，圆形采样点在跨界笔迹中用 32 边形近似。
+4. 临时文件生成后检查 PNG 尺寸、类型与结束标记，或重读 PDF 的页数、页面尺寸与内容流。随后写入目标。外部提供方写入中断仍可能留下不完整副本。实机需核对 HyperOS 文件选择器、进程回收及高密度画布。
 
 ## 7. 后续清单
 
@@ -90,10 +87,12 @@ cd Mojing
 ./gradlew :app:recoveryClasspath
 python3 tools/check-process.py
 python3 tools/check-export.py
+# 交付并装包
+./gradlew -PmojingParallel :app:assembleDebug
 ```
 
 - APK 产物在 `app/build/outputs/apk/debug/app-debug.apk`。独立导出检查需要 Poppler 和 Pillow。设备端命令与依赖见 [README](https://github.com/youymim/Mojing#工程构建)。只在隔离模拟器运行强停测试，先安装对应 app 和 androidTest 包。
-- 已验证：从待发布源码在空目录构建成功。7 项 core、17 项应用主机测试全部通过。包括有 40 笔排队时退出及重开、备份回读故障、迁移、套索、图层、联动和归档。独立 JVM 被 SIGKILL 后，新 JVM 读回已提交数据并回滚未完成事务。Poppler 对 0°、90°、180°、270° 导出样本的检查通过。
+- 已验证：7 项 core、21 项应用主机测试通过。增加反向选区与取消、跨界笔迹、可见层绘制、摘录坐标、内存预算、缺失原件和写入错误验证。包括有 40 笔排队时退出及重开、备份回读故障、迁移、套索、图层、联动和归档。独立 JVM 被 SIGKILL 后，新 JVM 读回已提交数据并回滚未完成事务。Poppler 对 0°、90°、180°、270° 导出样本以及画布 PNG / PDF 对照检查通过。
 - 已验证：Android 10 x86 模拟器安装成功。系统 PdfRenderer 对 1001 页样本中第 1、500、1001、2、999 页完成分块及摘录抽查。10 万笔测试仅覆盖空间索引。
 - 尚未验证：真实 Android 强停和重启后的双栏恢复、完整设备端 PDF 导出与桌面冷启动、HyperOS 目录授权、手写笔拒掌、144 Hz、长时发热和内存、大型 PDF 快速翻页、10 万笔整机渲染。此前软件模拟器有系统图形崩溃和后台编译缓慢，不能据此判断小米真机表现。
-- 发布前递增版本号和 versionCode，检查签名证书、权限、ZIP 完整性及实际下载链接。公开仓库不含签名私钥。0.5.0 证书摘要见验证记录。发布新版本时保留旧版链接，按实际结果更新 README、验证记录与本交接文档。
+- 发布前递增版本号和 versionCode，检查签名证书、权限、ZIP 完整性及实际下载链接。公开仓库不含签名私钥。两个版本的证书摘要见验证记录。发布新版本时保留旧版链接，按实际结果更新 README、验证记录与本交接文档。

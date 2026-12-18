@@ -27,3 +27,19 @@ with tempfile.TemporaryDirectory() as folder:
             assert pixel(148,186)==(36,92,130)
             assert pixel(88,220)==(255,255,255)
             print(f"PASS rotation={i*90}, text, visible ink, pressure, alpha, second batch and undo")
+
+# The board fixture uses double world coordinates near ±10^10, with no source PDF.
+board = copy.parent / "board.pdf"
+assert not text(board).strip()
+with tempfile.TemporaryDirectory() as folder:
+    run(["pdftoppm", "-r", "144", "-singlefile", "-png", str(board), folder+"/board"], check=True)
+    with Image.open(copy.parent/"board.png") as png, Image.open(Path(folder)/"board.png") as pdf:
+        assert png.size == pdf.size == (1200,800)
+        cream = (249,242,220)
+        for x,y,expected in [(200,200,(0,0,255)),(300,200,(255,0,0)),(840,360,(0,0,255)),
+                             (1198,500,(255,0,0)),(200,640,cream),(300,640,cream),
+                             (1,420,(252,223,110)),(400,420,(252,223,110)),(1198,420,(252,223,110))]:
+            for image in (png,pdf):
+                actual=image.getpixel((x,y))[:3]
+                assert max(abs(a-b) for a,b in zip(actual,expected))<=2,(x,y,expected,actual)
+        print("PASS board PNG / PDF: page size, paper, layers, batches, clipping, alpha, erase and undo")

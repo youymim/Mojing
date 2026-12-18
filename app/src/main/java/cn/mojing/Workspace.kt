@@ -39,6 +39,29 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val files=Originals(app,catalog)
     private val archive=Archive(app,database)
     val transfer=MutableStateFlow<String?>(null)
+    data class Selection(val board:String,val area:Box?=null)
+    val selection=MutableStateFlow<Selection?>(null)
+    fun exportBoard(uri:Uri?,format:BoardFormat)=transition {
+        val selected=selection.value ?: return@transition
+        val area=selected.area ?: return@transition
+        if(uri==null) {
+            message.value="已取消另存，选区已保留。"
+            return@transition
+        }
+        val board=secondary.value ?: session.value ?: return@transition
+        if(board.doc.id!=selected.board || board.pdf!=null || !ready()) return@transition
+        try {
+            transfer.value="正在生成选区副本"
+            BoardExport(getApplication(),database).export(selected.board,area,format,uri) { transfer.value=it }
+            selection.value=null
+            message.value="已另存为 ${format.name}，原笔记和编辑历史已保留。"
+        } catch(e:Exception) {
+            if(e is CancellationException) throw e
+            message.value="导出失败，请勿使用本次生成的文件。"+e.shortReason()
+        } catch(e:OutOfMemoryError) {
+            message.value="可用内存不足，请缩小选区后重试。"
+        } finally { transfer.value=null }
+    }
     fun annotatedPdf(uri:Uri,id:String)=transition {
         if (session.value!=null) return@transition
         try {
@@ -268,6 +291,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun finger(value:Boolean)=perform { preferences.finger(value) }
     fun smooth(value:Float)=perform { preferences.smooth(value) }
     fun shortcut(key:Int,shift:Boolean):Boolean {
+        if(selection.value!=null || busy.value) return false
         val s=secondary.value?.takeIf { it.doc.id==activeId.value } ?: session.value ?: return false
         if (hiddenPdf.value==s.doc.id && key!=android.view.KeyEvent.KEYCODE_S) return false
         when (key) {

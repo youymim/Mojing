@@ -75,6 +75,22 @@ class LinkInputTest {
             assertEquals(clip.id,visited)
             canvas.gesture(300f,200f,354f,254f)
             assertEquals(clip.x+54.0/(1.8*ctx.resources.displayMetrics.density),requireNotNull(moved).x,.01)
+            reader.selecting=false
+            reader.exporting=true
+            canvas.exporting=true
+            var selected:Box?=null
+            canvas.onArea={ selected=it }
+            canvas.gesture(400f,300f,200f,100f)
+            val extent=100.0/(1.8*ctx.resources.displayMetrics.density)
+            assertEquals(-140-extent,requireNotNull(selected).l,.0001)
+            assertEquals(220+extent,requireNotNull(selected).b,.0001)
+            val previous=selected
+            reader.gesture(200f,50f,400f,300f)
+            assertNull(reader.exportArea)
+            canvas.layout(0,0,400,600)
+            assertEquals(previous,canvas.exportArea)
+            canvas.exporting=false
+            reader.exporting=false
             reader.locate(clip.crop)
             assertEquals(250.0,requireNotNull(p.pose).x,.01)
             assertEquals(350.0,requireNotNull(p.pose).y,.01)

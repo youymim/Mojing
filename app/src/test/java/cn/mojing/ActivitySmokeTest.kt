@@ -93,6 +93,21 @@ class ActivitySmokeTest {
         settle { vm.session.value?.state?.value?.busy==false }
         ui.runOnIdle { assertEquals(1,vm.session.value?.space?.size) }
         capture("editor")
+        ui.onNodeWithText("框选导出").performClick()
+        ui.onNodeWithText("存为 PNG").assertIsNotEnabled()
+        gesture(120 to 70,-120 to -70,cancel=true)
+        assertNull(vm.selection.value?.area)
+        gesture(120 to 70,-120 to -70)
+        assertEquals(Box(-120.0,-70.0,120.0,70.0),vm.selection.value?.area)
+        ui.onNodeWithText("存为 PDF").assertIsEnabled()
+        ui.onNodeWithText("重选").performClick()
+        ui.onNodeWithText("存为 PDF").assertIsNotEnabled()
+        gesture(-150 to -80,150 to 80)
+        ui.onNodeWithText("取消").performClick()
+        ui.runOnIdle {
+            assertNull(vm.selection.value)
+            assertEquals(1,vm.session.value?.space?.size)
+        }
         ui.onNodeWithContentDescription("返回资料库").performClick()
         settle { !vm.busy.value && root.sheet()==null }
         ui.onNodeWithText("函数图像").performClick()
@@ -155,6 +170,13 @@ class ActivitySmokeTest {
         settle { vm.session.value!!.currentLayer.locked && !vm.session.value!!.state.value.busy }
         ui.onNodeWithText("完成").performClick()
         gesture(20 to 10,40 to 10,55 to 30)
+        assertEquals(1,vm.session.value!!.space.size)
+        ui.onNodeWithText("框选导出").performClick()
+        gesture(200 to 120,-200 to -120)
+        ui.onNodeWithText("存为 PNG").assertIsEnabled()
+        capture("board-selection")
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        settle { vm.selection.value==null }
         assertEquals(1,vm.session.value!!.space.size)
     }
 }

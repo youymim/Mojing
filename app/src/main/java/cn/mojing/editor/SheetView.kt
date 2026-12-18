@@ -65,6 +65,64 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         set(value) { if (value!=field) { field=value; base.invalidate() } }
     var selecting=false
         set(value) { if (field==value) return; if (!value) { gesture=0; selection=null; selectingFrom=null; overlay.invalidate() }; field=value }
+    var exporting=false
+        set(value) {
+            if(field==value) return
+            field=value
+            if(value) {
+                pan=false
+                endObjectGesture()
+                if(brush.lasso) lasso.clear()
+            }
+            exportStart=null
+            exportDraft=null
+            overlay.invalidate()
+        }
+    var exportArea:Box?=null
+        set(value) { if(field!=value) { field=value; overlay.invalidate() } }
+    var onArea:(Box)->Unit={}
+    private var exportStart:Dot?=null
+    private var exportDraft:Box?=null
+
+    private fun exportTouch(e:MotionEvent) {
+        // Consume both panes in export mode. Only the board can start a rectangle.
+        if(session.pdf!=null) return
+        val cancelled=e.actionMasked==MotionEvent.ACTION_CANCEL || e.pointerCount!=1 ||
+            (Build.VERSION.SDK_INT>=33 && e.flags and MotionEvent.FLAG_CANCELED!=0)
+        if(!cancelled) {
+            val point=cam.world(e.x.coerceIn(0f,width.toFloat()),e.y.coerceIn(0f,height.toFloat()))
+            when(e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    exportStart=point
+                    exportDraft=null
+                }
+                MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP -> exportStart?.let { start ->
+                    val b=Box.between(start,point)
+                    exportDraft=b.takeIf { min(it.r-it.l,it.b-it.t)*cam.scale>=6*density }
+                    if(e.actionMasked==MotionEvent.ACTION_UP) exportDraft?.let { exportArea=it; onArea(it) }
+                }
+            }
+        }
+        if(cancelled || e.actionMasked==MotionEvent.ACTION_UP) {
+            exportStart=null
+            exportDraft=null
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        overlay.invalidate()
+    }
+    private fun drawExportArea(canvas:Canvas,b:Box) {
+        val rect=RectF(cam.sx(b.l),cam.sy(b.t),cam.sx(b.r),cam.sy(b.b))
+        canvas.save()
+        canvas.clipOutRect(rect)
+        canvas.drawColor(0x55213451)
+        canvas.restore()
+        paint.style=Paint.Style.STROKE
+        paint.color=0xff3567a5.toInt()
+        paint.strokeWidth=2*density
+        canvas.drawRect(rect,paint)
+        paint.style=Paint.Style.FILL
+    }
     var onActive:()->Unit={}
     var onDrop:(Box,Float?,Float?)->Boolean={_,_,_->false}
     var onVisit:(Excerpt)->Unit={}
@@ -250,6 +308,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private val overlay=object:View(context) {
         override fun onDraw(canvas:Canvas) {
             if (!::cam.isInitialized) return
+            if(exporting) {
+                if(session.pdf==null) (exportDraft ?: exportArea)?.let { drawExportArea(canvas,it) }
+                return
+            }
             highlight?.let { outline(canvas,it,true) }
             selection?.let { outline(canvas,it,false) }
             if (brush.lasso && showInk) lasso.draw(canvas)
@@ -301,6 +363,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         super.onSizeChanged(w,h,ow,oh)
         if (w<=0 || h<=0) return
         cancelStroke()
+        exportStart=null
+        exportDraft=null
         val fit=if (session.pdf!=null)
             min(w.toDouble()/session.pageWidth,h.toDouble()/session.pageHeight)*.96
         else density.toDouble()
@@ -452,6 +516,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         if (!::cam.isInitialized) return true
+        if(exporting) { exportTouch(e); return true }
         val i=e.actionIndex
         val tool=e.getToolType(i)
         val stylus=tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER
@@ -511,6 +576,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         return true
     }
     override fun onGenericMotionEvent(event:MotionEvent):Boolean {
+        if(exporting) return true
         if (event.actionMasked==MotionEvent.ACTION_SCROLL && ::cam.isInitialized && active<0) {
             val value=event.getAxisValue(MotionEvent.AXIS_VSCROLL)
             cam.move(event.x,event.y,event.x,event.y,1.12.pow(value.toDouble()))
