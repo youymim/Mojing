@@ -1,0 +1,34 @@
+# 墨境 · 新对话从这里开始
+
+> 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
+
+## 当前进度
+
+- 先检查 `git status -sb`、`git fetch origin`、`git log -1 origin/main`，有分歧先核对。应用基线 [v0.6.0 · 3e92c42](https://github.com/youymim/Mojing/tree/v0.6.0)，本次交接仅补文档与检查工具。若已有更新，以实际提交和用户最新要求为准。
+- 仅 Android 平板，重点为小米平板 7S Pro 12.5。全离线，不申请网络权限。Kotlin、Compose、Room，保留矢量笔迹、独立视口、PDF 原件与批注分离。数据安全、书写连续性、稳定性优先。
+- 已有资料库、自动保存、手写、PDF 批注、无限画布、双栏拖拽摘录与双向定位、图层、套索、本地备份恢复。0.6.0 已实现画布选区导出 PNG 和单页 PDF。范围与代码入口见 [交接第 4 至 6 节](HANDOFF.md)。
+- 若无新指令，建议接着做画布位置书签。保存画布 ID、名称、世界坐标中心和缩放，测试重开、旋转、双栏互不干扰、数据库升级及备份往返。其后做 PDF 连续滚动。其他任务见 [第 7 节](HANDOFF.md)。
+- JDK 17、SDK 35、Build Tools 35.0.0。运行 `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug`，Windows 使用 `gradlew.bat`。基线 7 + 21 项主机测试。详见 [验证记录](验证记录.md)。真机强停恢复、旋转导出、拒掌、144 Hz、长时负载与十万笔整机流畅度仍待验证。
+
+## 升级前先分清应用
+
+| 已发布 APK | 包名 | versionCode | 构建参数 | 签名证书 SHA-256 |
+|---|---|---|---|---|
+| [墨境 0.5.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) | cn.mojing | 5 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
+| [墨境·预览 0.6.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) | cn.mojing.preview | 6 | -PmojingParallel | `a33e3fd9ca076a1c72d75154a39a75774d38a62386060ce73d9593867ba77de3` |
+
+两个应用各有数据库。先分别在设置中「备份资料库」，将 .mojing 文件复制到应用外。跨包使用「恢复备份或导入工程」生成副本，核对 PDF、笔迹和链接。不要卸载、清数据或降级。详见[操作指南](联动与备份.md)。[APK 文件校验值](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS)和上表证书指纹用途不同。
+
+## 每次交接之前
+
+1. 对照最新发布包，确认目标包名、证书、版本号。设置 `-PmojingParallel=false` 也会开启并装。新环境自动生成的 debug.keystore 通常不能覆盖升级。缺签名材料时照常开发测试，交给持有人在本机签名，明确标注未验证的升级路径。
+2. 持有人在仓库外保存每条发行线的加密密钥库和别名，密码单独存入密码管理器。用备份实际签一个测试包并验签。不得将密钥、口令或个人资料库放进源码、聊天或发布附件。
+3. 发布前递增版本，先确认待签 APK 来自可信源码。持有人可在本机执行以下命令，密码按提示输入。将文件名和别名替换为对应版本的值。第二条命令仅需公开 APK 和 Python 3.9+，可独立运行。
+
+```sh
+apksigner sign --ks signing.p12 --ks-key-alias ALIAS --out update.apk candidate.apk
+python3 tools/check-update.py previous.apk update.apk
+```
+
+4. 检查通过后，在隔离测试设备安装旧版、写入样本、备份、覆盖安装、重启、核对数据并试恢复。脚本只检查签名有效性、证书、包名和版本递增，不能替代实测。
+5. 更新此页、验证记录及下载说明，记录提交、测试结果、未提交改动与下一项任务。核对远端源码和下载文件摘要。区分已验证、待实测、需持有人保管三类事项。若有仅存在于临时环境的必要文件，先说明并完成移交，再建议换对话。
