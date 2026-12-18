@@ -1,0 +1,123 @@
+name: Mojing Original
+run-name: "原版 · ${{ inputs.sign && '申请签名' || '仅构建' }} · ${{ github.sha }}"
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        type: boolean
+        description: "提交给 youymim 审批签名（仅 main）"
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository_id == '1500096683' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.inspect.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test and build unsigned release
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleRelease
+      - name: Record candidate
+        id: inspect
+        shell: bash
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk" && test ! -L "$apk" || exit 1
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'Commit `%s`  \nUnsigned SHA-256 `%s`\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  sign:
+    if: inputs.sign && github.ref == 'refs/heads/main' && github.repository_id == '1500096683'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mojing-original
+    permissions: {}
+    steps:
+      # Fresh runner. Never check out repository code or execute Gradle in this job.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: candidate
+      - name: Verify input before accessing secrets
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.digest }}
+        run: |
+          apk=candidate/app-release-unsigned.apk
+          test -f "$apk" && test ! -L "$apk" || exit 1
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED  $apk" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -q "^package: name='cn.mojing' " "$RUNNER_TEMP/badging"
+          code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging")
+          [[ "$code" =~ ^[0-9]+$ && "$code" -gt 5 ]]
+          if grep -Eq "^application-debuggable|android.permission.INTERNET" "$RUNNER_TEMP/badging"; then exit 1; fi
+          if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then exit 1; fi
+          printf 'versionCode %s\n' "$code" >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign only the verified APK
+        shell: bash
+        env:
+          KEY_B64: ${{ secrets.MOJING_P12_BASE64 }}
+          KEY_PASS: ${{ secrets.MOJING_P12_PASSWORD }}
+        run: |
+          umask 077
+          test -n "$KEY_B64" && test -n "$KEY_PASS" || { echo "Missing environment secrets"; exit 1; }
+          key=$(mktemp "$RUNNER_TEMP/mojing.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          unset KEY_B64
+          mkdir signed
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
+            --ks-key-alias androiddebugkey --ks-pass env:KEY_PASS --key-pass env:KEY_PASS \
+            --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
+            --out signed/Mojing.apk candidate/app-release-unsigned.apk
+      - name: Verify original certificate and publish checksums
+        shell: bash
+        run: |
+          cd signed
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --print-certs --verbose Mojing.apk > certificate.txt
+          grep -Fxq 'Number of signers: 1' certificate.txt
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: 52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1' certificate.txt
+          "$bt/aapt" dump badging Mojing.apk > "$RUNNER_TEMP/signed-badging"
+          grep -q "^package: name='cn.mojing' " "$RUNNER_TEMP/signed-badging"
+          echo "$GITHUB_SHA" > commit.txt
+          sha256sum Mojing.apk > SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Mojing-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            signed/Mojing.apk
+            signed/SHA256SUMS
+            signed/certificate.txt
+            signed/commit.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
