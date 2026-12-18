@@ -1,8 +1,12 @@
 # 墨境持续清单
 
+**下次接手**　0.8.0 已签名并发布测试版，勿重复发版。隔离 Android 10 模拟器已安装原版 0.7.0 并读到 Room v5。按用户要求暂停，尚未完成 0.7.0 → 0.8.0 覆盖安装及样本核对。续做时先确认隔离设备与旧样本，再用已验签 APK 执行 adb install -r，核对首次安装时间、Room v6、笔迹、书签和视口。模拟器曾出现系统界面无响应、旧版启动等待超时及 rild 崩溃，测试中调整了模拟器安装编译任务调度优先级并尝试暂停其蜂窝服务。小米真机与掉帧仍待验。
+
 本页按版本保留未结项。状态按「已验证」「已实现待验证」「部分实现」「未实现」登记。已验证仅指证据列写明的环境与断言。所有设备上的使用体验均需另验，构建成功不能关闭设备验收项。
 
 ## 0.8.0 · 连续阅读与页面导航
+
+[下载原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
 
 仅维护 cn.mojing。路径省略 app/src/main/java/cn/mojing/，核心算法在 core/src/main/kotlin/cn/mojing/core/。对应主机测试位于 core/src/test 和 app/src/test，设备测试位于 app/src/androidTest。[验证记录](验证记录.md)提供版本、命令、测量结果和未测原因。
 
@@ -21,8 +25,8 @@
 | 0.8.0-03.a | 底栏缩略图，收起、懒加载、高亮、点按跳页 | 已实现待验证 | PdfNavigation.PageRail、Previews | 设备测试覆盖源页渲染，侧栏以 LazyColumn 按需请求 | 需验滑动和小窗宽度 |
 | 0.8.0-03.b | 页面书签新建、改名、删除、跳转、归档及取消归档 | 已验证 | PdfNavigation.PageMarks、Session、PdfMark | PageMarksTest、ReadingTest 备份隔离 | 系统重建待验 |
 | 0.8.0-03.c | 画布书签保持独立，翻页不替换右侧会话 | 已验证 | BookmarkPanel、Workspace.page、Linked | ActivitySmokeTest、LinkInputTest，阅读跳转只修改 PDF 会话 | 在真机双栏反复调宽待验 |
-| 0.8.0-04.a | 可见瓦片优先、相邻预取、过期请求取消 | 已实现待验证 | PdfTiles.Request、Session.requestPdf | ReadingDeviceTest 反向切换、静止等待回调 | 需设备渲染结果 |
-| 0.8.0-04.b | 按字节限制分块和缩略图缓存 | 已实现待验证 | PdfTiles、Previews | 阅读上限取堆的 1/7 与 48 MiB 较小值，缩略图另限 4 MiB | 整机 PSS、长时负载待验 |
+| 0.8.0-04.a | 可见瓦片优先、相邻预取、过期请求取消 | 已验证 | PdfTiles.Request、Session.requestPdf | ReadingDeviceTest 反向切换、静止等待回调 | 模拟器回调等待及反向请求 9/9 通过，真机待验 |
+| 0.8.0-04.b | 按字节限制分块和缩略图缓存 | 已实现待验证 | PdfTiles、Previews | 阅读上限取堆的 1/7 与 48 MiB 较小值，缩略图另限 4 MiB。设备测试进程采样 60448 KiB | 整机 PSS、长时负载待验 |
 | 0.8.0-04.c | 静止刷新及快速反向滚动错图 | 部分实现 | PdfTiles.Tile 加源页号、最新请求合并和逐块刷新 | ReadingDeviceTest 使用每页独有色块，tools/check-reading.py 校验样本 | 连续反向滚动的错帧和掉帧尚未量化 |
 
 ## 上版能力与跨版本欠项

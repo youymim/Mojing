@@ -4,7 +4,9 @@
 
 **仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-[下载原版 0.7.0 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) · [下载完整源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md) · [开发交接与下一步](docs/START_HERE.md)
+[下载原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
+
+[历史原版 0.7.0 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) · [main 最新源码 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) · [使用指南](docs/联动与备份.md) · [验证记录](docs/验证记录.md) · [开发交接与下一步](docs/START_HERE.md)
 
 | 资料库 | 套索选择与编辑 |
 | --- | --- |
@@ -22,7 +24,7 @@
 
 ## 下载安装
 
-1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。已核对原版 0.5.0、0.6.0 的签名证书和版本递增，真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
+1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。已核对原版 0.7.0 至 0.8.0 的签名证书和版本递增，真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
 2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。原版从 0.6.0 开始支持画布选区导出。
 3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，在原版恢复副本并核对。请勿降级或清空数据。
 

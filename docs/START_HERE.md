@@ -1,5 +1,7 @@
 # 墨境 · 新对话从这里开始
 
+**下次接手**　0.8.0 已签名并发布测试版，勿重复发版。隔离 Android 10 模拟器已安装原版 0.7.0 并读到 Room v5。按用户要求暂停，尚未完成 0.7.0 → 0.8.0 覆盖安装及样本核对。续做时先确认隔离设备与旧样本，再用已验签 APK 执行 adb install -r，核对首次安装时间、Room v6、笔迹、书签和视口。模拟器曾出现系统界面无响应、旧版启动等待超时及 rild 崩溃，测试中调整了模拟器安装编译任务调度优先级并尝试暂停其蜂窝服务。小米真机与掉帧仍待验。
+
 > 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
 
 ## 只维护原版「墨境」 cn.mojing
@@ -8,11 +10,15 @@
 
 新对话只需仓库地址。开发、编译和测试使用本机调试签名，不需要个人交接包、签名私钥、密码或笔记备份。交付升级包优先使用 [Mojing Original](https://github.com/youymim/Mojing/actions/workflows/original.yml)。见[一次性配置和审批下载](../tools/signing/README.md)。先查最近成功的 sign 任务和签名产物，若环境未配置则仅构建，由持有人在可信本机签名。审批须由持有人本人操作。再用下方脚本与已发布原版 APK 对照。未经核验不得宣称能覆盖安装。
 
-[首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。后续发布须高于 7 并与最新原版比较。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
+[首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。该版已由 0.8.0 接续。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
 ## 0.8.0 接手入口
 
-当前开发版本为 0.8.0（8）。[持续清单](ROADMAP_STATUS.md)按编号列出实现、证据和欠项，[验证记录](验证记录.md)与[更新日志](更新日志.md)分别记录测试与用户操作。Room v6 新增阅读模式与 PDF 书签，归档 v5 保留旧格式读取。签名、下载和安装升级必须分别记录。已成功签名的版本不得重复发布。
+原版 0.8.0（8）已作为测试版发布。后续原版必须高于 8。签名提交为 [64ce09a](https://github.com/youymim/Mojing/commit/64ce09a)，[工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 已通过本人审批、签名、验签与升级预检。
+
+[下载原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
+
+[持续清单](ROADMAP_STATUS.md)按编号列出实现、证据和欠项，[验证记录](验证记录.md)与[更新日志](更新日志.md)分别记录测试与用户操作。Room v6 新增阅读模式与 PDF 书签，归档 v5 保留旧格式读取。签名、下载和安装升级必须分别记录。已成功签名的版本不得重复发布。
 
 ## 0.7.0 历史进度
 
@@ -26,6 +32,7 @@
 
 | 已发布 APK | 包名 | versionCode | 构建参数 | 签名证书 SHA-256 |
 |---|---|---|---|---|
+| [墨境 0.8.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) | cn.mojing | 8 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.7.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) | cn.mojing | 7 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.5.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) | cn.mojing | 5 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境·预览 0.6.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) | cn.mojing.preview | 6 | -PmojingParallel | `a33e3fd9ca076a1c72d75154a39a75774d38a62386060ce73d9593867ba77de3` |

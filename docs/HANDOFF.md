@@ -2,6 +2,10 @@
 
 **仅维护原版 cn.mojing。0.8.0 增加连续阅读和页面导航，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
+[下载原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
+
+[工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 已签名，升级比较基线为原版 0.8.0（8）。请在下一版本继续核对设备项。
+
 ## 1. 给新对话的起始指令
 
 > 继续开发 https://github.com/youymim/Mojing ，先读 main 的 [docs/START_HERE.md](START_HERE.md)，按需查阅本文。无需重述需求或回看旧对话。
@@ -11,12 +15,12 @@
 | 用途 | 入口 |
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
-| 复现已发布版本 | [v0.6.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.6.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.6.0.zip) |
+| 复现已发布版本 | [v0.8.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.8.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.8.0.zip) |
 | 历史预览版 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
-以 `v0.6.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
+以 `v0.8.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
 
 ## 3. 产品约束
 
