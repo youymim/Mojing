@@ -8,20 +8,21 @@
 
 新对话只需仓库地址。开发、编译和测试使用本机调试签名，不需要个人交接包、签名私钥、密码或笔记备份。交付升级包优先使用 [Mojing Original](https://github.com/youymim/Mojing/actions/workflows/original.yml)。见[一次性配置和审批下载](../tools/signing/README.md)。先查最近成功的 sign 任务和签名产物，若环境未配置则仅构建，由持有人在可信本机签名。审批须由持有人本人操作。再用下方脚本与已发布原版 APK 对照。未经核验不得宣称能覆盖安装。
 
-[首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。后续发布须高于 6 并与最新原版比较。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
+[首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。后续发布须高于 7 并与最新原版比较。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
 ## 当前进度
 
 - 先检查 `git status -sb`、`git fetch origin`、`git log -1 origin/main`，有分歧先核对。应用基线 [v0.6.0 · 3e92c42](https://github.com/youymim/Mojing/tree/v0.6.0)，后续新增原版构建、签名工作流和配置工具。若已有更新，以实际提交和用户最新要求为准。
 - 仅 Android 平板，重点为小米平板 7S Pro 12.5。全离线，不申请网络权限。Kotlin、Compose、Room，保留矢量笔迹、独立视口、PDF 原件与批注分离。数据安全、书写连续性、稳定性优先。
 - 已有资料库、自动保存、手写、PDF 批注、无限画布、双栏拖拽摘录与双向定位、图层、套索、本地备份恢复。0.6.0 已实现画布选区导出 PNG 和单页 PDF。范围与代码入口见 [交接第 4 至 6 节](HANDOFF.md)。
-- [0.7.0（versionCode 7）](https://github.com/youymim/Mojing/commit/daaed75) 已开发画布位置书签，支持新建、跳转、改名、删除，笔记和双栏画布均可使用。Room v5，归档 v4 兼容旧版 v1 至 v3。先查 [原版构建](https://github.com/youymim/Mojing/actions/workflows/original.yml) 的 sign 结果和下载说明，已签名则后续版本号须高于 7。下一项建议做 PDF 连续滚动。其他任务见 [第 7 节](HANDOFF.md)。
+- [0.7.0（versionCode 7）](https://github.com/youymim/Mojing/commit/daaed75) 已开发画布位置书签，支持新建、跳转、改名、删除，笔记和双栏画布均可使用。Room v5，归档 v4 兼容旧版 v1 至 v3。下一项建议做 PDF 连续滚动。其他任务见 [第 7 节](HANDOFF.md)。
 - JDK 17、SDK 35、Build Tools 35.0.0。运行 `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug`，Windows 使用 `gradlew.bat`。基线 7 + 23 项主机测试。详见 [验证记录](验证记录.md)。真机强停恢复、旋转导出、拒掌、144 Hz、长时负载与十万笔整机流畅度仍待验证。
 
 ## 已发布版本对照（预览版仅供历史核对）
 
 | 已发布 APK | 包名 | versionCode | 构建参数 | 签名证书 SHA-256 |
 |---|---|---|---|---|
+| [墨境 0.7.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) | cn.mojing | 7 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.5.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) | cn.mojing | 5 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境·预览 0.6.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) | cn.mojing.preview | 6 | -PmojingParallel | `a33e3fd9ca076a1c72d75154a39a75774d38a62386060ce73d9593867ba77de3` |
 
