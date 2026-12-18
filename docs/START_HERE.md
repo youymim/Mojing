@@ -4,7 +4,7 @@
 
 ## 只维护原版「墨境」 cn.mojing
 
-沿用 main 最新功能，保留 0.6.0 的画布导出等改进。原版已发布基准为 0.5.0。后续开发和发布均省略 `mojingParallel`，不回退源码，不再发布预览版，也无需预览版密钥。
+沿用 main 最新功能，保留画布导出和位置书签。0.5.0 为历史下载包，升级检查以最近一次成功签名的原版为准。后续开发和发布均省略 `mojingParallel`，不回退源码，不再发布预览版，也无需预览版密钥。
 
 新对话只需仓库地址。开发、编译和测试使用本机调试签名，不需要个人交接包、签名私钥、密码或笔记备份。交付升级包优先使用 [Mojing Original](https://github.com/youymim/Mojing/actions/workflows/original.yml)。见[一次性配置和审批下载](../tools/signing/README.md)。先查最近成功的 sign 任务和签名产物，若环境未配置则仅构建，由持有人在可信本机签名。审批须由持有人本人操作。再用下方脚本与已发布原版 APK 对照。未经核验不得宣称能覆盖安装。
 
@@ -15,8 +15,8 @@
 - 先检查 `git status -sb`、`git fetch origin`、`git log -1 origin/main`，有分歧先核对。应用基线 [v0.6.0 · 3e92c42](https://github.com/youymim/Mojing/tree/v0.6.0)，后续新增原版构建、签名工作流和配置工具。若已有更新，以实际提交和用户最新要求为准。
 - 仅 Android 平板，重点为小米平板 7S Pro 12.5。全离线，不申请网络权限。Kotlin、Compose、Room，保留矢量笔迹、独立视口、PDF 原件与批注分离。数据安全、书写连续性、稳定性优先。
 - 已有资料库、自动保存、手写、PDF 批注、无限画布、双栏拖拽摘录与双向定位、图层、套索、本地备份恢复。0.6.0 已实现画布选区导出 PNG 和单页 PDF。范围与代码入口见 [交接第 4 至 6 节](HANDOFF.md)。
-- 若无新指令，建议接着做画布位置书签。保存画布 ID、名称、世界坐标中心和缩放，测试重开、旋转、双栏互不干扰、数据库升级及备份往返。其后做 PDF 连续滚动。其他任务见 [第 7 节](HANDOFF.md)。
-- JDK 17、SDK 35、Build Tools 35.0.0。运行 `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug`，Windows 使用 `gradlew.bat`。基线 7 + 21 项主机测试。详见 [验证记录](验证记录.md)。真机强停恢复、旋转导出、拒掌、144 Hz、长时负载与十万笔整机流畅度仍待验证。
+- [0.7.0（versionCode 7）](https://github.com/youymim/Mojing/commit/daaed75) 已开发画布位置书签，支持新建、跳转、改名、删除，笔记和双栏画布均可使用。Room v5，归档 v4 兼容旧版 v1 至 v3。先查 [原版构建](https://github.com/youymim/Mojing/actions/workflows/original.yml) 的 sign 结果和下载说明，已签名则后续版本号须高于 7。下一项建议做 PDF 连续滚动。其他任务见 [第 7 节](HANDOFF.md)。
+- JDK 17、SDK 35、Build Tools 35.0.0。运行 `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug`，Windows 使用 `gradlew.bat`。基线 7 + 23 项主机测试。详见 [验证记录](验证记录.md)。真机强停恢复、旋转导出、拒掌、144 Hz、长时负载与十万笔整机流畅度仍待验证。
 
 ## 已发布版本对照（预览版仅供历史核对）
 
