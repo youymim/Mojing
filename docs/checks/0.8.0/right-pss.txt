@@ -1,0 +1,4 @@
+               TOTAL:    78808      TOTAL SWAP (KB):        0
+               TOTAL:    70489      TOTAL SWAP (KB):        0
+               TOTAL:    74822      TOTAL SWAP (KB):        0
+               TOTAL:    75264      TOTAL SWAP (KB):        0

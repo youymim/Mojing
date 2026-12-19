@@ -1,0 +1,11 @@
+    versionCode=7 minSdk=29 targetSdk=35
+    versionName=0.7.0
+    firstInstallTime=2026-12-18 23:29:09
+Starting: Intent { cmp=cn.mojing/.MainActivity }
+Performing Streamed Install
+Success
+    versionCode=8 minSdk=29 targetSdk=35
+    versionName=0.8.0
+    firstInstallTime=2026-12-18 23:29:09
+    lastUpdateTime=2026-12-19 11:05:58
+Starting: Intent { cmp=cn.mojing/.MainActivity }

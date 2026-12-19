@@ -4,7 +4,7 @@
 
 [下载原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
 
-[工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 已签名，升级比较基线为原版 0.8.0（8）。请在下一版本继续核对设备项。
+[工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 已签名，升级比较基线为原版 0.8.0（8）。原版 7 → 8 在隔离 Android 10 模拟器覆盖安装成功，Room v5 → v6 的合成画布样本保持一致。独立调试模拟器通过双栏强停重开。见[原始证据和复现步骤](验证记录.md#原版覆盖安装复测)。真机升级、系统重启和性能仍须单独复验。
 
 ## 1. 给新对话的起始指令
 
@@ -100,5 +100,5 @@ python3 tools/check-export.py
 - APK 产物在 `app/build/outputs/apk/debug/app-debug.apk`。独立导出检查需要 Poppler 和 Pillow。设备端命令与依赖见 [README](https://github.com/youymim/Mojing#工程构建)。只在隔离模拟器运行强停测试，先安装对应 app 和 androidTest 包。
 - 已验证：7 项 core、23 项应用主机测试通过。增加反向选区与取消、跨界笔迹、可见层绘制、摘录坐标、内存预算、缺失原件和写入错误验证。包括有 40 笔排队时退出及重开、备份回读故障、迁移、套索、图层、联动和归档。独立 JVM 被 SIGKILL 后，新 JVM 读回已提交数据并回滚未完成事务。Poppler 对 0°、90°、180°、270° 导出样本以及画布 PNG / PDF 对照检查通过。
 - 已验证：Android 10 x86 模拟器安装成功。系统 PdfRenderer 对 1001 页样本中第 1、500、1001、2、999 页完成分块及摘录抽查。10 万笔测试仅覆盖空间索引。
-- 尚未验证：真实 Android 强停和重启后的双栏恢复、完整设备端 PDF 导出与桌面冷启动、HyperOS 目录授权、手写笔拒掌、144 Hz、长时发热和内存、大型 PDF 快速翻页、10 万笔整机渲染。此前软件模拟器有系统图形崩溃和后台编译缓慢，不能据此判断小米真机表现。
+- 尚未验证：HyperOS 真机强停和系统重启后的双栏恢复、完整设备端 PDF 导出与桌面冷启动、HyperOS 目录授权、手写笔拒掌、144 Hz、长时发热和内存、大型 PDF 快速翻页、10 万笔整机渲染。此前软件模拟器有系统图形崩溃和后台编译缓慢，不能据此判断小米真机表现。
 - 发布前递增版本号和 versionCode，检查签名证书、权限、ZIP 完整性及实际下载链接。公开仓库不含签名私钥。两个版本的证书摘要见验证记录。发布新版本时保留旧版链接，按实际结果更新 README、验证记录与本交接文档。
