@@ -1,0 +1,128 @@
+package cn.mojing
+
+import android.content.Intent
+import android.os.*
+import android.util.Log
+import android.view.*
+import android.widget.FrameLayout
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.mojing.core.*
+import cn.mojing.data.*
+import cn.mojing.editor.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.roundToInt
+
+/** Repeatable SheetView workload, with its own Room database and source. No performance
+ * threshold: the host may run a software renderer. The page sequence is a hard assertion. */
+@RunWith(AndroidJUnit4::class)
+class ScrollDeviceTest {
+    @Test fun reverseAcrossSeam() {
+        val runner=InstrumentationRegistry.getInstrumentation()
+        val ctx=runner.targetContext
+        val name="scroll-"+uid()
+        val file=File(ctx.cacheDir,"$name.pdf")
+        val db=Library.open(ctx,name)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+        var host:MainActivity?=null
+        try {
+            runner.context.assets.open("reading.pdf").use { src ->
+                file.outputStream().use { src.copyTo(it) }
+            }
+            val sizes=file.openPdf().use { pdf ->
+                (0..6).map { n -> pdf.openPage(n).use { PageSize(it.width,it.height) } }
+            }
+            val activity=runner.startActivitySync(Intent(ctx,MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+            host=activity
+            runBlocking {
+                for(mode in listOf(Reading.DOWN,Reading.RIGHT)) {
+                    val doc=Document(name=name,kind=Kind.PDF,pages=1001)
+                    db.catalog().create(doc)
+                    val session=Session(doc,file,db.catalog(),scope,sizes[0].width,sizes[0].height,null,mode)
+                    val times=ArrayList<Long>()
+                    var reads=0
+                    val handler=Handler(Looper.getMainLooper())
+                    val metrics=Window.OnFrameMetricsAvailableListener { _,m,_ ->
+                        times.add(m.getMetric(FrameMetrics.TOTAL_DURATION))
+                    }
+                    val view=withContext(Dispatchers.Main) {
+                        sizes.forEachIndexed { i,size -> session.index[i]=size }
+                        val sheet=SheetView(activity,session)
+                        activity.setContentView(FrameLayout(activity).apply {
+                            addView(sheet,FrameLayout.LayoutParams(1080,540))
+                        })
+                        sheet
+                    }
+                    suspend fun idle() {
+                        withTimeout(60000) { session.state.first { !it.busy || it.error!=null } }
+                        assertNull(session.state.value.error)
+                    }
+                    try {
+                        runner.waitForIdleSync()
+                        idle()
+                        delay(1500)
+                        withContext(Dispatchers.Main) {
+                            val refresh=requireNotNull(session.onChange)
+                            session.onChange={ region -> reads++;refresh(region) }
+                            activity.window.addOnFrameMetricsAvailableListener(metrics,handler)
+                        }
+                        var peak=Debug.getPss()
+                        val pages=mutableListOf<Int>()
+                        repeat(5) { pass ->
+                            val start=SystemClock.uptimeMillis()
+                            for(i in 0..13) {
+                                val u=(if(pass%2==0) i else 12-i).coerceIn(0,12)/12f
+                                val point=MotionEvent.PointerCoords().apply {
+                                    x=if(mode.vertical) 530f else 800f-497f*u
+                                    y=if(mode.vertical) 480f-434f*u else 270f
+                                    pressure=if(i==13) 0f else .7f
+                                }
+                                val prop=MotionEvent.PointerProperties().apply {
+                                    id=0;toolType=MotionEvent.TOOL_TYPE_FINGER
+                                }
+                                val action=when(i) { 0->MotionEvent.ACTION_DOWN;13->MotionEvent.ACTION_UP;else->MotionEvent.ACTION_MOVE }
+                                withContext(Dispatchers.Main) {
+                                    val e=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,1,arrayOf(prop),
+                                        arrayOf(point),0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
+                                    try { view.dispatchTouchEvent(e) } finally { e.recycle() }
+                                }
+                                delay(25)
+                            }
+                            idle()
+                            pages.add(session.currentPage.value+1)
+                            peak=maxOf(peak,Debug.getPss())
+                            delay(100)
+                        }
+                        runner.waitForIdleSync()
+                        withContext(Dispatchers.Main) {
+                            val sorted=times.sorted()
+                            assertTrue("no window frames",sorted.isNotEmpty())
+                            val p95=sorted[((sorted.size-1)*.95).roundToInt()]/1000000.0
+                            Log.i("MojingScroll","mode=$mode pages=$pages inkReloads=$reads frames=${times.size} "+
+                                "over16ms=${times.count { it>16666667 }} p95Ms=$p95 sampledPssKiB=$peak")
+                        }
+                        assertEquals(listOf(2,1,2,1,2),pages)
+                    } finally {
+                        withContext(Dispatchers.Main) {
+                            activity.window.removeOnFrameMetricsAvailableListener(metrics)
+                            activity.setContentView(FrameLayout(activity))
+                            session.close()
+                        }
+                    }
+                }
+            }
+        } finally {
+            runner.runOnMainSync { host?.finish() }
+            scope.cancel()
+            db.close()
+            ctx.deleteDatabase(name)
+            file.delete()
+        }
+    }
+}

@@ -116,6 +116,73 @@ class ReadingTest {
         } finally { db.close();ctx.deleteDatabase(name);created.forEach { it.delete() } }
     }
 
+    @Test fun reuseInkWindowsUntilMissOrUndo() {
+        val name=uid()
+        val db=Library.open(ctx,name)
+        val d=Document(name="缓存边界",kind=Kind.PDF,pages=1001)
+        val dao=db.catalog()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val s=Session(d,source,dao,scope,540,720,null,Reading.DOWN)
+        val near=Box(0.0,0.0,120.0,120.0)
+        val far=Box(300.0,300.0,420.0,420.0)
+        val tip=Tip(Pen.FOUNTAIN,0xff153245.toInt(),3f)
+        fun dot(x:Double)=Stroke(uid(),tip,listOf(Dot(x,x)))
+        var loads=0
+        fun settle() {
+            repeat(500) {
+                shadowOf(Looper.getMainLooper()).idle()
+                assertNull(s.state.value.error)
+                if(!s.state.value.busy) return
+                Thread.sleep(10)
+            }
+            fail("timeout: ${s.state.value}")
+        }
+        try {
+            runBlocking { dao.create(d) }
+            s.drawPdf(listOf(0 to dot(30.0),1 to dot(90.0),1 to dot(350.0)))
+            settle()
+            s.onChange={loads++}
+            s.requestPdf(mapOf(0 to near))
+            settle()
+            val first=s.ink(0)
+            assertEquals(1,first!!.size)
+            s.requestPdf(mapOf(0 to near,1 to near))
+            settle()
+            val second=s.ink(1)
+            assertSame(first,s.ink(0))
+            assertEquals(1,second!!.size)
+            // A reversing gesture must not discard pages merely because they just left the view.
+            repeat(40) {
+                s.requestPdf(mapOf(0 to near))
+                s.requestPdf(mapOf(0 to near,1 to near))
+            }
+            assertFalse(s.state.value.loading)
+            assertEquals(2,loads)
+            assertSame(second,s.ink(1))
+            s.requestPdf(mapOf(1 to far))
+            s.requestPdf(mapOf(1 to near))
+            settle()
+            assertEquals(2,loads)
+            assertSame(second,s.ink(1))
+            s.index[1]=PageSize(515,782)
+            s.anchor(1,Pose(360.0,360.0,1.0))
+            s.requestPdf(mapOf(1 to far))
+            settle()
+            assertNull(s.ink(0))
+            assertEquals(350.0,s.ink(1)!!.query(far).single().points.single().x,0.0)
+            s.history(true)
+            settle()
+            assertEquals(0,s.ink(1)!!.size)
+            s.requestPdf(mapOf(0 to near,1 to near))
+            settle()
+            assertEquals(0,s.ink(0)!!.size)
+            s.history(false)
+            settle()
+            assertEquals(1,s.ink(0)!!.size)
+            assertEquals(1,s.ink(1)!!.size)
+        } finally { s.close();scope.cancel();db.close();ctx.deleteDatabase(name) }
+    }
+
     @Test fun touchSeamUndoResizeAndReopen() {
         val name=uid()
         val db=Library.open(ctx,name)

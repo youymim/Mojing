@@ -415,10 +415,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         else {
             session.moved(cam.pose)
             session.request(cam.area())
+            overlay.invalidate()
+            base.invalidate()
         }
-        overlay.invalidate()
         onZoom(cam.pose.zoom.toFloat())
-        base.invalidate()
     }
     fun visitBookmark(item:Bookmark):Boolean {
         if (session.doc.kind==Kind.PDF || item.doc!=session.doc.id ||
@@ -457,7 +457,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val mode=session.mode.value
         val index=session.index
         val pending=mutableListOf<Int>()
-        var frames=index.layout(session.page,mode,cam.area()) { pending.add(it) }
+        val startPage=session.page
+        var area=cam.area()
+        var frames=index.layout(startPage,mode,area) { pending.add(it) }
         if(mode.continuous) {
             val closest=frames.minBy { f ->
                 val b=f.bounds
@@ -487,13 +489,24 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val p=cam.pose
         cam.pose=p.copy(x=bound(p.x,w,padX,mode.continuous && !mode.vertical),
             y=bound(p.y,h,padY,mode.continuous && mode.vertical))
-        pending.clear()
-        frames=index.layout(session.page,mode,cam.area()) { pending.add(it) }
-        visible=frames.filter { (mode.continuous || it.page==session.page) && it.bounds.touches(cam.area()) }
-        neighbors=frames.filter { it !in visible }
+        if(startPage!=session.page || p!=cam.pose) {
+            pending.clear()
+            area=cam.area()
+            frames=index.layout(session.page,mode,area) { pending.add(it) }
+        }
+        val (shown,near)=frames.partition {
+            (mode.continuous || it.page==session.page) && it.bounds.touches(area)
+        }
+        visible=shown
+        neighbors=near
         missing=pending
         session.moved(cam.pose)
-        session.requestPdf(visible.associate { it.page to it.local(cam.area()) })
+        session.requestPdf(visible.associate { frame ->
+            val b=frame.bounds
+            // Clip the query, not the original stroke. Moving in the gutter or outside
+            // the paper must not make a previously loaded full page look incomplete.
+            frame.page to frame.local(Box(max(area.l,b.l),max(area.t,b.t),min(area.r,b.r),min(area.b,b.b)))
+        })
         base.invalidate()
         overlay.invalidate()
     }

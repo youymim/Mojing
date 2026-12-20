@@ -1,0 +1,4 @@
+--------- beginning of main
+--------- beginning of system
+12-20 01:13:33.167  5168  5168 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=63 over16ms=49 p95Ms=52.477067 sampledPssKiB=90466
+12-20 01:13:39.113  5168  5168 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=2 frames=70 over16ms=65 p95Ms=46.325939 sampledPssKiB=86839

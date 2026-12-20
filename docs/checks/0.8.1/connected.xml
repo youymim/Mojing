@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="cn.mojing.PdfDeviceTest" tests="5" failures="0" errors="0" skipped="1" time="67.086" timestamp="2026-12-20T01:15:55" hostname="localhost">
+  <properties>
+    <property name="device" value="recovery(AVD) - 10" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="importPageTilesAndAnnotation" classname="cn.mojing.PdfDeviceTest" time="9.077" />
+  <testcase name="copyWithRotationsAndVerifyHashBeforeWriting" classname="cn.mojing.PdfExportDeviceTest" time="2.312" />
+  <testcase name="latestPageWinsAndIdleRedraws" classname="cn.mojing.ReadingDeviceTest" time="2.042" />
+  <testcase name="linkedDocumentRecovery" classname="cn.mojing.RecoveryDeviceTest" time="0.083">
+    <skipped />
+  </testcase>
+  <testcase name="reverseAcrossSeam" classname="cn.mojing.ScrollDeviceTest" time="47.759" />
+</testsuite>

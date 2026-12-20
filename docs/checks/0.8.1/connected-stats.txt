@@ -1,0 +1,3 @@
+12-20 01:15:01.181  5516  5539 I MojingReading: samples=9, wrong=0, maxSampledPssKiB=59715
+12-20 01:15:43.391  5516  5516 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=63 over16ms=46 p95Ms=39.396588 sampledPssKiB=90803
+12-20 01:15:48.912  5516  5516 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=64 over16ms=62 p95Ms=60.282523 sampledPssKiB=98973

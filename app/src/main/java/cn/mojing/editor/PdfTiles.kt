@@ -19,7 +19,14 @@ class PdfTiles(
     private data class Tile(val page:Int,val level:Int,val x:Int,val y:Int) {
         val scale get()=2.0.pow(level*.5)
     }
-    private data class Request(val sizes:List<Int>,val keys:List<Tile>)
+    // Half-open tile ranges change far less often than the screen coordinates.
+    private data class Range(val page:Int,val left:Int,val top:Int,val right:Int,val bottom:Int) {
+        val count get()=(right-left).toLong()*(bottom-top)
+    }
+    private class Request(
+        val sizes:List<Int>,val level:Int,val ranges:List<Range>,
+        val groups:List<List<Tile>>,val visible:Set<Tile>,val keys:Set<Tile>
+    )
     private val side=256
     private val images=object:LruCache<Tile,Bitmap>(
         min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()) {
@@ -56,7 +63,9 @@ class PdfTiles(
                             ensureActive()
                             if(current?.keys?.contains(key)==true) {
                                 images.put(key,bitmap)
-                                redraw()
+                                // A prefetch alone should never wake a stationary view. Check
+                                // after publishing the bitmap: a new request may now show it.
+                                if(current?.visible?.contains(key)==true) redraw()
                             } else bitmap.recycle()
                         }
                     } catch(e:CancellationException) { throw e }
@@ -69,33 +78,75 @@ class PdfTiles(
         finally { images.evictAll() }
     }
     private val paint=Paint(Paint.FILTER_BITMAP_FLAG)
-    fun draw(canvas:Canvas,c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>) {
-        val slots=images.maxSize()/(side*side*4)
+    private val dest=RectF()
+    private val slots=images.maxSize()/(side*side*4)
+    private fun plan(c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>):Request {
+        val area=c.area()
         var level=ceil(log2(c.scale)*2).toInt().coerceIn(-36,20)
-        fun tiles(z:Int):List<Tile> {
-            val unit=side/2.0.pow(z*.5)
-            val keys=mutableListOf<Tile>()
-            for(frame in visible) {
-                val a=frame.local(c.area())
-                for(y in floor(max(0.0,a.t)/unit).toInt() until ceil(min(frame.size.height.toDouble(),a.b)/unit).toInt())
-                    for(x in floor(max(0.0,a.l)/unit).toInt() until ceil(min(frame.size.width.toDouble(),a.r)/unit).toInt()) {
-                        keys.add(Tile(frame.page,z,x,y))
-                        if(keys.size>slots) return keys
-                    }
+        val ranges=ArrayList<Range>(visible.size+neighbors.size)
+        var unit:Double
+        while(true) {
+            unit=side/2.0.pow(level*.5)
+            ranges.clear()
+            var count=0L
+            for(f in visible) {
+                val a=f.local(area)
+                val r=Range(f.page,floor(max(0.0,a.l)/unit).toInt(),floor(max(0.0,a.t)/unit).toInt(),
+                    ceil(min(f.size.width.toDouble(),a.r)/unit).toInt(),
+                    ceil(min(f.size.height.toDouble(),a.b)/unit).toInt())
+                ranges.add(r)
+                count+=r.count
             }
-            return keys
+            if(count<=slots || level<=-36 || count<=visible.size) break
+            level--
         }
-        var keys=tiles(level)
-        while(keys.size>slots && level> -36 && keys.size>visible.size) keys=tiles(--level)
+        for(f in neighbors) {
+            val w=f.size.width.toDouble()
+            val h=f.size.height.toDouble()
+            val x=((c.pose.x-f.x).coerceIn(0.0,w-.001)/unit).toInt()
+            val y=((c.pose.y-f.y).coerceIn(0.0,h-.001)/unit).toInt()
+            ranges.add(Range(f.page,max(0,x-1),max(0,y-1),
+                min(x+2,ceil(w/unit).toInt()),min(y+2,ceil(h/unit).toInt())))
+        }
+        current?.let {
+            if(it.level==level && it.groups.size==visible.size && it.ranges==ranges && it.sizes==missing)
+                return it
+        }
+        val groups=List(visible.size) { i ->
+            val r=ranges[i]
+            buildList {
+                for(y in r.top until r.bottom) for(x in r.left until r.right)
+                    add(Tile(r.page,level,x,y))
+            }
+        }
         val frames=visible.associateBy { it.page }
-        val unit=side/2.0.pow(level*.5)
-        val dest=RectF()
-        for(f in visible) {
+        val onScreen=groups.flatten().sortedBy {
+            val f=frames.getValue(it.page)
+            abs(f.x+(it.x+.5)*unit-c.pose.x)+abs(f.y+(it.y+.5)*unit-c.pose.y)
+        }.take(slots).toCollection(linkedSetOf())
+        // Preserve visible-first order and keep prefetch within the same byte budget.
+        val keys=LinkedHashSet(onScreen)
+        prefetch@ for(i in visible.size until ranges.size) {
+            val r=ranges[i]
+            for(y in r.top until r.bottom) for(x in r.left until r.right) {
+                if(keys.size==slots) break@prefetch
+                keys.add(Tile(r.page,level,x,y))
+            }
+        }
+        val next=Request(missing.toList(),level,ranges,groups,onScreen,keys)
+        current=next
+        requests.trySend(next)
+        return next
+    }
+
+    fun draw(canvas:Canvas,c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>) {
+        val request=plan(c,visible,neighbors,missing)
+        val unit=side/2.0.pow(request.level*.5)
+        for((i,f) in visible.withIndex()) {
             canvas.save()
             canvas.clipRect(c.sx(f.x),c.sy(f.y),c.sx(f.bounds.r),c.sy(f.bounds.b))
             canvas.drawColor(Color.WHITE)
-            for(key in keys) {
-                if(key.page!=f.page) continue
+            for(key in request.groups[i]) {
                 val bitmap=images.get(key) ?: continue
                 val x=f.x+key.x*unit
                 val y=f.y+key.y*unit
@@ -103,25 +154,6 @@ class PdfTiles(
                 canvas.drawBitmap(bitmap,null,dest,paint)
             }
             canvas.restore()
-        }
-        val sorted=keys.sortedBy {
-            val f=frames.getValue(it.page)
-            abs(f.x+(it.x+.5)*unit-c.pose.x)+abs(f.y+(it.y+.5)*unit-c.pose.y)
-        }.toMutableList()
-        // Reuse the same keys on entry to an adjacent page. Never evict visible tiles to prefetch.
-        for(f in neighbors) {
-            val x=(c.pose.x-f.x).coerceIn(0.0,f.size.width-.001)
-            val y=(c.pose.y-f.y).coerceIn(0.0,f.size.height-.001)
-            val u=(x/unit).toInt()
-            val v=(y/unit).toInt()
-            for(i in u-1..u+1) for(j in v-1..v+1)
-                if(i>=0 && j>=0 && i*unit<f.size.width && j*unit<f.size.height && sorted.size<slots)
-                    sorted.add(Tile(f.page,level,i,j))
-        }
-        val next=Request(missing,sorted.take(slots))
-        if(current!=next) {
-            current=next
-            requests.trySend(next)
         }
     }
     fun close() { current=null;worker.cancel();requests.close() }

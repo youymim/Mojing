@@ -125,23 +125,43 @@ class Session(
     private var requested=emptyMap<Int,Box>()
     private var inkJob:Job?=null
     private var revision=0L
+    private var loadingRevision=-1L
+    private var loadingWindows=emptyMap<Int,Box>()
     fun requestPdf(areas:Map<Int,Box>,force:Boolean=false) {
         requested=areas
         if(closed || penDown || state.value.error!=null) return
-        if(!force && areas.all { (n,b)->windows[n]?.contains(b)==true } && windows.keys==areas.keys) {
-            inkJob?.cancel()
-            state.value=state.value.copy(loading=false)
+        // A page leaving the viewport does not invalidate its neighbours. Retain just
+        // the last batch, replacing it (not accumulating pages) on the next cache miss.
+        fun covered(by:Map<Int,Box>)=areas.all { (n,b)->by[n]?.contains(b)==true }
+        if(force) windows=emptyMap()
+        if(!force && covered(windows)) {
+            if(state.value.loading) {
+                inkJob?.cancel()
+                state.value=state.value.copy(loading=false)
+            }
             return
         }
+        if(!force && loadingRevision==revision && inkJob?.isActive==true && covered(loadingWindows)) return
         val generation=revision
         inkJob?.cancel()
-        val padded=areas.mapValues { (_,b)->b.expand(maxOf(b.r-b.l,b.b-b.t)*.35) }
+        val reused=mutableMapOf<Int,Space>()
+        val padded=areas.mapValues { (n,b) ->
+            val cached=windows[n]
+            if(cached!=null && cached.contains(b)) {
+                reused[n]=spaces.getValue(n)
+                cached
+            } else b.expand(maxOf(b.r-b.l,b.b-b.t)*.35)
+        }
+        loadingWindows=padded
+        loadingRevision=generation
         state.value=state.value.copy(loading=true)
         inkJob=scope.launch {
             try {
                 writer?.join()
                 val (loaded,undo,redo)=withContext(Dispatchers.IO) {
                     val pages=padded.mapValues { (n,b) ->
+                        // Pass through existing indices by reference. Only Main touches their contents.
+                        reused[n]?.let { return@mapValues it }
                         val part=Space()
                         val rows=db.region(doc.id,n,b.l,b.t,b.r,b.b)
                         for(row in rows) {
@@ -307,10 +327,20 @@ class Session(
         if(closed || penDown || doc.kind==Kind.PDF || item.doc!=doc.id) return
         enqueue { db.deleteBookmark(item) }
     }
+    private var lastMove=0L
     fun moved(p:Pose) {
         pose=p
-        cameraSave?.cancel()
-        cameraSave=scope.launch { delay(350); flush() }
+        lastMove=android.os.SystemClock.uptimeMillis()
+        if(cameraSave?.isActive==true) return
+        cameraSave=scope.launch {
+            // Keep one timer while dragging; gesture end and pause still flush immediately.
+            do {
+                val remaining=350L-(android.os.SystemClock.uptimeMillis()-lastMove)
+                if(remaining<=0) break
+                delay(remaining)
+            } while(isActive)
+            flush()
+        }
     }
     fun flush() {
         val p=pose ?: return
