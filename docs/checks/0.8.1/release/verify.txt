@@ -1,0 +1,14 @@
+Mojing.apk: OK
+Number of signers: 1
+Signer #1 certificate SHA-256 digest: 52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+No errors detected in compressed data of Mojing.apk.
+package: name='cn.mojing' versionCode='9' versionName='0.8.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'29'
+targetSdkVersion:'35'
+uses-permission: name='cn.mojing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+previous.apk  cn.mojing  versionCode=8  SHA-256=52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+candidate.apk  cn.mojing  versionCode=9  SHA-256=52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+包名、签名、版本递增检查通过。仍需在设备上测试覆盖安装和数据迁移。
+223c1a269c20d9630f86a520cbf86370f27ecc9ea04be722acb0af41f09e3365  previous.apk
+34823e06867475cf4eb6ed6c747f4e44ba0fb06bf8dcc18d900eba9f4ff9084e  candidate.apk
+23689830

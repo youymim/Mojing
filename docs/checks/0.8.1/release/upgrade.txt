@@ -1,0 +1,21 @@
+旧版
+versionCode=8 minSdk=29 targetSdk=35
+versionName=0.8.0
+firstInstallTime=2026-12-18 23:29:09
+223c1a269c20d9630f86a520cbf86370f27ecc9ea04be722acb0af41f09e3365  base.apk
+Performing Streamed Install
+Success
+versionCode=9 minSdk=29 targetSdk=35
+versionName=0.8.1
+firstInstallTime=2026-12-18 23:29:09
+34823e06867475cf4eb6ed6c747f4e44ba0fb06bf8dcc18d900eba9f4ff9084e  base.apk
+Starting: Intent { cmp=cn.mojing/.MainActivity }
+versionCode=9 minSdk=29 targetSdk=35
+versionName=0.8.1
+firstInstallTime=2026-12-18 23:29:09
+34823e06867475cf4eb6ed6c747f4e44ba0fb06bf8dcc18d900eba9f4ff9084e  base.apk
+8fd9bd6a18f7cb57357b9353111b10741018654b1e40c9ced52e6e6d0cf32504  old-rows.txt
+8fd9bd6a18f7cb57357b9353111b10741018654b1e40c9ced52e6e6d0cf32504  installed-rows.txt
+8fd9bd6a18f7cb57357b9353111b10741018654b1e40c9ced52e6e6d0cf32504  reopened-rows.txt
+34823e06867475cf4eb6ed6c747f4e44ba0fb06bf8dcc18d900eba9f4ff9084e  public.apk
+fde4609389b618b76f18f69fdec20f14e0de5026dcac4cd71c29371b5ad9b2cd  public-source.zip
