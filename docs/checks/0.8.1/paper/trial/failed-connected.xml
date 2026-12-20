@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="cn.mojing.PdfDeviceTest" tests="9" failures="1" errors="0" skipped="1" time="107.01" timestamp="2026-12-20T06:56:24" hostname="localhost">
+  <properties>
+    <property name="device" value="recovery(AVD) - 10" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="importPageTilesAndAnnotation" classname="cn.mojing.PdfDeviceTest" time="28.899" />
+  <testcase name="trimmedPixelsMatchFullTiles" classname="cn.mojing.PdfEdgeDeviceTest" time="3.132" />
+  <testcase name="visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet" classname="cn.mojing.PdfEdgeDeviceTest" time="0.698">
+    <failure>java.lang.AssertionError
+at org.junit.Assert.fail(Assert.java:87)
+at org.junit.Assert.assertTrue(Assert.java:42)
+at org.junit.Assert.assertTrue(Assert.java:53)
+at cn.mojing.PdfEdgeDeviceTest$visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet$1$1.invokeSuspend(PdfEdgeDeviceTest.kt:99)
+at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+at kotlinx.coroutines.internal.ScopeCoroutine.afterResume(Scopes.kt:28)
+at kotlinx.coroutines.AbstractCoroutine.resumeWith(AbstractCoroutine.kt:100)
+at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:46)
+at kotlinx.coroutines.DispatchedTaskKt.resume(DispatchedTask.kt:221)
+at kotlinx.coroutines.DispatchedTaskKt.dispatch(DispatchedTask.kt:154)
+at kotlinx.coroutines.CancellableContinuationImpl.dispatchResume(CancellableContinuationImpl.kt:470)
+at kotlinx.coroutines.CancellableContinuationImpl.resumeImpl$kotlinx_coroutines_core(CancellableContinuationImpl.kt:504)
+at kotlinx.coroutines.CancellableContinuationImpl.resumeImpl$kotlinx_coroutines_core$default(CancellableContinuationImpl.kt:493)
+at kotlinx.coroutines.CancellableContinuationImpl.resumeUndispatched(CancellableContinuationImpl.kt:596)
+at kotlinx.coroutines.EventLoopImplBase$DelayedResumeTask.run(EventLoop.common.kt:497)
+at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+at cn.mojing.PdfEdgeDeviceTest.visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet$lambda$3(PdfEdgeDeviceTest.kt:57)
+at cn.mojing.PdfEdgeDeviceTest.$r8$lambda$PIJkEGskr3067Tmp1IlhRbuxb2w(Unknown Source:0)
+at cn.mojing.PdfEdgeDeviceTest$$ExternalSyntheticLambda1.invoke(D8$$SyntheticClass:0)
+at cn.mojing.PdfEdgeDeviceTest.fixture(PdfEdgeDeviceTest.kt:34)
+at cn.mojing.PdfEdgeDeviceTest.visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet(PdfEdgeDeviceTest.kt:56)
+</failure>
+  </testcase>
+  <testcase name="neverDiscardFaintPixels" classname="cn.mojing.PdfEdgeDeviceTest" time="0.02" />
+  <testcase name="bottomRightIsNotStretched" classname="cn.mojing.PdfEdgeDeviceTest" time="0.353" />
+  <testcase name="copyWithRotationsAndVerifyHashBeforeWriting" classname="cn.mojing.PdfExportDeviceTest" time="2.211" />
+  <testcase name="latestPageWinsAndIdleRedraws" classname="cn.mojing.ReadingDeviceTest" time="1.735" />
+  <testcase name="linkedDocumentRecovery" classname="cn.mojing.RecoveryDeviceTest" time="0.055">
+    <skipped />
+  </testcase>
+  <testcase name="reverseAcrossSeam" classname="cn.mojing.ScrollDeviceTest" time="52.624" />
+</testsuite>

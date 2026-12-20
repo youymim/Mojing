@@ -3,6 +3,7 @@ package cn.mojing
 import android.content.Intent
 import android.os.*
 import android.util.Log
+import android.util.LruCache
 import android.view.*
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +23,15 @@ import kotlin.math.roundToInt
  * threshold: the host may run a software renderer. The page sequence is a hard assertion. */
 @RunWith(AndroidJUnit4::class)
 class ScrollDeviceTest {
+    // Keep one instrumentation APK compatible with the unmodified baseline.
+    // Only look up app fields on the UI thread; LruCache.size() is thread-safe.
+    private fun tileCache(view:SheetView):LruCache<*,*> {
+        val tiles=SheetView::class.java.getDeclaredField("pdf").apply { isAccessible=true }.get(view)
+        return PdfTiles::class.java.getDeclaredField("images").apply {
+            isAccessible=true
+        }.get(tiles) as LruCache<*,*>
+    }
+
     @Test fun reverseAcrossSeam() {
         val runner=InstrumentationRegistry.getInstrumentation()
         val ctx=runner.targetContext
@@ -72,6 +82,8 @@ class ScrollDeviceTest {
                             session.onChange={ region -> reads++;refresh(region) }
                             activity.window.addOnFrameMetricsAvailableListener(metrics,handler)
                         }
+                        val cache=withContext(Dispatchers.Main) { tileCache(view) }
+                        var peakBytes=cache.size()
                         var peak=Debug.getPss()
                         val pages=mutableListOf<Int>()
                         repeat(5) { pass ->
@@ -97,6 +109,7 @@ class ScrollDeviceTest {
                             idle()
                             pages.add(session.currentPage.value+1)
                             peak=maxOf(peak,Debug.getPss())
+                            peakBytes=maxOf(peakBytes,cache.size())
                             delay(100)
                         }
                         runner.waitForIdleSync()
@@ -107,6 +120,14 @@ class ScrollDeviceTest {
                             Log.i("MojingScroll","mode=$mode pages=$pages inkReloads=$reads frames=${times.size} "+
                                 "over16ms=${times.count { it>16666667 }} p95Ms=$p95 sampledPssKiB=$peak")
                         }
+                        // Keep the slower breakdown out of the frame measurement.
+                        val info=Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+                        fun kib(key:String)=info.getMemoryStat("summary.$key")?.toIntOrNull() ?: -1
+                        Log.i("MojingMemory","mode=$mode peakCacheBytes=$peakBytes endCacheBytes=${cache.size()} "+
+                            "budgetBytes=${cache.maxSize()} javaKiB=${kib("java-heap")} nativeKiB=${kib("native-heap")} "+
+                            "graphicsKiB=${kib("graphics")} codeKiB=${kib("code")} endPssKiB=${info.totalPss}")
+                        assertTrue(peakBytes>0)
+                        assertTrue(cache.size()<=cache.maxSize())
                         assertEquals(listOf(2,1,2,1,2),pages)
                     } finally {
                         withContext(Dispatchers.Main) {

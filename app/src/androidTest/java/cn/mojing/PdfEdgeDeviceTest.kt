@@ -11,6 +11,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import cn.mojing.core.*
 import cn.mojing.data.openPdf
 import cn.mojing.editor.PdfTiles
+import cn.mojing.editor.WhiteTileCheck
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.*
@@ -31,6 +33,73 @@ class PdfEdgeDeviceTest {
             }
             block(file)
         } finally { file.delete() }
+    }
+
+    @Test fun neverDiscardFaintPixels() {
+        val check=WhiteTileCheck()
+        for((w,h) in listOf(256 to 256,28 to 208,256 to 256,201 to 87)) {
+            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.setHasAlpha(false)
+                bitmap.eraseColor(Color.WHITE)
+                assertTrue(check.matches(bitmap))
+                bitmap.setPixel(w-1,h-1,Color.rgb(255,254,255))
+                assertFalse(check.matches(bitmap))
+                bitmap.eraseColor(Color.rgb(254,254,254))
+                assertFalse(check.matches(bitmap))
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    @Test fun visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet()=fixture { file ->
+        runBlocking {
+            val signals=AtomicInteger()
+            val buffer=Bitmap.createBitmap(540,720,Bitmap.Config.ARGB_8888)
+            val canvas=Canvas(buffer)
+            val tiles=PdfTiles(file,{signals.incrementAndGet()},{fail(it)},{_,_->})
+            try {
+                val page=Frame(PageId("burst",0),PageSize(540,720))
+                val next=Frame(PageId("burst",1),PageSize(515,782),0.0,736.0)
+                val camera=Camera(540,720,1.0,page.size.center)
+                val cache=PdfTiles::class.java.getDeclaredField("images").apply {
+                    isAccessible=true
+                }.get(tiles) as android.util.LruCache<*,*>
+                suspend fun show(neighbors:List<Frame>)=withContext(Dispatchers.Main) {
+                    buffer.eraseColor(Color.MAGENTA)
+                    tiles.draw(canvas,camera,listOf(page),neighbors,emptyList())
+                }
+                suspend fun awaitCount(count:Int)=withTimeout(60000) {
+                    while(cache.putCount()<count) delay(10)
+                    assertEquals(count,cache.putCount())
+                }
+                show(emptyList())
+                awaitCount(9)
+                assertEquals(1,signals.get())
+                show(listOf(next))
+                awaitCount(15)
+                assertEquals(1,signals.get())
+                assertTrue(cache.size()<4*(540*720+515*512))
+                assertEquals(Color.WHITE,buffer.getPixel(80,200))
+                assertTrue(Color.blue(buffer.getPixel(522,712))>Color.red(buffer.getPixel(522,712)))
+                // The first six tiles of page two are already cached. Its remaining
+                // rows contain non-white marks and need a new refresh.
+                withContext(Dispatchers.Main) {
+                    val second=next.copy(y=0.0)
+                    tiles.draw(canvas,Camera(515,782,1.0,second.size.center),listOf(second),emptyList(),emptyList())
+                }
+                awaitCount(21)
+                assertEquals(2,signals.get())
+                // No eviction at this size. The previous implementation retained
+                // every cropped ARGB pixel. Count the worker reference separately.
+                val rasterBytes=(540*720+515*782)*4
+                val referenceBytes=WhiteTileCheck.BUFFER_BYTES
+                assertEquals(0,cache.evictionCount())
+                assertTrue("cache=${cache.size()} reference=$referenceBytes raster=$rasterBytes",
+                    cache.size()+referenceBytes<rasterBytes)
+                Log.i("MojingBurst","inserts=${cache.putCount()} callbacks=${signals.get()} "+
+                    "cacheBytes=${cache.size()} rasterBytes=$rasterBytes referenceBytes=$referenceBytes")
+            } finally { tiles.close();buffer.recycle() }
+        }
     }
 
     @Test fun trimmedPixelsMatchFullTiles()=fixture { file ->

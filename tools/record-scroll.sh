@@ -24,7 +24,12 @@ for i in 1 2 3; do
     tablet shell am instrument -w -r -e class cn.mojing.ScrollDeviceTest \
         cn.mojing.test/androidx.test.runner.AndroidJUnitRunner > "$prefix-run.txt"
     grep -F 'OK (1 test)' "$prefix-run.txt"
-    tablet logcat -d -T "$start" -s MojingScroll:I | grep 'I MojingScroll:' > "$prefix-metrics.txt"
+    logs=$(tablet logcat -d -T "$start" -s MojingScroll:I MojingMemory:I)
+    grep 'I MojingScroll:' <<< "$logs" > "$prefix-metrics.txt"
+    if grep -q 'I MojingMemory:' <<< "$logs"; then
+        grep 'I MojingMemory:' <<< "$logs" > "$prefix-memory.txt"
+        cat "$prefix-memory.txt"
+    fi
     cat "$prefix-metrics.txt"
     grep -q 'mode=DOWN' "$prefix-metrics.txt"
     grep -q 'mode=RIGHT' "$prefix-metrics.txt"

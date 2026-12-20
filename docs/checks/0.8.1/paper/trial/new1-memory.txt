@@ -1,0 +1,2 @@
+12-20 14:48:50.162  6931  7030 I MojingMemory: mode=DOWN peakCacheBytes=3809024 endCacheBytes=3809024 budgetBytes=9331200 javaKiB=13464 nativeKiB=27372 graphicsKiB=0 codeKiB=2596 endPssKiB=88629
+12-20 14:48:56.850  6931  7030 I MojingMemory: mode=RIGHT peakCacheBytes=4024064 endCacheBytes=4871936 budgetBytes=9331200 javaKiB=11044 nativeKiB=28312 graphicsKiB=0 codeKiB=2596 endPssKiB=86757

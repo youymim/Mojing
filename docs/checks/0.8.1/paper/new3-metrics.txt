@@ -1,0 +1,2 @@
+12-20 15:14:34.652 10631 10631 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=63 over16ms=50 p95Ms=36.192168 sampledPssKiB=84921
+12-20 15:14:40.962 10631 10631 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=65 over16ms=55 p95Ms=42.718197 sampledPssKiB=80110

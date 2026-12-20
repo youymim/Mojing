@@ -9,6 +9,7 @@ import cn.mojing.data.openPdf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 /** All native page and descriptor ownership is restricted to one coroutine. */
@@ -29,12 +30,18 @@ class PdfTiles(
     )
     private val side=256
     private val ceiling=min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()
-    private val images=object:LruCache<Tile,Bitmap>(ceiling) {
-        override fun sizeOf(key:Tile,value:Bitmap)=value.allocationByteCount
+    // One shared cache hit for completely white paper. Charge a nonzero weight
+    // so even a long sequence of blank pages cannot accumulate unbounded keys.
+    private class Block(val bitmap:Bitmap?)
+    private val paper=Block(null)
+    private val images=object:LruCache<Tile,Block>(ceiling) {
+        override fun sizeOf(key:Tile,value:Block)=value.bitmap?.allocationByteCount ?: 4096
     }
+    private val redrawPending=AtomicBoolean()
     private val requests=Channel<Request>(Channel.CONFLATED)
     @Volatile private var current:Request?=null
     private val worker=CoroutineScope(Dispatchers.IO).launch {
+        val white=WhiteTileCheck()
         try {
             file.openPdf().use { renderer ->
                 for(request in requests) {
@@ -65,13 +72,23 @@ class PdfTiles(
                                 opened=renderer.openPage(key.page)
                             }
                             val bitmap=render(requireNotNull(opened),side,key.x,key.y,key.scale.toFloat())
-                            ensureActive()
-                            if(current?.keys?.contains(key)==true) {
-                                images.put(key,bitmap)
-                                // A prefetch alone should never wake a stationary view. Check
-                                // after publishing the bitmap: a new request may now show it.
-                                if(current?.visible?.contains(key)==true) redraw()
-                            } else bitmap.recycle()
+                            // Native rendering may have outlived its request. Never recycle
+                            // a published bitmap: the UI or RenderThread may still use it.
+                            var published=false
+                            try {
+                                ensureActive()
+                                if(current?.keys?.contains(key)!=true) continue
+                                val block=if(white.matches(bitmap)) paper else Block(bitmap)
+                                if(current?.keys?.contains(key)!=true) continue
+                                images.put(key,block)
+                                published=block!==paper
+                                // The white placeholder already displays the final paper.
+                                // Coalesce other visible completions until the next draw.
+                                if(published && current?.visible?.contains(key)==true &&
+                                    redrawPending.compareAndSet(false,true)) redraw()
+                            } finally {
+                                if(!published) bitmap.recycle()
+                            }
                         }
                     } catch(e:CancellationException) { throw e }
                     catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
@@ -148,17 +165,20 @@ class PdfTiles(
     }
 
     fun draw(canvas:Canvas,c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>) {
+        // Reset before the first lookup so a completion racing this draw can
+        // still schedule a frame for an already visited tile.
+        redrawPending.set(false)
         val request=plan(c,visible,neighbors,missing)
         val unit=side/2.0.pow(request.level*.5)
         for((i,f) in visible.withIndex()) {
             canvas.save()
             canvas.clipRect(c.sx(f.x),c.sy(f.y),c.sx(f.bounds.r),c.sy(f.bounds.b))
             for(key in request.groups[i]) {
-                val bitmap=images.get(key)
+                val bitmap=images.get(key)?.bitmap
                 val x=f.x+key.x*unit
                 val y=f.y+key.y*unit
                 if(bitmap==null) {
-                    // Only unrendered tiles need a paper background. Cached tiles are opaque.
+                    // Unrendered and confirmed white tiles have the same appearance.
                     canvas.drawRect(c.sx(x),c.sy(y),c.sx(x+unit),c.sy(y+unit),placeholder)
                 } else {
                     // An edge bitmap covers only its original pixels. Never stretch a
@@ -191,5 +211,33 @@ class PdfTiles(
             bitmap.setHasAlpha(false)
             return bitmap
         }
+    }
+}
+
+/** Compare the opaque sRGB raster in short strips on the rendering worker.
+ * A single faint pixel, even in a partial last strip, must keep the bitmap. */
+internal class WhiteTileCheck {
+    companion object {
+        private const val PIXELS=2048
+        const val BUFFER_BYTES=2*PIXELS*4
+    }
+    private val pixels=IntArray(PIXELS)
+    private val white=IntArray(PIXELS) { Color.WHITE }
+
+    fun matches(tile:Bitmap):Boolean {
+        // Keep tiny edges directly. Never sample or approximate a color.
+        if(tile.allocationByteCount<=4096 || tile.width>PIXELS) return false
+        val width=tile.width
+        val rows=PIXELS/width
+        var y=0
+        while(y<tile.height) {
+            val n=min(rows,tile.height-y)
+            tile.getPixels(pixels,0,width,0,y,width,n)
+            // An earlier non-white tile may have left data past this short strip.
+            if(width*n<PIXELS) pixels.fill(Color.WHITE,width*n)
+            if(!pixels.contentEquals(white)) return false
+            y+=n
+        }
+        return true
     }
 }
