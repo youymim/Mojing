@@ -1,12 +1,18 @@
 # 墨境 Android 原版
 
+[下载原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
+
+Android 10 及以上，包名 `cn.mojing`，版本码 9。优化 PDF 连续滚动、分块缓存和双栏恢复。安装前请在旧版设置中「备份资料库」，保留应用外副本，勿卸载或清除数据。小米平板真机升级和手写仍待验证。
+
+[文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/50651829514) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
+
+## 历史版本（预览版已停更）
+
 [下载墨境 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [文件校验值](SHA256SUMS) · [签名构建](https://github.com/youymim/Mojing/actions/runs/50326095526) · [使用说明](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md)
 
 Android 10 及以上。原版 `cn.mojing`，versionCode 8。新增连续阅读、跨页批注、缩略图和页面书签。已核对 0.7.0 原版证书与版本递增，真机升级仍待验证。安装前请在旧版设置中「备份资料库」，并保留应用外副本。请勿卸载或清除数据。
 
 [0.8.0 测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip)
-
-## 历史版本（预览版已停更）
 
 [原版 0.7.0 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) · [0.7.0 签名记录](https://github.com/youymim/Mojing/actions/runs/50277267218)
 
