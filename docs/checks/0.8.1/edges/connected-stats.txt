@@ -1,0 +1,4 @@
+12-20 06:22:37.434  5398  5420 I MojingEdge: tiles=107 edgePixels=1416852 paddedBytes=28049408 trimmedBytes=20609616
+12-20 06:22:41.439  5398  5420 I MojingReading: samples=9, wrong=0, maxSampledPssKiB=66830
+12-20 06:23:22.733  5398  5398 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=61 over16ms=51 p95Ms=35.160887 sampledPssKiB=85318
+12-20 06:23:28.068  5398  5398 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=2 frames=65 over16ms=61 p95Ms=43.176936 sampledPssKiB=96506

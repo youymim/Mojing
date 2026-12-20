@@ -24,12 +24,12 @@ class PdfTiles(
         val count get()=(right-left).toLong()*(bottom-top)
     }
     private class Request(
-        val sizes:List<Int>,val level:Int,val ranges:List<Range>,
+        val sizes:List<Int>,val level:Int,val ranges:List<Range>,val viewportBytes:Int,
         val groups:List<List<Tile>>,val visible:Set<Tile>,val keys:Set<Tile>
     )
     private val side=256
-    private val images=object:LruCache<Tile,Bitmap>(
-        min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()) {
+    private val ceiling=min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()
+    private val images=object:LruCache<Tile,Bitmap>(ceiling) {
         override fun sizeOf(key:Tile,value:Bitmap)=value.allocationByteCount
     }
     private val requests=Channel<Request>(Channel.CONFLATED)
@@ -38,6 +38,11 @@ class PdfTiles(
         try {
             file.openPdf().use { renderer ->
                 for(request in requests) {
+                    if(request!==current) continue
+                    // Reserve enough for every visible and prefetched tile. Shrink old
+                    // offscreen history on the worker, never on the drawing thread.
+                    val capacity=max(request.viewportBytes,request.keys.size*side*side*4)
+                    if(images.maxSize()!=capacity) images.resize(capacity)
                     // Reuse one native page across consecutive tiles. A bad neighbor must
                     // never stop the visible page from completing.
                     for(n in request.sizes) {
@@ -78,8 +83,9 @@ class PdfTiles(
         finally { images.evictAll() }
     }
     private val paint=Paint(Paint.FILTER_BITMAP_FLAG)
+    private val placeholder=Paint().apply { color=Color.WHITE }
     private val dest=RectF()
-    private val slots=images.maxSize()/(side*side*4)
+    private val slots=ceiling/(side*side*4)
     private fun plan(c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>):Request {
         val area=c.area()
         var level=ceil(log2(c.scale)*2).toInt().coerceIn(-36,20)
@@ -108,8 +114,10 @@ class PdfTiles(
             ranges.add(Range(f.page,max(0,x-1),max(0,y-1),
                 min(x+2,ceil(w/unit).toInt()),min(y+2,ceil(h/unit).toInt())))
         }
+        val viewportBytes=viewportBudget(c.w,c.h,ceiling)
         current?.let {
-            if(it.level==level && it.groups.size==visible.size && it.ranges==ranges && it.sizes==missing)
+            if(it.level==level && it.groups.size==visible.size && it.ranges==ranges &&
+                it.sizes==missing && it.viewportBytes==viewportBytes)
                 return it
         }
         val groups=List(visible.size) { i ->
@@ -133,7 +141,7 @@ class PdfTiles(
                 keys.add(Tile(r.page,level,x,y))
             }
         }
-        val next=Request(missing.toList(),level,ranges,groups,onScreen,keys)
+        val next=Request(missing.toList(),level,ranges,viewportBytes,groups,onScreen,keys)
         current=next
         requests.trySend(next)
         return next
@@ -145,27 +153,42 @@ class PdfTiles(
         for((i,f) in visible.withIndex()) {
             canvas.save()
             canvas.clipRect(c.sx(f.x),c.sy(f.y),c.sx(f.bounds.r),c.sy(f.bounds.b))
-            canvas.drawColor(Color.WHITE)
             for(key in request.groups[i]) {
-                val bitmap=images.get(key) ?: continue
+                val bitmap=images.get(key)
                 val x=f.x+key.x*unit
                 val y=f.y+key.y*unit
-                dest.set(c.sx(x),c.sy(y),c.sx(x+unit),c.sy(y+unit))
-                canvas.drawBitmap(bitmap,null,dest,paint)
+                if(bitmap==null) {
+                    // Only unrendered tiles need a paper background. Cached tiles are opaque.
+                    canvas.drawRect(c.sx(x),c.sy(y),c.sx(x+unit),c.sy(y+unit),placeholder)
+                } else {
+                    // An edge bitmap covers only its original pixels. Never stretch a
+                    // short last row or column to the nominal size of a full tile.
+                    dest.set(c.sx(x),c.sy(y),c.sx(x+bitmap.width*unit/side),c.sy(y+bitmap.height*unit/side))
+                    canvas.drawBitmap(bitmap,null,dest,paint)
+                }
             }
             canvas.restore()
         }
     }
     fun close() { current=null;worker.cancel();requests.close() }
     companion object {
+        // Allow four screens of ARGB pixels for reversals, with the existing hard limit.
+        internal fun viewportBudget(width:Int,height:Int,ceiling:Int):Int =
+            min(ceiling.toLong(),max(8L*1024*1024,width.toLong()*height*16)).toInt()
+
         internal fun render(pg:PdfRenderer.Page,side:Int,x:Int,y:Int,scale:Float):Bitmap {
-            val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+            // PdfRenderer uses the same scale and translation for all tiles. Round the
+            // extent outwards so a fractional last pixel survives at non-integer zoom.
+            fun extent(points:Int,index:Int)=(ceil(points.toDouble()*scale).toLong()-index.toLong()*side)
+                .coerceIn(1L,side.toLong()).toInt()
+            val bitmap=Bitmap.createBitmap(extent(pg.width,x),extent(pg.height,y),Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(Color.WHITE)
             val transform=Matrix().apply {
                 setScale(scale,scale)
                 postTranslate(-x*side.toFloat(),-y*side.toFloat())
             }
             pg.render(bitmap,null,transform,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap.setHasAlpha(false)
             return bitmap
         }
     }
