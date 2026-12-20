@@ -1,0 +1,18 @@
+2792 3368
+    versionCode=9 minSdk=29 targetSdk=35
+  mCurrentFocus=Window{c0b8874 u0 com.android.settings/com.android.settings.FallbackHome}
+12-21 00:07:02.321  2508  2508 F DEBUG   : pid: 2485, tid: 2502, name: RenderThread  >>> com.android.settings <<<
+12-21 00:07:15.753  2511  2511 F DEBUG   : pid: 1691, tid: 2451, name: RenderThread  >>> system_server <<<
+12-21 00:07:19.491  2562  2562 F DEBUG   : pid: 2529, tid: 2554, name: RenderThread  >>> com.android.settings <<<
+12-21 00:07:32.415  2590  2590 F DEBUG   : pid: 2032, tid: 2363, name: RenderThread  >>> com.android.systemui <<<
+12-21 00:07:42.234  2717  2717 F DEBUG   : pid: 2325, tid: 2652, name: RenderThread  >>> com.android.launcher3 <<<
+Killed
+
+  mCurrentFocus=Window{f0a4653 u0 Application Not Responding: com.android.systemui}
+12-21 00:07:42.234  2717  2717 F DEBUG   : pid: 2325, tid: 2652, name: RenderThread  >>> com.android.launcher3 <<<
+Gradle client: timeout 240, exit 124
+> Task :app:connectedDebugAndroidTest
+INFO: Installing [app/build/outputs/apk/debug/app-debug.apk] on device emulator-5556.
+INFO: Installing [app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk] on device emulator-5556.
+SEVERE: recordTestResultEvent failed with an error: io.grpc.StatusRuntimeException: CANCELLED: RST_STREAM closed stream. HTTP/2 error code: CANCEL
+INFO: Running Android Instrumentation driver.

@@ -1,0 +1,17 @@
+12-21 00:35:04.393  7843  7861 I MojingPan: visible=21 prefetched=6 opens=3 callbacks=1 duringBytes=3166120 idleBytes=3118088
+12-21 00:35:07.544  7843  7861 I MojingEdge: tiles=107 edgePixels=1416852 paddedBytes=28049408 trimmedBytes=20609616
+12-21 00:35:08.425  7843  7861 I MojingBurst: inserts=21 callbacks=2 cacheBytes=764840 rasterBytes=3166120 referenceBytes=16384
+12-21 00:35:13.666  7843  7861 I MojingReading: samples=9, wrong=0, maxSampledPssKiB=68141
+12-21 00:35:29.542  7843  7843 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=64 over16ms=51 p95Ms=32.646937 sampledPssKiB=72186
+12-21 00:35:29.803  7843  7861 I MojingMemory: mode=DOWN peakCacheBytes=835920 endCacheBytes=835920 budgetBytes=9331200 javaKiB=10480 nativeKiB=16008 graphicsKiB=0 codeKiB=2388 endPssKiB=71954
+12-21 00:35:30.990  7843  7861 I MojingReady: mode=RIGHT firstBlockWaitMs=938 bytes=51200
+12-21 00:35:36.032  7843  7843 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=68 over16ms=42 p95Ms=42.826721 sampledPssKiB=72999
+12-21 00:35:36.408  7843  7861 I MojingMemory: mode=RIGHT peakCacheBytes=1593184 endCacheBytes=1487712 budgetBytes=9331200 javaKiB=10956 nativeKiB=16264 graphicsKiB=0 codeKiB=2392 endPssKiB=72738
+Starting 12 tests on recovery(AVD) - 10
+recovery(AVD) - 10 Tests 0/12 completed. (0 skipped) (0 failed)
+recovery(AVD) - 10 Tests 7/12 completed. (0 skipped) (0 failed)
+recovery(AVD) - 10 Tests 11/12 completed. (1 skipped) (0 failed)
+recovery(AVD) - 10 Tests 14/12 completed. (2 skipped) (0 failed)
+BUILD SUCCESSFUL in 2m 26s
+package:cn.mojing.test
+package:cn.mojing

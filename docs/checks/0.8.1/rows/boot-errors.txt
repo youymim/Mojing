@@ -1,0 +1,9 @@
+12-20 19:53:55.545  2206  2245 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x10 in tid 2245 (RenderThread), pid 2206 (ndroid.settings)
+12-20 19:53:55.908  2253  2253 F DEBUG   : pid: 2206, tid: 2245, name: RenderThread  >>> com.android.settings <<<
+12-20 19:54:26.884  2497  2497 F DEBUG   : pid: 1712, tid: 2404, name: RenderThread  >>> system_server <<<
+adb: failed to install ../perf7/old.apk: cmd: Failure calling service package: Broken pipe (32)
+12-20 20:01:31.192  2261  2261 F DEBUG   : pid: 2207, tid: 2245, name: RenderThread  >>> com.android.settings <<<
+12-20 20:01:31.408  2261  2261 F DEBUG   :       #00 pc 000087da  /vendor/lib/libOpenglSystemCommon.so (HostConnection::gl2Encoder()+42) (BuildId: 225f41e0ae28869ceb95c79ae3265e99)
+12-20 20:01:31.409  2261  2261 F DEBUG   :       #01 pc 0000f6d9  /vendor/lib/egl/libGLESv2_emulation.so (glGetString+41) (BuildId: 6129f613e5ee3639ab26e956de641aa0)
+12-20 20:01:31.410  2261  2261 F DEBUG   :       #02 pc 00018a51  /system/lib/libEGL.so (android::egl_context_t::onMakeCurrent(void*, void*)+113) (BuildId: bfa346552f98b25f20656fdb944cc398)
+12-20 20:02:16.494  2450  2450 F DEBUG   : pid: 1711, tid: 2418, name: RenderThread  >>> system_server <<<

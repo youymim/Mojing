@@ -12,7 +12,7 @@
 | --- | --- |
 | ![资料库中的新建笔记、新建画布和导入 PDF 入口](docs/images/home.png) | ![套索选中三笔后可复制、旋转、缩放及删除](docs/images/lasso.png) |
 
-**开发进度**　main 已进入 0.8.1（9）开发阶段，减少滚动中的重复布局、批注读取和预取重绘。PDF 分块按页边实际大小分配，缓存随阅读窗口调整。纯白分块共用一个标记，同一帧的刷新请求会合并。跨页时按页加载可见分块，滑动中根据视口大小安排邻页预取。流畅性仍需在平板上实测。上方下载仍为原版 0.8.0 测试包。[分块验证与滚动实测](docs/验证记录.md#跨页调度与横向滚动复测)
+**开发进度**　main 已进入 0.8.1（9）开发阶段，减少滚动中的重复布局、批注读取和预取重绘。PDF 分块按页边实际大小分配，缓存随阅读窗口调整。纯白分块共用一个标记，同一帧的刷新请求会合并。跨页时按页加载可见分块，滑动中根据视口大小安排邻页预取。保留非白像素和过滤边界，减少大段空白行的缓存。恢复上次文档时跳过临时资料库界面。流畅性仍需在平板上实测。上方下载仍为原版 0.8.0 测试包。[分块与启动复测](docs/验证记录.md#空白行压缩与双栏启动复测)
 
 ## 0.8.0 · 连续阅读与页面导航
 
@@ -133,12 +133,25 @@ Android 强停另用独立模拟器。先安装应用和 androidTest 两个对�
 bash tools/check-recovery.sh emulator-5554
 ```
 
+在上述专用双栏样本上，可单独检查真实编辑器的启动与笔迹恢复时间。普通设备回归默认跳过依赖该样本的两个测试。
+
+```sh
+adb -s emulator-5554 shell am instrument -w -r -e class cn.mojing.StartupDeviceTest -e mojingRecovery verify cn.mojing.test/androidx.test.runner.AndroidJUnitRunner
+```
+
 ### 在模拟器抽查系统 PDF 渲染
 
 连接独立的 Android 10 模拟器，先编译 debug APK，使用 JDK 17 和 SDK 35，设置 ANDROID_HOME。脚本将探针、APK 和测试 PDF 传到模拟器的临时目录，结束后清理。它直接调用应用内的分块和摘录方法，无需安装应用。每页通过后会输出页码。此检查不能替代设备安装和 UI 测试。
 
 ```sh
 bash tools/check-render.sh emulator-5554
+```
+
+还可以直接在 Android 运行时比较同一对混合页面的原分块与省去空白行后的绘制结果，检查页缝、像素和缓存字节。先生成编译探针所需的类路径，再运行下列命令。
+
+```sh
+./gradlew :app:assembleDebug :app:recoveryClasspath
+bash tools/check-rows.sh emulator-5554
 ```
 
 ### 独立校验导出副本

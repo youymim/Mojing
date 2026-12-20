@@ -1,0 +1,47 @@
+INSTRUMENTATION_STATUS: class=cn.mojing.ScrollDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+cn.mojing.ScrollDeviceTest:
+INSTRUMENTATION_STATUS: test=reverseAcrossSeam
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=1 mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=68 over16ms=57 p95Ms=56.357925 sampledPssKiB=80568 drawMs=17.433765 commandsMs=4.550701 reportsLost=0 peakCacheBytes=3809024 endCacheBytes=3809024 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=1 mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=2 frames=67 over16ms=56 p95Ms=67.401535 sampledPssKiB=85956 drawMs=26.106191 commandsMs=5.155945 reportsLost=0 peakCacheBytes=2394112 endCacheBytes=3137280 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=2 mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=63 over16ms=58 p95Ms=56.868197 sampledPssKiB=81318 drawMs=16.173963 commandsMs=8.254504 reportsLost=0 peakCacheBytes=5605120 endCacheBytes=5605120 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=2 mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=69 over16ms=39 p95Ms=38.368171 sampledPssKiB=83910 drawMs=5.493315 commandsMs=4.276227 reportsLost=0 peakCacheBytes=3542784 endCacheBytes=3809024 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=3 mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=71 over16ms=45 p95Ms=39.870044 sampledPssKiB=90113 drawMs=4.484071 commandsMs=6.969204 reportsLost=0 peakCacheBytes=3809024 endCacheBytes=3809024 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=3 mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=2 frames=69 over16ms=41 p95Ms=77.188578 sampledPssKiB=93921 drawMs=4.002574 commandsMs=13.776022 reportsLost=0 peakCacheBytes=3636992 endCacheBytes=3772160 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=4 mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=2 frames=68 over16ms=41 p95Ms=39.816777 sampledPssKiB=79832 drawMs=2.802712 commandsMs=7.534437 reportsLost=0 peakCacheBytes=3809024 endCacheBytes=4605696 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: stream=MOJING_PROFILE pass=4 mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=62 over16ms=26 p95Ms=42.600174 sampledPssKiB=84049 drawMs=3.949814 commandsMs=5.380064 reportsLost=0 peakCacheBytes=3809024 endCacheBytes=3809024 budgetBytes=9331200
+
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: class=cn.mojing.ScrollDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=reverseAcrossSeam
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 103.801
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1

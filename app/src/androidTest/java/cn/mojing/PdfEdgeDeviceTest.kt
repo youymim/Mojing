@@ -42,11 +42,31 @@ class PdfEdgeDeviceTest {
             try {
                 bitmap.setHasAlpha(false)
                 bitmap.eraseColor(Color.WHITE)
-                assertTrue(check.matches(bitmap))
+                assertNull(check.contentRows(bitmap))
                 bitmap.setPixel(w-1,h-1,Color.rgb(255,254,255))
-                assertFalse(check.matches(bitmap))
+                assertEquals(h-1,check.contentRows(bitmap)?.last)
                 bitmap.eraseColor(Color.rgb(254,254,254))
-                assertFalse(check.matches(bitmap))
+                assertEquals(0 until h,check.contentRows(bitmap))
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    @Test fun sparseBandsPreserveEveryMarkedRow() {
+        val check=WhiteTileCheck()
+        for((w,h) in listOf(256 to 256,201 to 87,256 to 249,126 to 256)) {
+            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.setHasAlpha(false)
+                for(y in listOf(0,1,7,8,9,h/2,h-2,h-1)) {
+                    bitmap.eraseColor(Color.WHITE)
+                    bitmap.setPixel(w-1,y,Color.rgb(254,255,255))
+                    val rows=requireNotNull(check.contentRows(bitmap))
+                    assertTrue(rows.first<=maxOf(0,y-1))
+                    assertTrue(rows.last>=minOf(h-1,y+1))
+                    assertTrue("strip $rows of $h",rows.count()<=h/2)
+                }
+                bitmap.setPixel(0,0,Color.BLACK)
+                assertEquals(0 until h,check.contentRows(bitmap))
             } finally { bitmap.recycle() }
         }
     }
@@ -81,6 +101,22 @@ class PdfEdgeDeviceTest {
                 assertTrue(cache.size()<4*(540*720+515*512))
                 assertEquals(Color.WHITE,buffer.getPixel(80,200))
                 assertTrue(Color.blue(buffer.getPixel(522,712))>Color.red(buffer.getPixel(522,712)))
+                // Match the untrimmed tile renderer over the entire sheet, including
+                // internal seams, cropped edge tiles, white rows and page markers.
+                val reference=Bitmap.createBitmap(540,720,Bitmap.Config.ARGB_8888)
+                try {
+                    val original=Canvas(reference)
+                    file.openPdf().use { renderer ->
+                        renderer.openPage(0).use { pg ->
+                            for(y in 0..2) for(x in 0..2) {
+                                val tile=PdfTiles.render(pg,256,x,y,1f)
+                                original.drawBitmap(tile,x*256f,y*256f,null)
+                                tile.recycle()
+                            }
+                        }
+                    }
+                    assertTrue("compacted pixels changed",reference.sameAs(buffer))
+                } finally { reference.recycle() }
                 // The first six tiles of page two are already cached. Its remaining
                 // rows contain non-white marks and need a new refresh.
                 withContext(Dispatchers.Main) {
@@ -95,7 +131,7 @@ class PdfEdgeDeviceTest {
                 val referenceBytes=WhiteTileCheck.BUFFER_BYTES
                 assertEquals(0,cache.evictionCount())
                 assertTrue("cache=${cache.size()} reference=$referenceBytes raster=$rasterBytes",
-                    cache.size()+referenceBytes<rasterBytes)
+                    cache.size()+referenceBytes<rasterBytes/2)
                 Log.i("MojingBurst","inserts=${cache.putCount()} callbacks=${signals.get()} "+
                     "cacheBytes=${cache.size()} rasterBytes=$rasterBytes referenceBytes=$referenceBytes")
             } finally { tiles.close();buffer.recycle() }

@@ -29,6 +29,17 @@ def read_profile(path):
     return result
 
 
+def read_startup(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    reports = [line.split("MOJING_START ", 1)[1] for line in lines if "MOJING_START " in line]
+    if "OK (1 test)" not in lines or len(reports) != 1:
+        raise ValueError(f"{path}: incomplete startup run")
+    m = re.fullmatch(r"launchMs=([0-9]+) readyMs=([0-9]+) sheets=2 page=1001", reports[0])
+    if not m or not 0 < int(m[1]) <= int(m[2]):
+        raise ValueError(f"{path}: invalid restored pair or timings")
+    return int(m[1]), int(m[2])
+
+
 def compare(directory):
     def fingerprints(version):
         return (directory / f"{version}-finger.txt").read_text().splitlines()
@@ -39,7 +50,15 @@ def compare(directory):
             not all(re.fullmatch("[a-f0-9]{64}", x) for x in (old, new, harness))):
         raise ValueError("Expected different app APKs and identical test APKs")
     reverse = directory / "reverse"
+    runs = [directory, reverse] if reverse.is_dir() else [directory]
+    # Historical runs contain only scroll reports. Once a startup is present,
+    # require matching results for both apps in every measured order.
+    startup = any((d / f"{v}-start.txt").exists() for d in runs for v in ("old", "new"))
     for version in ("old", "new"):
+        if startup:
+            for d in runs:
+                launch, ready = read_startup(d / f"{version}-start.txt")
+                print(f"{d.name} {version} launchMs={launch} readyMs={ready}")
         filename = f"{version}-run.txt"
         data = read_profile(directory / filename)
         if reverse.is_dir():

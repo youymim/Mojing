@@ -134,6 +134,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
     data class Locate(val id:String,val area:Box,val nonce:String=uid())
     val locate=MutableStateFlow<Locate?>(null)
     val session=MutableStateFlow<Session?>(null)
+    // Separate initial restore from later operations. Replacing Home while a
+    // picker or an export is running would discard its activity result handler.
+    private val initialRestore=MutableStateFlow(true)
+    val restoring=initialRestore.asStateFlow()
     val busy=MutableStateFlow(true)
     val message=MutableStateFlow<String?>(null)
     val brush=MutableStateFlow(Brush())
@@ -170,7 +174,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
                         else catalog.find(prefs.companionId)?.takeUnless { it.trash || it.kind==Kind.PDF }
                     load(main,if(main.kind==Kind.PDF) other else null)
                 }
-            } finally { busy.value=false }
+            } finally {
+                initialRestore.value=false
+                busy.value=false
+            }
         }
     }
     private suspend fun prepare(d:Document):Session {

@@ -92,14 +92,22 @@ class ScrollDeviceTest {
                     try {
                         runner.waitForIdleSync()
                         idle()
-                        delay(1500)
+                        // Room becoming idle does not imply a raster is ready. On
+                        // Android 10 a second PdfRenderer can still own the native
+                        // lock. Report that delay outside the steady scroll sample.
+                        val cache=withContext(Dispatchers.Main) { tileCache(view) }
+                        val startWait=SystemClock.elapsedRealtime()
+                        withTimeout(60000) { while(cache.size()==0) delay(20) }
+                        val waitMs=SystemClock.elapsedRealtime()-startWait
+                        Log.i("MojingReady","mode=$mode firstBlockWaitMs=$waitMs bytes=${cache.size()}")
+                        delay((1500L-waitMs).coerceAtLeast(0L))
                         withContext(Dispatchers.Main) {
                             val refresh=requireNotNull(session.onChange)
                             session.onChange={ region -> reads++;refresh(region) }
                             activity.window.addOnFrameMetricsAvailableListener(metrics,handler)
                         }
-                        val cache=withContext(Dispatchers.Main) { tileCache(view) }
                         var peakBytes=cache.size()
+                        assertTrue("no PDF tile before scroll in $mode",peakBytes>0)
                         var peak=Debug.getPss()
                         val pages=mutableListOf<Int>()
                         repeat(5) { pass ->
@@ -144,13 +152,15 @@ class ScrollDeviceTest {
                         }
                         // Keep the slower breakdown out of the frame measurement.
                         val info=Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+                        val endBytes=cache.size()
+                        peakBytes=maxOf(peakBytes,endBytes)
                         fun kib(key:String)=info.getMemoryStat("summary.$key")?.toIntOrNull() ?: -1
-                        Log.i("MojingMemory","mode=$mode peakCacheBytes=$peakBytes endCacheBytes=${cache.size()} "+
+                        Log.i("MojingMemory","mode=$mode peakCacheBytes=$peakBytes endCacheBytes=$endBytes "+
                             "budgetBytes=${cache.maxSize()} javaKiB=${kib("java-heap")} nativeKiB=${kib("native-heap")} "+
                             "graphicsKiB=${kib("graphics")} codeKiB=${kib("code")} endPssKiB=${info.totalPss}")
                         if(profile) runner.sendStatus(2,Bundle().apply {
                             putString("stream","MOJING_PROFILE $summary peakCacheBytes=$peakBytes "+
-                                "endCacheBytes=${cache.size()} budgetBytes=${cache.maxSize()}\n")
+                                "endCacheBytes=$endBytes budgetBytes=${cache.maxSize()}\n")
                         })
                         assertTrue(peakBytes>0)
                         assertTrue(cache.size()<=cache.maxSize())

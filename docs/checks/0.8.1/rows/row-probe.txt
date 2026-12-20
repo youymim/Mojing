@@ -1,0 +1,4 @@
+blocks=21 fullBytes=3166120 compactBytes=764840
+scale=1.0 compared=864000 mismatch=0
+scale=0.75 compared=864000 mismatch=0
+MOJING_ROWS_PASS

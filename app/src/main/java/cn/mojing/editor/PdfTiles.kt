@@ -32,8 +32,15 @@ class PdfTiles(
     private val ceiling=min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()
     // One shared cache hit for completely white paper. Charge a nonzero weight
     // so even a long sequence of blank pages cannot accumulate unbounded keys.
-    private class Block(val bitmap:Bitmap?,var checked:Boolean=true)
+    private class Block(val bitmap:Bitmap?,var checked:Boolean=true,val top:Int=0,val trimmed:Boolean=false)
     private val paper=Block(null)
+
+    private fun compact(bitmap:Bitmap,white:WhiteTileCheck):Block {
+        val rows=white.contentRows(bitmap) ?: return paper
+        if(rows.first==0 && rows.last==bitmap.height-1) return Block(bitmap)
+        val strip=Bitmap.createBitmap(bitmap,0,rows.first,bitmap.width,rows.last-rows.first+1)
+        return Block(strip,top=rows.first,trimmed=true)
+    }
     private val images=object:LruCache<Tile,Block>(ceiling) {
         override fun sizeOf(key:Tile,value:Block)=value.bitmap?.allocationByteCount ?: 4096
     }
@@ -101,14 +108,16 @@ class PdfTiles(
                             try {
                                 ensureActive()
                                 if(current?.keys?.contains(key)!=true) continue
-                                val checkNow=!moving
-                                val block=if(checkNow && white.matches(bitmap)) paper else Block(bitmap,checkNow)
-                                if(current?.keys?.contains(key)!=true) continue
+                                val block=if(moving) Block(bitmap,false) else compact(bitmap,white)
+                                if(current?.keys?.contains(key)!=true) {
+                                    if(block.trimmed) block.bitmap?.recycle()
+                                    continue
+                                }
                                 images.put(key,block)
-                                published=block!==paper
+                                published=block.bitmap===bitmap
                                 // During a pan, publish visible pixels without reading
                                 // them back. The idle pass compacts any blank rasters.
-                                if(published && current?.visible?.contains(key)==true &&
+                                if(block!==paper && current?.visible?.contains(key)==true &&
                                     redrawPending.compareAndSet(false,true)) redraw()
                             } finally {
                                 if(!published) bitmap.recycle()
@@ -125,8 +134,9 @@ class PdfTiles(
                         if(moving || request!==current) break
                         val block=images.get(key) ?: continue
                         if(block.checked) continue
-                        if(white.matches(requireNotNull(block.bitmap))) images.put(key,paper)
-                        block.checked=true
+                        val replacement=compact(requireNotNull(block.bitmap),white)
+                        if(replacement.bitmap===block.bitmap) block.checked=true
+                        else images.put(key,replacement)
                     }
                 }
             }
@@ -138,6 +148,9 @@ class PdfTiles(
     private val placeholder=Paint().apply { color=Color.WHITE }
     private val dest=RectF()
     private val slots=ceiling/(side*side*4)
+    // UI only. Hold a consistent per-page snapshot while the worker compacts
+    // blocks. Never retain evicted bitmaps between frames.
+    private val drawing=arrayOfNulls<Block>(slots)
     private fun plan(c:Camera,visible:List<Frame>,neighbors:List<Frame>,missing:List<Int>):Request {
         val area=c.area()
         var level=ceil(log2(c.scale)*2).toInt().coerceIn(-36,20)
@@ -222,20 +235,29 @@ class PdfTiles(
         val unit=side/2.0.pow(request.level*.5)
         for((i,f) in visible.withIndex()) {
             canvas.save()
-            canvas.clipRect(c.sx(f.x),c.sy(f.y),c.sx(f.bounds.r),c.sy(f.bounds.b))
-            for(key in request.groups[i]) {
-                val bitmap=images.get(key)?.bitmap
+            val left=c.sx(f.x)
+            val top=c.sy(f.y)
+            val right=c.sx(f.bounds.r)
+            val bottom=c.sy(f.bounds.b)
+            canvas.clipRect(left,top,right,bottom)
+            val group=request.groups[i]
+            var paperNeeded=false
+            for(j in group.indices) {
+                val block=images.get(group[j])
+                drawing[j]=block
+                if(block?.bitmap==null || block.trimmed) paperNeeded=true
+            }
+            // All missing and verified white rows share one opaque background.
+            if(paperNeeded) canvas.drawRect(left,top,right,bottom,placeholder)
+            for(j in group.indices) {
+                val block=drawing[j]
+                drawing[j]=null
+                val bitmap=block?.bitmap ?: continue
+                val key=group[j]
                 val x=f.x+key.x*unit
-                val y=f.y+key.y*unit
-                if(bitmap==null) {
-                    // Unrendered and confirmed white tiles have the same appearance.
-                    canvas.drawRect(c.sx(x),c.sy(y),c.sx(x+unit),c.sy(y+unit),placeholder)
-                } else {
-                    // An edge bitmap covers only its original pixels. Never stretch a
-                    // short last row or column to the nominal size of a full tile.
-                    dest.set(c.sx(x),c.sy(y),c.sx(x+bitmap.width*unit/side),c.sy(y+bitmap.height*unit/side))
-                    canvas.drawBitmap(bitmap,null,dest,paint)
-                }
+                val y=f.y+key.y*unit+block.top*unit/side
+                dest.set(c.sx(x),c.sy(y),c.sx(x+bitmap.width*unit/side),c.sy(y+bitmap.height*unit/side))
+                canvas.drawBitmap(bitmap,null,dest,paint)
             }
             canvas.restore()
         }
@@ -274,20 +296,28 @@ internal class WhiteTileCheck {
     private val pixels=IntArray(PIXELS)
     private val white=IntArray(PIXELS) { Color.WHITE }
 
-    fun matches(tile:Bitmap):Boolean {
-        // Keep tiny edges directly. Never sample or approximate a color.
-        if(tile.allocationByteCount<=4096 || tile.width>PIXELS) return false
+    // null means entirely white. Keep one guard row on either side for
+    // bilinear filtering. Scan from both ends so dense pages exit early.
+    fun contentRows(tile:Bitmap):IntRange? {
         val width=tile.width
+        val height=tile.height
+        val full=0 until height
+        if(tile.allocationByteCount<=4096 || width>PIXELS) return full
         val rows=PIXELS/width
-        var y=0
-        while(y<tile.height) {
-            val n=min(rows,tile.height-y)
+        fun blank(y:Int,n:Int):Boolean {
             tile.getPixels(pixels,0,width,0,y,width,n)
-            // An earlier non-white tile may have left data past this short strip.
             if(width*n<PIXELS) pixels.fill(Color.WHITE,width*n)
-            if(!pixels.contentEquals(white)) return false
-            y+=n
+            return pixels.contentEquals(white)
         }
-        return true
+        var start=0
+        while(start<height && blank(start,min(rows,height-start))) start+=rows
+        if(start>=height) return null
+        // Avoid extra reads and copies for marginal savings on narrow edges.
+        if(width*height*4<32768) return full
+        var end=height
+        while(end-rows>start && blank(end-rows,rows)) end-=rows
+        val top=max(0,start-1)
+        val bottom=min(height,end+1)
+        return if((bottom-top)*2<=height) top until bottom else full
     }
 }

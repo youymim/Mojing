@@ -1,0 +1,27 @@
+12-21 00:37:17.111  8133  8192 I MojingReady: mode=DOWN firstBlockWaitMs=889 bytes=51200
+12-21 00:37:24.931  8133  8192 I MojingReady: mode=RIGHT firstBlockWaitMs=2032 bytes=51200
+12-21 00:37:22.181  8133  8133 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=69 over16ms=55 p95Ms=49.248552 sampledPssKiB=62899
+12-21 00:37:29.405  8133  8133 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=74 over16ms=53 p95Ms=46.25072 sampledPssKiB=69561
+INSTRUMENTATION_STATUS: class=cn.mojing.ScrollDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+cn.mojing.ScrollDeviceTest:
+INSTRUMENTATION_STATUS: test=reverseAcrossSeam
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=cn.mojing.ScrollDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=reverseAcrossSeam
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 28.641
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1

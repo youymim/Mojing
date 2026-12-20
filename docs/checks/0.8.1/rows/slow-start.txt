@@ -1,0 +1,10 @@
+12-21 00:23:40.471  6234  6234 I Choreographer: Skipped 79 frames!  The application may be doing too much work on its main thread.
+12-21 00:23:41.016  6234  6334 I TestRunner: started: launchRestoredPair(cn.mojing.StartupDeviceTest)
+12-21 00:24:00.769  6234  6234 I Choreographer: Skipped 936 frames!  The application may be doing too much work on its main thread.
+12-21 00:24:01.576  6234  6234 I Choreographer: Skipped 44 frames!  The application may be doing too much work on its main thread.
+12-21 00:24:03.626  6234  6234 W cn.mojing: Verification of void androidx.compose.foundation.lazy.layout.LazyLayoutItemAnimator.onMeasured(int, int, int, java.util.List, androidx.compose.foundation.lazy.layout.LazyLayoutKeyIndexMap, androidx.compose.foundation.lazy.layout.LazyLayoutMeasuredItemProvider, boolean, boolean, int, boolean, int, int, kotlinx.coroutines.CoroutineScope, androidx.compose.ui.graphics.GraphicsContext) took 140.288ms
+12-21 00:24:06.299  6234  6234 I Choreographer: Skipped 282 frames!  The application may be doing too much work on its main thread.
+12-21 00:24:23.413  6234  6234 W cn.mojing: Verification of void cn.mojing.ui.EditorKt.Editor(cn.mojing.Workspace, cn.mojing.editor.Session, cn.mojing.data.Options, androidx.compose.runtime.Composer, int) took 513.534ms
+12-21 00:24:26.620  6234  6334 E THREAD_STATE:     android.app.Instrumentation.startActivitySync(Instrumentation.java:525)
+12-21 00:24:26.628  6234  6334 E TestRunner: failed: launchRestoredPair(cn.mojing.StartupDeviceTest)
+12-21 00:24:28.121  6234  6234 I Choreographer: Skipped 316 frames!  The application may be doing too much work on its main thread.

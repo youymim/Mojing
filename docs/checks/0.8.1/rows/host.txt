@@ -1,0 +1,21 @@
+core/build/test-results/test 3 {'tests': 10, 'errors': 0, 'failures': 0, 'skipped': 0}
+app/build/test-results/testDebugUnitTest 19 {'tests': 35, 'errors': 0, 'failures': 0, 'skipped': 0}
+BUILD SUCCESSFUL in 1m 14s
+Seed killed with transaction open, exit=-9, WAL=337872 bytes
+OK (1 test)
+PASS: committed strokes, history, layers, camera, bookmark and excerpt recovered. Partial undo rolled back.
+PASS rotation=0, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=90, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=180, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=270, text, visible ink, pressure, alpha, second batch and undo
+PASS board PNG / PDF: page size, paper, layers, batches, clipping, alpha, erase and undo
+..layout=10008 mismatches=0 maxErrorPt=6.631781025329734E-5
+OK (4 tests)
+ReadingTest JVM peak RSS (Linux KiB): 338480
+PASS Poppler 1001/1001 page markers and rotated crop sizes
+<testsuite name="cn.mojing.SparseTileTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-20T16:06:05" time="0.203">
+  <testcase name="reassembleEveryRowOnUnevenEdges" classname="cn.mojing.SparseTileTest" time="0.203"/>
+<testsuite name="cn.mojing.LifecycleTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-20T16:05:58" time="0.589">
+  <testcase name="finishWhileWritesArePending" classname="cn.mojing.LifecycleTest" time="0.517"/>
+  <testcase name="missingSourceEndsStartupWithoutRemovingEntry" classname="cn.mojing.LifecycleTest" time="0.072"/>
+BUILD SUCCESSFUL in 26s

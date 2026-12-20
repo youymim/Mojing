@@ -1,0 +1,36 @@
+12-21 00:15:25.977  4873  4984 I TestRunner: run started: 12 tests
+12-21 00:15:26.086  4873  4984 I TestRunner: started: importPageTilesAndAnnotation(cn.mojing.PdfDeviceTest)
+12-21 00:16:13.166  4873  4984 I TestRunner: finished: importPageTilesAndAnnotation(cn.mojing.PdfDeviceTest)
+12-21 00:16:13.190  4873  4984 I TestRunner: started: panGroupsPagesAndResumesPrefetchWithoutDraw(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:16.521  4873  4984 I MojingPan: visible=21 prefetched=6 opens=3 callbacks=1 duringBytes=3166120 idleBytes=3329032
+12-21 00:16:16.528  4873  4984 I TestRunner: finished: panGroupsPagesAndResumesPrefetchWithoutDraw(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:16.554  4873  4984 I TestRunner: started: trimmedPixelsMatchFullTiles(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:22.310  4873  4984 I MojingEdge: tiles=107 edgePixels=1416852 paddedBytes=28049408 trimmedBytes=20609616
+12-21 00:16:22.322  4873  4984 I TestRunner: finished: trimmedPixelsMatchFullTiles(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:22.339  4873  4984 I TestRunner: started: visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.653  4873  4984 I MojingBurst: inserts=21 callbacks=2 cacheBytes=764840 rasterBytes=3166120 referenceBytes=16384
+12-21 00:16:24.656  4873  4984 I TestRunner: finished: visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.675  4873  4984 I TestRunner: started: sparseBandsPreserveEveryMarkedRow(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.807  4873  4984 I TestRunner: finished: sparseBandsPreserveEveryMarkedRow(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.837  4873  4984 I TestRunner: started: neverDiscardFaintPixels(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.908  4873  4984 I TestRunner: finished: neverDiscardFaintPixels(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:24.925  4873  4984 I TestRunner: started: bottomRightIsNotStretched(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:26.643  4873  4984 I TestRunner: finished: bottomRightIsNotStretched(cn.mojing.PdfEdgeDeviceTest)
+12-21 00:16:26.672  4873  4984 I TestRunner: started: copyWithRotationsAndVerifyHashBeforeWriting(cn.mojing.PdfExportDeviceTest)
+12-21 00:16:36.753  4873  4984 I TestRunner: finished: copyWithRotationsAndVerifyHashBeforeWriting(cn.mojing.PdfExportDeviceTest)
+12-21 00:16:36.772  4873  4984 I TestRunner: started: latestPageWinsAndIdleRedraws(cn.mojing.ReadingDeviceTest)
+12-21 00:16:43.502  4873  4984 I MojingReading: samples=9, wrong=0, maxSampledPssKiB=63537
+12-21 00:16:43.507  4873  4984 I TestRunner: finished: latestPageWinsAndIdleRedraws(cn.mojing.ReadingDeviceTest)
+12-21 00:16:43.519  4873  4984 I TestRunner: started: linkedDocumentRecovery(cn.mojing.RecoveryDeviceTest)
+12-21 00:16:43.560  4873  4984 E TestRunner: assumption failed: linkedDocumentRecovery(cn.mojing.RecoveryDeviceTest)
+12-21 00:16:43.590  4873  4984 E TestRunner: org.junit.AssumptionViolatedException: Requires a disposable test device and the recovery driver
+12-21 00:16:43.616  4873  4984 I TestRunner: finished: linkedDocumentRecovery(cn.mojing.RecoveryDeviceTest)
+12-21 00:16:43.638  4873  4984 I TestRunner: started: reverseAcrossSeam(cn.mojing.ScrollDeviceTest)
+12-21 00:17:04.519  4873  4873 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=1 frames=61 over16ms=19 p95Ms=48.177435 sampledPssKiB=80486
+12-21 00:17:10.865  4873  4873 I MojingScroll: mode=RIGHT pages=[2, 1, 2, 1, 2] inkReloads=1 frames=64 over16ms=51 p95Ms=56.006298 sampledPssKiB=75455
+12-21 00:17:11.603  4873  4984 I TestRunner: finished: reverseAcrossSeam(cn.mojing.ScrollDeviceTest)
+12-21 00:17:12.780  4873  4984 I TestRunner: started: launchRestoredPair(cn.mojing.StartupDeviceTest)
+12-21 00:17:12.803  4873  4984 E TestRunner: assumption failed: launchRestoredPair(cn.mojing.StartupDeviceTest)
+12-21 00:17:12.807  4873  4984 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-21 00:17:12.810  4873  4984 I TestRunner: finished: launchRestoredPair(cn.mojing.StartupDeviceTest)
+12-21 00:17:12.825  4873  4984 I TestRunner: run finished: 12 tests, 0 failed, 0 ignored

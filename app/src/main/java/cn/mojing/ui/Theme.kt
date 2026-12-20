@@ -27,6 +27,7 @@ val shape=RoundedCornerShape(9.dp)
 
 @Composable fun Mojing(vm:Workspace) {
     val options by vm.options.collectAsStateWithLifecycle()
+    val restoring by vm.restoring.collectAsStateWithLifecycle()
     val editor by vm.session.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val transfer by vm.transfer.collectAsStateWithLifecycle()
@@ -57,10 +58,16 @@ val shape=RoundedCornerShape(9.dp)
     MaterialTheme(colorScheme=scheme) {
         Surface(Modifier.fillMaxSize(),color=colors.background,contentColor=colors.onSurface) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                // Avoid composing and measuring the library (and animating a
+                // spinner over it) only to replace it with a restored editor.
                 val s=editor
-                if (s==null) Home(vm,options)
-                else Editor(vm,s,options)
-                if (busy) {
+                when {
+                    restoring -> Text("正在打开资料库…",Modifier.align(Alignment.Center),
+                        color=colors.onSurfaceVariant)
+                    s==null -> Home(vm,options)
+                    else -> Editor(vm,s,options)
+                }
+                if (busy && !restoring) {
                     Surface(Modifier.fillMaxSize().clickable(enabled=true,onClick={}),
                         color=colors.background.copy(.72f)) {
                         Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {

@@ -1,0 +1,7 @@
+12-21 00:32:09.761  7196  7438 W cn.mojing: Long monitor contention with owner DefaultDispatcher-worker-3 (7277) at void android.graphics.pdf.PdfRenderer.<init>(android.os.ParcelFileDescriptor)(PdfRenderer.java:168) waiters=0 in void android.graphics.pdf.PdfRenderer.<init>(android.os.ParcelFileDescriptor) for 1.250s
+12-21 00:32:13.335  7196  7277 W cn.mojing: Long monitor contention with owner DefaultDispatcher-worker-7 (7438) at void android.graphics.pdf.PdfRenderer$Page.<init>(android.graphics.pdf.PdfRenderer, int)(PdfRenderer.java:311) waiters=0 in void android.graphics.pdf.PdfRenderer$Page.<init>(android.graphics.pdf.PdfRenderer, int) for 3.535s
+12-21 00:32:13.552  7196  7438 W cn.mojing: Long monitor contention with owner DefaultDispatcher-worker-3 (7277) at void android.graphics.pdf.PdfRenderer$Page.render(android.graphics.Bitmap, android.graphics.Rect, android.graphics.Matrix, int)(PdfRenderer.java:437) waiters=0 in void android.graphics.pdf.PdfRenderer$Page.doClose() for 186ms
+12-21 00:32:14.090  7196  7196 I MojingScroll: mode=DOWN pages=[2, 1, 2, 1, 2] inkReloads=2 frames=62 over16ms=30 p95Ms=33.667034 sampledPssKiB=73908
+12-21 00:32:14.707  7196  7269 I MojingMemory: mode=DOWN peakCacheBytes=0 endCacheBytes=355328 budgetBytes=9331200 javaKiB=10648 nativeKiB=16576 graphicsKiB=0 codeKiB=2368 endPssKiB=72890
+12-21 00:32:15.625  7196  7269 E TestRunner: java.lang.AssertionError
+12-21 00:32:15.625  7196  7269 E TestRunner: 	at cn.mojing.ScrollDeviceTest$reverseAcrossSeam$2.invokeSuspend(ScrollDeviceTest.kt:155)
