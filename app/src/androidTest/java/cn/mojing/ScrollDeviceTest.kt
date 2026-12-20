@@ -51,15 +51,31 @@ class ScrollDeviceTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
             host=activity
             runBlocking {
-                for(mode in listOf(Reading.DOWN,Reading.RIGHT)) {
+                // Keep the normal one-pass regression. The optional profile alternates
+                // direction order to balance cold-start work without reinstalling.
+                val profile=InstrumentationRegistry.getArguments().getString("mojingProfile")=="1"
+                val directions=listOf(Reading.DOWN,Reading.RIGHT)
+                val sequence=if(profile) (0..3).flatMap {
+                    if(it%2==0) directions else directions.reversed()
+                } else directions
+                for((index,mode) in sequence.withIndex()) {
                     val doc=Document(name=name,kind=Kind.PDF,pages=1001)
                     db.catalog().create(doc)
                     val session=Session(doc,file,db.catalog(),scope,sizes[0].width,sizes[0].height,null,mode)
                     val times=ArrayList<Long>()
+                    val draws=ArrayList<Long>()
+                    val commands=ArrayList<Long>()
+                    var reportsLost=0
+                    var summary=""
                     var reads=0
                     val handler=Handler(Looper.getMainLooper())
-                    val metrics=Window.OnFrameMetricsAvailableListener { _,m,_ ->
+                    val metrics=Window.OnFrameMetricsAvailableListener { _,m,lost ->
                         times.add(m.getMetric(FrameMetrics.TOTAL_DURATION))
+                        if(profile) {
+                            draws.add(m.getMetric(FrameMetrics.DRAW_DURATION))
+                            commands.add(m.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION))
+                            reportsLost+=lost
+                        }
                     }
                     val view=withContext(Dispatchers.Main) {
                         sizes.forEachIndexed { i,size -> session.index[i]=size }
@@ -117,8 +133,14 @@ class ScrollDeviceTest {
                             val sorted=times.sorted()
                             assertTrue("no window frames",sorted.isNotEmpty())
                             val p95=sorted[((sorted.size-1)*.95).roundToInt()]/1000000.0
-                            Log.i("MojingScroll","mode=$mode pages=$pages inkReloads=$reads frames=${times.size} "+
-                                "over16ms=${times.count { it>16666667 }} p95Ms=$p95 sampledPssKiB=$peak")
+                            val report="mode=$mode pages=$pages inkReloads=$reads frames=${times.size} "+
+                                "over16ms=${times.count { it>16666667 }} p95Ms=$p95 sampledPssKiB=$peak"
+                            Log.i("MojingScroll",report)
+                            if(profile) {
+                                fun p95ms(samples:List<Long>)=samples.sorted()[((samples.size-1)*.95).roundToInt()]/1e6
+                                summary="pass=${index/2+1} $report drawMs=${p95ms(draws)} "+
+                                    "commandsMs=${p95ms(commands)} reportsLost=$reportsLost"
+                            }
                         }
                         // Keep the slower breakdown out of the frame measurement.
                         val info=Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
@@ -126,9 +148,21 @@ class ScrollDeviceTest {
                         Log.i("MojingMemory","mode=$mode peakCacheBytes=$peakBytes endCacheBytes=${cache.size()} "+
                             "budgetBytes=${cache.maxSize()} javaKiB=${kib("java-heap")} nativeKiB=${kib("native-heap")} "+
                             "graphicsKiB=${kib("graphics")} codeKiB=${kib("code")} endPssKiB=${info.totalPss}")
+                        if(profile) runner.sendStatus(2,Bundle().apply {
+                            putString("stream","MOJING_PROFILE $summary peakCacheBytes=$peakBytes "+
+                                "endCacheBytes=${cache.size()} budgetBytes=${cache.maxSize()}\n")
+                        })
                         assertTrue(peakBytes>0)
                         assertTrue(cache.size()<=cache.maxSize())
                         assertEquals(listOf(2,1,2,1,2),pages)
+                        if(!profile) {
+                            val tiles=withContext(Dispatchers.Main) {
+                                SheetView::class.java.getDeclaredField("pdf").apply {
+                                    isAccessible=true
+                                }.get(view) as PdfTiles
+                            }
+                            withTimeout(5000) { while(tiles.inMotion) delay(25) }
+                        }
                     } finally {
                         withContext(Dispatchers.Main) {
                             activity.window.removeOnFrameMetricsAvailableListener(metrics)

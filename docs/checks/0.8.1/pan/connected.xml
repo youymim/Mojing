@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="cn.mojing.PdfDeviceTest" tests="10" failures="0" errors="0" skipped="1" time="130.739" timestamp="2026-12-20T11:39:16" hostname="localhost">
+  <properties>
+    <property name="device" value="recovery(AVD) - 10" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="importPageTilesAndAnnotation" classname="cn.mojing.PdfDeviceTest" time="24.336" />
+  <testcase name="panGroupsPagesAndResumesPrefetchWithoutDraw" classname="cn.mojing.PdfEdgeDeviceTest" time="2.11" />
+  <testcase name="trimmedPixelsMatchFullTiles" classname="cn.mojing.PdfEdgeDeviceTest" time="4.573" />
+  <testcase name="visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet" classname="cn.mojing.PdfEdgeDeviceTest" time="2.064" />
+  <testcase name="neverDiscardFaintPixels" classname="cn.mojing.PdfEdgeDeviceTest" time="0.053" />
+  <testcase name="bottomRightIsNotStretched" classname="cn.mojing.PdfEdgeDeviceTest" time="1.158" />
+  <testcase name="copyWithRotationsAndVerifyHashBeforeWriting" classname="cn.mojing.PdfExportDeviceTest" time="8.91" />
+  <testcase name="latestPageWinsAndIdleRedraws" classname="cn.mojing.ReadingDeviceTest" time="5.251" />
+  <testcase name="linkedDocumentRecovery" classname="cn.mojing.RecoveryDeviceTest" time="0.107">
+    <skipped />
+  </testcase>
+  <testcase name="reverseAcrossSeam" classname="cn.mojing.ScrollDeviceTest" time="56.151" />
+</testsuite>

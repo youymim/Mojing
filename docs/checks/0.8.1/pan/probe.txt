@@ -1,0 +1,16 @@
+PASS page=1 size=600x800 tile=2x excerpt=4x board=6x
+PASS page=500 size=800x600 tile=2x excerpt=4x board=6x
+PASS page=1001 size=600x800 tile=2x excerpt=4x board=6x
+PASS page=2 size=800x600 tile=2x excerpt=4x board=6x
+PASS page=999 size=600x800 tile=2x excerpt=4x board=6x
+PASS mixed page=1 size=540x720
+PASS mixed page=1001 size=540x720
+PASS mixed page=2 size=515x782
+PASS mixed page=1000 size=712x552
+PASS mixed page=3 size=420x640
+PASS mixed page=999 size=820x800
+PASS mixed page=4 size=800x820
+PASS mixed page=500 size=712x552
+PASS mixed page=1 size=540x720
+mixed wrong=0 maxSampledPssKiB=60681
+MOJING_RENDER_PASS

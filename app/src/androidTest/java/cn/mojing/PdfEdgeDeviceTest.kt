@@ -102,6 +102,60 @@ class PdfEdgeDeviceTest {
         }
     }
 
+    @Test fun panGroupsPagesAndResumesPrefetchWithoutDraw()=fixture { file ->
+        runBlocking {
+            val signals=AtomicInteger()
+            val buffer=Bitmap.createBitmap(1080,800,Bitmap.Config.ARGB_8888)
+            val canvas=Canvas(buffer)
+            val tiles=PdfTiles(file,{signals.incrementAndGet()},{fail(it)},{_,_->})
+            val cache=PdfTiles::class.java.getDeclaredField("images").apply {
+                isAccessible=true
+            }.get(tiles) as android.util.LruCache<*,*>
+            val left=Frame(PageId("pan",0),PageSize(540,720),0.0,31.0)
+            val right=Frame(PageId("pan",1),PageSize(515,782),556.0,0.0)
+            val next=Frame(PageId("pan",2),PageSize(420,640),1087.0,71.0)
+            val camera=Camera(1080,800,1.0,Pose(536.0,391.0))
+            suspend fun draw()=withContext(Dispatchers.Main) {
+                tiles.draw(canvas,camera,listOf(right,left),listOf(next),emptyList())
+            }
+            suspend fun awaitTiles(n:Int)=withTimeout(60000) {
+                while(cache.snapshot().size<n) delay(15)
+            }
+            try {
+                withContext(Dispatchers.Main) { tiles.setMoving(true) }
+                draw()
+                awaitTiles(21)
+                delay(150)
+                assertEquals(21,cache.snapshot().size)
+                assertEquals(2,tiles.rasterPageOpens)
+                val during=cache.size()
+                assertEquals((540*720+515*782)*4,during)
+                assertEquals(1,signals.get())
+                // No draw after the gesture. Cached white areas must compact and
+                // only the six tiles at the leading edge should be prefetched.
+                withContext(Dispatchers.Main) { tiles.setMoving(false) }
+                awaitTiles(27)
+                assertEquals(27,cache.snapshot().size)
+                assertEquals(3,tiles.rasterPageOpens)
+                assertEquals(1,signals.get())
+                // Deferred checks run after all missing rasters, including prefetch.
+                // The six new blocks may themselves include white paper.
+                withTimeout(60000) {
+                    while(cache.putCount()<=27) delay(15)
+                }
+                assertTrue(cache.size()<during+420*640*4)
+                draw()
+                assertEquals(Color.WHITE,buffer.getPixel(80,200))
+                val first=buffer.getPixel(283,409)
+                val second=buffer.getPixel(826,409)
+                assertTrue(Color.red(first) in 5..10)
+                assertTrue(Color.red(second) in 13..18)
+                Log.i("MojingPan","visible=21 prefetched=6 opens=${tiles.rasterPageOpens} "+
+                    "callbacks=${signals.get()} duringBytes=$during idleBytes=${cache.size()}")
+            } finally { tiles.close();buffer.recycle() }
+        }
+    }
+
     @Test fun trimmedPixelsMatchFullTiles()=fixture { file ->
         val side=256
         val full=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)

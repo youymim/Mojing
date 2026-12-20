@@ -1,0 +1,12 @@
+package: name='cn.mojing' versionCode='9' versionName='0.8.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'29'
+targetSdkVersion:'35'
+uses-permission: name='cn.mojing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+package: cn.mojing
+permission: cn.mojing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission: name='cn.mojing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+zipalign -c -P 16 4 PASS
+e063223ed42a7cddd36312b00eab96320fc459773dc1b91bb7d10142447a48e3  app/build/outputs/apk/release/app-release-unsigned.apk
+d1c8b6b11e64ab63a140348ea84ddb5637b0903c1e88d632d997e16e19998ba5  app/build/outputs/apk/debug/app-debug.apk
+85f3fe4cc1220e88869323410eb83db103f7020d08af051fe151da6cde3ca979  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+0ac41cc8e492fa729b34c64d5b88e9b99ebb6a1e317e9658e55752f10c7e3976  app/src/androidTest/assets/reading.pdf

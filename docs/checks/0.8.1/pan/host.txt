@@ -1,0 +1,19 @@
+完整复跑通过
+BUILD SUCCESSFUL in 2m 23s
+BUILD SUCCESSFUL in 1s
+Seed killed with transaction open, exit=-9, WAL=337872 bytes
+OK (1 test)
+PASS: committed strokes, history, layers, camera, bookmark and excerpt recovered. Partial undo rolled back.
+PASS rotation=0, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=90, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=180, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=270, text, visible ink, pressure, alpha, second batch and undo
+PASS board PNG / PDF: page size, paper, layers, batches, clipping, alpha, erase and undo
+..layout=10008 mismatches=0 maxErrorPt=6.631781025329734E-5
+OK (4 tests)
+ReadingTest JVM peak RSS (Linux KiB): 333296
+PASS Poppler 1001/1001 page markers and rotated crop sizes
+
+首次尝试临时存储不足
+java.nio.file.FileSystemException: /tmp/robolectric-ArchiveTest_mergeCopiesAndRejectDamagedBackups12621491026226684322: No space left on device
+BUILD FAILED in 1m 37s

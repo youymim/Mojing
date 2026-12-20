@@ -32,7 +32,7 @@ class PdfTiles(
     private val ceiling=min(48L*1024*1024,Runtime.getRuntime().maxMemory()/7).toInt()
     // One shared cache hit for completely white paper. Charge a nonzero weight
     // so even a long sequence of blank pages cannot accumulate unbounded keys.
-    private class Block(val bitmap:Bitmap?)
+    private class Block(val bitmap:Bitmap?,var checked:Boolean=true)
     private val paper=Block(null)
     private val images=object:LruCache<Tile,Block>(ceiling) {
         override fun sizeOf(key:Tile,value:Block)=value.bitmap?.allocationByteCount ?: 4096
@@ -40,10 +40,25 @@ class PdfTiles(
     private val redrawPending=AtomicBoolean()
     private val requests=Channel<Request>(Channel.CONFLATED)
     @Volatile private var current:Request?=null
+    @Volatile private var moving=false
+    internal val inMotion get()=moving
+    // Raster opens only, excluding calls that measure unknown dimensions.
+    internal var rasterPageOpens=0
+        private set
+
+    // Called on the same UI thread as plan(). Resume even when the last visible
+    // tiles are already cached and no further draw or pointer event is due.
+    internal fun setMoving(value:Boolean) {
+        if(moving==value) return
+        moving=value
+        if(!value) current?.let { requests.trySend(it) }
+    }
+
     private val worker=CoroutineScope(Dispatchers.IO).launch {
         val white=WhiteTileCheck()
         try {
             file.openPdf().use { renderer ->
+                var measuredFor:Request?=null
                 for(request in requests) {
                     if(request!==current) continue
                     // Reserve enough for every visible and prefetched tile. Shrink old
@@ -52,7 +67,7 @@ class PdfTiles(
                     if(images.maxSize()!=capacity) images.resize(capacity)
                     // Reuse one native page across consecutive tiles. A bad neighbor must
                     // never stop the visible page from completing.
-                    for(n in request.sizes) {
+                    if(measuredFor!==request) for(n in request.sizes) {
                         if(request!==current) break
                         try {
                             val size=renderer.openPage(n).use { PageSize(it.width,it.height) }
@@ -60,16 +75,24 @@ class PdfTiles(
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
                     }
+                    measuredFor=request
+                    var pendingChecks=false
                     var opened:PdfRenderer.Page?=null
                     try {
                         for(key in request.keys) {
                             ensureActive()
                             if(request!==current) break
-                            if(images.get(key)!=null) continue
+                            if(moving && key !in request.visible) break
+                            val cached=images.get(key)
+                            if(cached!=null) {
+                                if(!cached.checked) pendingChecks=true
+                                continue
+                            }
                             if(opened?.index!=key.page) {
                                 opened?.close()
                                 opened=null
                                 opened=renderer.openPage(key.page)
+                                rasterPageOpens++
                             }
                             val bitmap=render(requireNotNull(opened),side,key.x,key.y,key.scale.toFloat())
                             // Native rendering may have outlived its request. Never recycle
@@ -78,12 +101,13 @@ class PdfTiles(
                             try {
                                 ensureActive()
                                 if(current?.keys?.contains(key)!=true) continue
-                                val block=if(white.matches(bitmap)) paper else Block(bitmap)
+                                val checkNow=!moving
+                                val block=if(checkNow && white.matches(bitmap)) paper else Block(bitmap,checkNow)
                                 if(current?.keys?.contains(key)!=true) continue
                                 images.put(key,block)
                                 published=block!==paper
-                                // The white placeholder already displays the final paper.
-                                // Coalesce other visible completions until the next draw.
+                                // During a pan, publish visible pixels without reading
+                                // them back. The idle pass compacts any blank rasters.
                                 if(published && current?.visible?.contains(key)==true &&
                                     redrawPending.compareAndSet(false,true)) redraw()
                             } finally {
@@ -93,6 +117,17 @@ class PdfTiles(
                     } catch(e:CancellationException) { throw e }
                     catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
                     finally { opened?.close() }
+
+                    // A delayed white check must not keep a new visible tile waiting.
+                    // Never recycle a published bitmap: a display list may still use it.
+                    if(pendingChecks) for(key in request.keys) {
+                        ensureActive()
+                        if(moving || request!==current) break
+                        val block=images.get(key) ?: continue
+                        if(block.checked) continue
+                        if(white.matches(requireNotNull(block.bitmap))) images.put(key,paper)
+                        block.checked=true
+                    }
                 }
             }
         } catch(e:CancellationException) { throw e }
@@ -144,11 +179,26 @@ class PdfTiles(
                     add(Tile(r.page,level,x,y))
             }
         }
-        val frames=visible.associateBy { it.page }
-        val onScreen=groups.flatten().sortedBy {
-            val f=frames.getValue(it.page)
-            abs(f.x+(it.x+.5)*unit-c.pose.x)+abs(f.y+(it.y+.5)*unit-c.pose.y)
-        }.take(slots).toCollection(linkedSetOf())
+        // PdfRenderer can have only one open page. A global sort by tile
+        // distance interleaves neighboring pages at every seam. Visit the nearest
+        // sheet first and finish its visible tiles before switching native pages.
+        val onScreen=LinkedHashSet<Tile>()
+        val order=visible.indices.sortedBy { i ->
+            val bounds=visible[i].bounds
+            abs(c.pose.x-c.pose.x.coerceIn(bounds.l,bounds.r))+
+                abs(c.pose.y-c.pose.y.coerceIn(bounds.t,bounds.b))
+        }
+        for(i in order) {
+            val f=visible[i]
+            val x=(c.pose.x-f.x)/unit-.5
+            val y=(c.pose.y-f.y)/unit-.5
+            val group=groups[i].sortedBy { abs(it.x-x)+abs(it.y-y) }
+            for(key in group) {
+                if(onScreen.size==slots) break
+                onScreen.add(key)
+            }
+            if(onScreen.size==slots) break
+        }
         // Preserve visible-first order and keep prefetch within the same byte budget.
         val keys=LinkedHashSet(onScreen)
         prefetch@ for(i in visible.size until ranges.size) {

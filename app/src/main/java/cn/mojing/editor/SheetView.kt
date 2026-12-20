@@ -3,6 +3,7 @@ package cn.mojing.editor
 import android.content.Context
 import android.graphics.*
 import android.os.Build
+import android.os.SystemClock
 import android.view.*
 import android.widget.FrameLayout
 import cn.mojing.core.*
@@ -390,6 +391,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         excerpts=null
         history.dirty(null)
         lower.dirty(null);upper.dirty(null)
+        removeCallbacks(resumePdf)
+        resumeAt=0L
         pdf?.close()
         pdf=null
         if (brush.lasso) lasso.clear()
@@ -453,6 +456,16 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         cam.pose=cam.pose.copy(x=session.pageWidth*.5,zoom=zoom)
         changed()
     }
+    private var resumeAt=0L
+    private val resumePdf=object:Runnable {
+        override fun run() {
+            val remaining=resumeAt-SystemClock.uptimeMillis()
+            if(remaining>0) postDelayed(this,remaining) else {
+                resumeAt=0L
+                pdf?.setMoving(false)
+            }
+        }
+    }
     private fun layoutPages(drag:Boolean=false) {
         val mode=session.mode.value
         val index=session.index
@@ -476,8 +489,23 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             }
         }
         // Leave the last line reachable, but never lose the document off screen.
-        val w=session.pageWidth.toDouble()
-        val h=session.pageHeight.toDouble()
+        val page=requireNotNull(index[session.page])
+        val w=page.width.toDouble()
+        val h=page.height.toDouble()
+        // A single timer also covers cancellations and a finger held motionless.
+        // Resume immediately when zoom or a divider makes the viewport narrower.
+        val wide=deferNeighborWork(mode,cam,page)
+        if(drag && isAttachedToWindow && wide) {
+            if(resumeAt==0L) {
+                pdf?.setMoving(true)
+                postDelayed(resumePdf,150L)
+            }
+            resumeAt=SystemClock.uptimeMillis()+150L
+        } else if(resumeAt!=0L && !wide) {
+            removeCallbacks(resumePdf)
+            resumeAt=0L
+            pdf?.setMoving(false)
+        }
         val padX=min(w*.5,width*.5/cam.scale)
         val padY=min(h*.5,height*.5/cam.scale)
         fun bound(v:Double,length:Double,pad:Double,axis:Boolean):Double {
@@ -739,4 +767,13 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
         return super.onGenericMotionEvent(event)
     }
+}
+
+// Only defer speculative work while the viewport spans at least two anchor-page
+// lengths. At higher zoom the next edge needs to be ready before crossing it.
+internal fun deferNeighborWork(mode:Reading,c:Camera,page:PageSize):Boolean {
+    if(!mode.continuous) return false
+    val extent=if(mode.vertical) c.h else c.w
+    val length=if(mode.vertical) page.height else page.width
+    return extent>=2.0*length*c.scale
 }
