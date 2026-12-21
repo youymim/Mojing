@@ -64,6 +64,11 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 drawPaper(canvas,doc.paper,area,size)
                 for(clip in db.relations().boardExcerpts(id,area.l,area.t,area.r,area.b)) {
                     ensureActive()
+                    if(clip.content!=null) {
+                        drawTextClip(canvas,clipLayout(clip.content),((clip.x-area.l)*size.scale).toFloat(),
+                            ((clip.y-area.t)*size.scale).toFloat(),(clip.width*size.scale).toFloat())
+                        continue
+                    }
                     val source=originals.file(clip.pdf)
                     check(source.isFile) { "找不到摘录原件，请恢复原件或重新框选" }
                     source.openPdf().use { reader ->

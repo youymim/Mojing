@@ -2,7 +2,7 @@
 
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
-**下次接手**　原版 [0.8.1（9）测试版](https://github.com/youymim/Mojing/releases/tag/v0.8.1) 已签名发布，后续升级以该版为基线，versionCode 至少为 10。签名提交 [0e2f08e](https://github.com/youymim/Mojing/commit/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187)。见[签名与升级检查](验证记录.md#原版签名与升级)。在小米平板继续验证升级、密集文档、横纵长帧、分栏缩放、手写和拒掌。见[持续清单](ROADMAP_STATUS.md)。
+**0.9.0 候选版（10）** 已接入原页选字、目录、文字批注和双栏文字摘录。签名、验签和发布待完成。发布前以 0.8.1（9）原版核验升级，保留旧包。参见[本版验证](验证记录.md#原页文字回归)和[持续清单](ROADMAP_STATUS.md)。
 
 > 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
 

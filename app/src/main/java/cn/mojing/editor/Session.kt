@@ -247,6 +247,26 @@ class Session(
         enqueue { db.changeLayers(doc.id,stack,source) }
         request(area,true)
     }
+    suspend fun annotations()=db.annotations(doc.id)
+    fun editAnnotation(item:AnnotationRow,style:MarkStyle?=null,color:Int=item.color) {
+        if(pdf==null || penDown || closed || state.value.busy) return
+        val id=doc.id
+        revision++
+        enqueue {
+            val row=db.annotation(id,item.id) ?: return@enqueue
+            val edit=Edit(token=uid(),doc=id,page=row.page,draw=style!=null,ids=item.id)
+            if(style==null) db.recordPdf(edit,emptyList())
+            else {
+                val old=InkCodec.decode(item.id,row.data)
+                require(old.tip.mark!=null)
+                val alpha=if(style==MarkStyle.HIGHLIGHT) 88 else 255
+                val next=old.copy(id=uid(),tip=old.tip.copy(mark=style,argb=(color and 0xffffff) or (alpha shl 24)))
+                db.recordPdf(edit.copy(ids=next.id,priorIds=item.id),
+                    listOf(row.copy(id=next.id,data=InkCodec.encode(next))))
+            }
+        }
+        requestPdf(requested,true)
+    }
     fun drawPdf(parts:List<Pair<Int,Stroke>>) {
         if(parts.isEmpty()) return
         revision++

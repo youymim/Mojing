@@ -131,7 +131,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val relations=database.relations()
     val secondary=MutableStateFlow<Session?>(null)
     val activeId=MutableStateFlow("")
-    data class Locate(val id:String,val area:Box,val nonce:String=uid())
+    data class Locate(val id:String,val area:Box,val nonce:String=uid(),val text:cn.mojing.core.Passage?=null)
     val locate=MutableStateFlow<Locate?>(null)
     val session=MutableStateFlow<Session?>(null)
     // Separate initial restore from later operations. Replacing Home while a
@@ -237,7 +237,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
         if (!ready()) return@transition
         val pdf=checkNotNull(catalog.find(clip.pdf))
         val board=checkNotNull(catalog.find(clip.board))
-        val target=if (source) Locate(pdf.id,clip.crop) else Locate(board.id,clip.bounds)
+        val selection=if(source && clip.original!=null) withContext(Dispatchers.Default) {
+            cn.mojing.core.Passage(clip.page,clip.original,requireNotNull(clip.coordinates).sourceQuads())
+        } else null
+        val target=if (source) Locate(pdf.id,clip.crop,text=selection) else Locate(board.id,clip.bounds)
         load(pdf.copy(page=clip.page),board,target)
     }
     fun insert(clip:Excerpt) {
@@ -249,6 +252,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
     }
     fun moveClip(board:Session,clip:Excerpt) {
         if (clip.board==board.doc.id) board.enqueue { relations.move(clip.id,clip.x,clip.y) }
+    }
+    fun editClip(clip:Excerpt,value:String)=perform {
+        val edited=withContext(Dispatchers.Default) { clip.withText(value) }
+        check(relations.editText(clip.id,value,requireNotNull(edited.textHeight))==1) { "摘录已移除" }
     }
     fun deleteClip(clip:Excerpt)=perform { relations.delete(clip) }
     private suspend fun safeToLeave(s:Session):Boolean {

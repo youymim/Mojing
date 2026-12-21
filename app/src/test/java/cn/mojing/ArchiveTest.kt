@@ -60,6 +60,7 @@ class ArchiveTest {
             assertEquals(1,archive.restore(snapshot(4).inputStream()))
             val added=dao.documents().first().single { it !in docs }
             assertEquals("旧位置",dao.bookmarks(added.id).first().single().name)
+            assertEquals(1,archive.restore(snapshot(5).inputStream()))
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 

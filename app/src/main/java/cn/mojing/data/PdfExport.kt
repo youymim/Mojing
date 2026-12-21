@@ -170,6 +170,16 @@ internal fun PDPageContentStream.drawInk(stroke:Stroke,area:Box?=null) {
     val red=((argb ushr 16) and 255)/255f
     val green=((argb ushr 8) and 255)/255f
     val blue=(argb and 255)/255f
+    if(stroke.tip.mark!=null) {
+        setNonStrokingColor(red,green,blue)
+        for(q in stroke.polygons()) {
+            moveTo(q.a.x.toFloat(),q.a.y.toFloat())
+            for(p in listOf(q.b,q.c,q.d)) lineTo(p.x.toFloat(),p.y.toFloat())
+            closePath()
+        }
+        fill()
+        return
+    }
     if(area!=null && !area.contains(stroke.bounds)) {
         setNonStrokingColor(red,green,blue)
         drawClippedInk(stroke,area)

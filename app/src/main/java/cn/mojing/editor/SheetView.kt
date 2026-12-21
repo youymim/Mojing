@@ -163,13 +163,14 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         },{ onError(it) })
     }
     private var pendingFocus:Box?=null
-    private val clearFocusBox=Runnable { highlight=null;overlay.invalidate() }
-    fun locate(area:Box) {
+    private val clearFocusBox=Runnable { highlight=null;textSelection.source=null;overlay.invalidate() }
+    fun locate(area:Box,text:Passage?=null) {
         if (!::cam.isInitialized || width<=0 || height<=0) { pendingFocus=area;return }
         val fit=min(width*.78/(area.r-area.l),height*.68/(area.b-area.t))
         cam.pose=Pose((area.l+area.r)/2,(area.t+area.b)/2,(fit/cam.base).coerceIn(.08,8.0))
         changed()
-        highlight=area
+        textSelection.source=text
+        highlight=area.takeIf { text==null }
         overlay.invalidate()
         removeCallbacks(clearFocusBox)
         postDelayed(clearFocusBox,2200)
@@ -188,6 +189,22 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if(w !in 1.0..100000.0 || h !in .01..100000.0) return null
         return Excerpt(pdf=source.id,board=session.doc.id,title=source.name,page=source.page,
             crop=box,x=drop.x-w/2,y=drop.y-h/2,width=w)
+    }
+    fun placeText(source:Document,value:Passage,x:Float,y:Float):Excerpt? {
+        if(!::cam.isInitialized || !isAttachedToWindow || session.pdf!=null || session.state.value.error!=null) return null
+        val pos=IntArray(2)
+        getLocationOnScreen(pos)
+        val u=x-pos[0]
+        val v=y-pos[1]
+        if(u !in 0f..width.toFloat() || v !in 0f..height.toFloat()) return null
+        val center=cam.world(u,v)
+        val w=(width*.72/cam.scale).coerceIn(180.0,480.0)
+        return try {
+            val clip=Excerpt(pdf=source.id,board=session.doc.id,title=source.name,page=value.page,
+                crop=value.bounds,x=center.x-w/2,y=center.y,width=w,original=value.text,
+                content=value.text,coordinates=value.coordinates(),textHeight=1.0).withText(value.text)
+            clip.copy(y=center.y-clip.height/2)
+        } catch(e:IllegalArgumentException) { onError("无法放入，请缩短选区");null }
     }
     private fun outline(canvas:Canvas,box:Box,flash:Boolean) {
         val r=RectF(cam.sx(box.l),cam.sy(box.t),cam.sx(box.r),cam.sy(box.b))
@@ -323,13 +340,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             canvas.restore()
         }
     }
-    private val overlay=object:View(context) {
+    val textSelection by lazy { TextSelection(this,session) { overlay.invalidate() } }
+    private val overlay:View=object:View(context) {
         override fun onDraw(canvas:Canvas) {
             if (!::cam.isInitialized) return
             if(exporting) {
                 if(session.pdf==null) (exportDraft ?: exportArea)?.let { drawExportArea(canvas,it) }
                 return
             }
+            if(session.pdf!=null) textSelection.draw(canvas,cam,visible)
             highlight?.let { outline(canvas,it,true) }
             selection?.let { outline(canvas,it,false) }
             if (brush.lasso && showInk) lasso.draw(canvas)
@@ -396,6 +415,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         pdf?.close()
         pdf=null
         if (brush.lasso) lasso.clear()
+        textSelection.clear()
         super.onDetachedFromWindow()
     }
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int) {
@@ -696,11 +716,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         if (!::cam.isInitialized) return true
-        if(exporting) { exportTouch(e); return true }
+        if(exporting) { textSelection.cancelPointer(); exportTouch(e); return true }
         if(e.actionMasked==MotionEvent.ACTION_DOWN) session.interruptSeek()
         val i=e.actionIndex
         val tool=e.getToolType(i)
         val stylus=tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER
+        if(session.pdf!=null && !selecting && !brush.lasso && active<0) {
+            val eligible=brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER)
+            if(textSelection.touch(e,cam,visible,eligible)) { pan=false;return true }
+        }
         if (brush.lasso && !selecting && showInk && session.currentLayer.editable) {
             if (e.actionMasked==MotionEvent.ACTION_DOWN) {
                 onActive()

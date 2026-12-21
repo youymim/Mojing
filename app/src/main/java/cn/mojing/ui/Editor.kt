@@ -28,7 +28,7 @@ import cn.mojing.editor.*
 import kotlin.math.roundToInt
 
 private val pens=listOf("钢笔","圆珠笔","铅笔","荧光笔")
-private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba27,0xff805ca3).map{it.toInt()}
+internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba27,0xff805ca3).map{it.toInt()}
 
 @Composable fun Editor(vm:Workspace,s:Session,o:Options) {
     val board by vm.secondary.collectAsStateWithLifecycle()
@@ -73,6 +73,19 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     var reader by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     val page by s.currentPage.collectAsStateWithLifecycle()
     val mode by s.mode.collectAsStateWithLifecycle()
+    var outline by remember(s) { mutableStateOf(false) }
+    var annotations by remember(s) { mutableStateOf(false) }
+    var matches by remember(s) { mutableStateOf(emptyList<TextMatch>()) }
+    var match by remember(s) { mutableIntStateOf(0) }
+    fun visit(index:Int) {
+        match=index
+        val hit=matches[index].hit
+        val b=hit.quads.first().bounds
+        vm.activeId.value=s.doc.id
+        firstView?.textSelection?.clear()
+        s.seek(hit.page,cn.mojing.core.Pose((b.l+b.r)/2,(b.t+b.b)/2,maxOf(1.6,s.pose?.zoom ?: 1.0)))
+    }
+    LaunchedEffect(firstView,matches,match) { firstView?.textSelection?.hit=matches.getOrNull(match)?.hit }
     var reading by remember(s) { mutableStateOf(false) }
     var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
@@ -218,6 +231,16 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
             }
             HorizontalDivider()
         }
+        if(s.pdf!=null && !focus && display!=2 && !exporting && !selecting) {
+            firstView?.let { SelectionBar(s,it.textSelection,hiddenPdf!=s.doc.id && !hasError,side!=null && display==0) }
+            if(matches.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment=Alignment.CenterVertically) {
+                TextButton({visit((match+matches.size-1)%matches.size)}) { Text("上一处") }
+                Text("${match+1} / ${matches.size}")
+                TextButton({visit((match+1)%matches.size)}) { Text("下一处") }
+                TextButton({matches=emptyList()}) { Text("结束查找") }
+            }
+        }
         for (editor in listOfNotNull(s,side)) editor.state.collectAsStateWithLifecycle().value.error?.let { message ->
             Row(Modifier.fillMaxWidth().background(colors.errorContainer).padding(horizontal=14.dp),
                 verticalAlignment=Alignment.CenterVertically) {
@@ -276,6 +299,13 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
                         if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id
                     }) { Text(if (hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") }
                     Tool(Glyph.SEARCH,"查找与复制 PDF 文字"){reader=true}
+                    TextButton({outline=true}) { Text("目录") }
+                    TextButton({annotations=true}) { Text("批注列表") }
+                    TextButton({
+                        selecting=false
+                        vm.brush.value=brush.copy(hand=true,erase=false,lasso=false)
+                        vm.message.value="长按原页文字，拖动两端手柄选取"
+                    }) { Text("选字") }
                     Tool(Glyph.LEFT,"上一页",enabled=page>0){vm.page(page-1)}
                     TextButton({jump=true}) { Text("${page+1} / ${s.doc.pages} 页") }
                     Tool(Glyph.RIGHT,"下一页",enabled=page+1<s.doc.pages){vm.page(page+1)}
@@ -320,7 +350,9 @@ private val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba
     if(choose) PartnerDialog(vm,s.doc,side?.doc){choose=false;show(0)}
     if(excerpts) ExcerptsDialog(vm,s,side){excerpts=false;show(0)}
     if (dialog) Settings(vm,brush,o){dialog=false}
-    if (reader && s.pdf!=null) TextReader(s,{reader=false}) { page->vm.page(page) }
+    if(outline) OutlinePanel(s) { outline=false }
+    if(annotations) Annotations(s,hiddenPdf!=s.doc.id) { annotations=false }
+    if(reader && s.pdf!=null) TextReader(s,{reader=false}) { rows,index->matches=rows;visit(index) }
     if (jump) {
         var text by remember { mutableStateOf("") }
         val n=text.toIntOrNull() ?: 0

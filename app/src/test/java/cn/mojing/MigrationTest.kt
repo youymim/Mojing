@@ -18,9 +18,11 @@ import org.robolectric.annotation.*
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
     @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV6WithoutDeletingInk()=checkUpgrade(6)
     @Test fun openV5WithoutDeletingInk()=checkUpgrade(5)
     @Test fun openV4WithoutDeletingInk()=checkUpgrade(4)
 
+    @Test fun conflictingV6ColumnRollsBack()=checkUpgrade(6,true)
     @Test fun conflictingV5TableRollsBack()=checkUpgrade(5,true)
 
     private fun checkUpgrade(version:Int,conflict:Boolean=false)=runBlocking {
@@ -44,7 +46,7 @@ class MigrationTest {
             raw.execSQL("INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible) VALUES(?,'book',0,40,12,45,20,?,1)",
                 arrayOf(sample.id,InkCodec.encode(sample)))
             raw.execSQL("INSERT INTO cameras VALUES('book',0,1.5,-4.5,2.0)")
-            if(conflict) raw.execSQL("CREATE TABLE reading (invalid TEXT)")
+            if(conflict) raw.execSQL(if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
             raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
@@ -52,12 +54,12 @@ class MigrationTest {
             if(conflict) {
                 assertTrue(runCatching { lib.catalog().find("book") }.isFailure)
                 ctx.openOrCreateDatabase(dbName,0,null).use { old ->
-                    assertEquals(5,old.version)
+                    assertEquals(version,old.version)
                     old.rawQuery("SELECT data FROM strokes WHERE doc='book'",null).use {
                         assertTrue(it.moveToFirst())
                         assertArrayEquals(InkCodec.encode(sample),it.getBlob(0))
                     }
-                    old.rawQuery("SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
+                    old.rawQuery(if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
                         assertFalse(it.moveToFirst())
                     }
                 }

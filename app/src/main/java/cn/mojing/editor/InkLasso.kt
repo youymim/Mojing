@@ -179,7 +179,7 @@ class InkLasso(
             if(polygon!=null) {
                 val candidates=session.space.query(polygon.bounds)
                 compute(false,null) {
-                    candidates.filter(polygon::selects).takeIf { it.isNotEmpty() }?.let(::InkGroup)
+                    candidates.filter { it.tip.mark==null && polygon.selects(it) }.takeIf { it.isNotEmpty() }?.let(::InkGroup)
                 }
             }
         } else {

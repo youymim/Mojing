@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=5
+    private val version=6
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -170,6 +170,15 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val box=clip.crop
                     for (v in listOf(box.l,box.t,box.r,box.b,clip.x,clip.y,clip.width)) writeDouble(v)
                     writeLong(clip.created)
+                    writeBoolean(clip.original!=null)
+                    if(clip.original!=null) {
+                        writeUTF(clip.original)
+                        writeUTF(requireNotNull(clip.content))
+                        val bytes=requireNotNull(clip.coordinates).encodeToByteArray()
+                        writeInt(bytes.size)
+                        write(bytes)
+                        writeDouble(requireNotNull(clip.textHeight))
+                    }
                 }
             }
             docs.size
@@ -305,6 +314,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val visible=readBoolean()
                     val blob=bytes(InkCodec.LIMIT*24+22)
                     val stroke=InkCodec.decode(uid(),blob)
+                    require(stroke.tip.mark==null || (kind==Kind.PDF && format>=6))
                     val layer=layerKey()
                     require(strokes.put(oldStroke,Triple(stroke.id,pageNo,layer))==null)
                     dao.insertStroke(InkRow(stroke.id,id,pageNo,stroke.bounds,blob,visible,layer))
@@ -347,7 +357,17 @@ class Archive(private val ctx:Context,private val lib:Library,
             require((pdf.id to board.id) in pairs)
             val title=label();val p=index(pdf.pages)
             val box=Box(readDouble(),readDouble(),readDouble(),readDouble())
-            rel.insert(Excerpt(uid(),pdf.id,board.id,title,p,box,readDouble(),readDouble(),readDouble(),readLong()))
+            val x=readDouble()
+            val y=readDouble()
+            val width=readDouble()
+            val created=readLong()
+            if(format>=6 && readBoolean()) {
+                val original=readUTF()
+                val content=readUTF()
+                val coords=bytes(MAX_CLIP_LINES*208).decodeToString()
+                require(coords.sourceQuads().map { it.bounds }.reduce(Box::union)==box)
+                rel.insert(Excerpt(uid(),pdf.id,board.id,title,p,box,x,y,width,created,original,content,coords,readDouble()))
+            } else rel.insert(Excerpt(uid(),pdf.id,board.id,title,p,box,x,y,width,created))
         }
         return docs.size
     }

@@ -5,6 +5,8 @@ import android.graphics.pdf.PdfRenderer
 import android.util.LruCache
 import cn.mojing.core.Box
 import cn.mojing.core.Camera
+import cn.mojing.data.clipLayout
+import cn.mojing.data.drawTextClip
 import cn.mojing.data.Excerpt
 import cn.mojing.data.openPdf
 import java.io.File
@@ -39,6 +41,7 @@ class ExcerptLayer(private val folder:File,private val invalidate:()->Unit) {
             }
         }
     }
+    private val layouts=LruCache<String,android.text.StaticLayout>(32)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dest=RectF()
     fun draw(canvas:Canvas,cam:Camera,items:List<Excerpt>,moving:Excerpt?) {
@@ -52,7 +55,7 @@ class ExcerptLayer(private val folder:File,private val invalidate:()->Unit) {
                 cache.evictAll()
             }
             visible=next
-            queue.trySend(present.filterNot { it.id in failed })
+            queue.trySend(present.filterNot { it.id in failed || it.content!=null })
         }
         for (clip in present) {
             val left=cam.sx(clip.x)
@@ -65,7 +68,10 @@ class ExcerptLayer(private val folder:File,private val invalidate:()->Unit) {
             paint.style=Paint.Style.FILL
             paint.color=Color.WHITE
             canvas.drawRect(dest,paint)
-            if (bitmap!=null) canvas.drawBitmap(bitmap,null,dest,paint)
+            if(clip.content!=null) {
+                val layout=layouts.get(clip.content) ?: clipLayout(clip.content).also { layouts.put(clip.content,it) }
+                drawTextClip(canvas,layout,left,top,right-left)
+            } else if (bitmap!=null) canvas.drawBitmap(bitmap,null,dest,paint)
             paint.color=0xffe6effa.toInt()
             canvas.drawRect(left,footer,right,bottom,paint)
             paint.color=0xff365b87.toInt()
@@ -75,7 +81,7 @@ class ExcerptLayer(private val folder:File,private val invalidate:()->Unit) {
                 canvas.clipRect(left,top,right,bottom)
                 val label=when {
                     clip.id in failed->"原件读取失败"
-                    bitmap==null->"正在载入摘录…"
+                    bitmap==null && clip.content==null->"正在载入摘录…"
                     else->"↗  第 ${clip.page+1} 页   ·   ${clip.title}"
                 }
                 canvas.drawText(label,left+paint.textSize*.6f,(footer+bottom)*.5f+paint.textSize*.34f,paint)

@@ -1,61 +1,107 @@
 package cn.mojing.data
 
 import android.content.Context
+import cn.mojing.core.*
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.pdmodel.*
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.text.*
+import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.util.Vector
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.StringWriter
+import kotlin.math.*
 
-data class TextMatch(val page:Int,val snippet:String)
-data class TextResult(val pageText:String="",val matches:List<TextMatch> = emptyList(),val truncated:Boolean=false)
+data class TextMatch(val hit:Passage,val snippet:String) { val page get()=hit.page }
+data class TextResult(val layout:TextPage?,val matches:List<TextMatch>,val truncated:Boolean,val warning:String?) {
+    val pageText get()=layout?.text.orEmpty()
+}
+fun interface OcrSource { fun recognize(file:File,page:Int):TextPage? }
 
-/** Read one text layer or scan pages once. Never retain book-wide text in memory. */
-class PdfText(private val context:Context) {
-    private val whitespace=Regex("[\\s\\u00a0]+")
-    private fun compact(text:String)=text.replace(whitespace," ").trim()
+internal fun PDPage.geometry():PageGeometry {
+    val b=cropBox
+    val w=b.width.toInt()
+    val h=b.height.toInt()
+    return PageGeometry(if(rotation%180==0) PageSize(w,h) else PageSize(h,w),
+        Box(b.lowerLeftX.toDouble(),b.lowerLeftY.toDouble(),b.upperRightX.toDouble(),b.upperRightY.toDouble()),rotation)
+}
 
+// PDFBox translates the text matrix to the CropBox origin but leaves it unrotated.
+// Use its baseline vector for the quad, and direction-adjusted coordinates only for ordering.
+private fun TextPosition.glyph(geo:PageGeometry):Glyph {
+    val m=textMatrix
+    val x=m.translateX.toDouble()
+    val y=m.translateY.toDouble()
+    val vertical=font.isVertical
+    val dx=if(vertical) -m.shearX.toDouble() else m.scaleX.toDouble()
+    val dy=if(vertical) -m.scaleY.toDouble() else m.shearY.toDouble()
+    val length=hypot(dx,dy).coerceAtLeast(.01)
+    val u=dx/length
+    val v=dy/length
+    val em=yScale.toDouble().coerceIn(.1,10000.0)
+    val advance=if(vertical) em else hypot(endX-x,endY-y).takeIf { it>.01 } ?: em*.35
+    fun corner(t:Double,h:Double):Dot {
+        val p=geo.local(Dot(x+geo.crop.l+u*t-v*h,y+geo.crop.t+v*t+u*h))
+        return Dot(p.x.coerceIn(0.0,geo.size.width.toDouble()),p.y.coerceIn(0.0,geo.size.height.toDouble()))
+    }
+    val top=em*(if(vertical) .5 else .84)
+    val q=Quad(corner(0.0,top),corner(advance,top),corner(advance,top-em),corner(0.0,top-em))
+    return Glyph(unicode,q,if(vertical) -y else xDirAdj.toDouble(),if(vertical) -x else yDirAdj.toDouble(),
+        advance,em,if(vertical) -1 else dir.toInt())
+}
+
+class PdfText(private val context:Context,private val ocr:OcrSource?=null) {
     suspend fun read(file:File,page:Int,query:String="",progress:(Int)->Unit={}):TextResult=
         withContext(Dispatchers.IO) {
             PDFBoxResourceLoader.init(context)
             val temp=MemoryUsageSetting.setupMixed(6L*1024*1024).setTempDir(context.cacheDir)
-            val term=compact(query)
+            val term=query.trim()
             require(term.length<=100)
             val job=currentCoroutineContext().job
             PDDocument.load(file,temp).use { pdf ->
-                job.ensureActive()
                 require(!pdf.isEncrypted && pdf.currentAccessPermission.canExtractContent()) { "文档不允许提取文字" }
                 require(page in 0 until pdf.numberOfPages)
-                val output=StringWriter()
                 val results=mutableListOf<TextMatch>()
-                var pageText=""
+                var layout:TextPage?=null
                 var truncated=false
+                var missing=false
+                var empty=false
                 val reader=object:PDFTextStripper() {
+                    private val glyphs=ArrayList<Glyph>()
+                    private lateinit var geo:PageGeometry
+                    private var chars=0
                     override fun processPage(item:PDPage) {
                         job.ensureActive()
+                        if(truncated || currentPageNo !in startPage..endPage) return
                         if(term.isNotEmpty() && currentPageNo%8==1) progress(currentPageNo)
-                        if(!truncated) super.processPage(item)
+                        geo=item.geometry()
+                        glyphs.clear()
+                        chars=0
+                        super.processPage(item)
                     }
-                    override fun endPage(item:PDPage) {
-                        val value=output.toString().trim()
-                        output.buffer.setLength(0)
+                    override fun showGlyph(m:Matrix,font:PDFont,code:Int,unicode:String?,d:Vector) {
+                        if(unicode==null || '\uFFFD' in unicode) missing=true
+                        super.showGlyph(m,font,code,unicode,d)
+                    }
+                    override fun processTextPosition(text:TextPosition) {
                         job.ensureActive()
-                        if(term.isEmpty()) {
-                            require(value.length<=100_000) { "单页文字过多，请改用全文查找" }
-                            pageText=value
-                        } else {
-                            val line=compact(value)
-                            val i=line.indexOf(term,ignoreCase=true)
-                            if(i>=0) {
-                                if(results.size>=200) { truncated=true; return }
-                                val a=(i-26).coerceAtLeast(0)
-                                val b=(i+term.length+54).coerceAtMost(line.length)
-                                val snippet=(if(a>0) "…" else "")+line.substring(a,b)+(if(b<line.length) "…" else "")
-                                results.add(TextMatch(currentPageNo-1,snippet))
-                            }
+                        chars+=text.unicode.length
+                        require(chars<=100000 && glyphs.size<100000) { "单页文字过多，无法安全定位" }
+                        val g=text.glyph(geo)
+                        if(g.quad.bounds.run { l<r && t<b }) glyphs.add(g)
+                    }
+                    override fun writePage() {
+                        val n=currentPageNo-1
+                        var value=layoutText(n,glyphs)
+                        if(value.text.isBlank()) value=ocr?.recognize(file,n) ?: value
+                        if(value.text.isBlank()) empty=true
+                        if(term.isEmpty()) layout=value
+                        else for((hit,snippet) in value.matches(term)) {
+                            job.ensureActive()
+                            if(results.size>=200) { truncated=true;break }
+                            results.add(TextMatch(hit,snippet))
                         }
                     }
                 }
@@ -63,10 +109,16 @@ class PdfText(private val context:Context) {
                     reader.startPage=page+1
                     reader.endPage=page+1
                 }
-                reader.sortByPosition=true
-                reader.writeText(pdf,output)
+                reader.setShouldSeparateByBeads(false)
+                reader.writeText(pdf,StringWriter())
                 job.ensureActive()
-                TextResult(pageText,results,truncated)
+                val warning=when {
+                    missing -> "部分字形缺少文字映射，复制或检索可能不完整"
+                    term.isEmpty() && layout?.text.isNullOrBlank() -> "本页无可提取文字，扫描件暂不支持识别"
+                    empty -> "部分页面无文字层，扫描件暂不支持识别"
+                    else -> null
+                }
+                TextResult(layout,results,truncated,warning)
             }
         }
 }

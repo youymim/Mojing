@@ -70,6 +70,19 @@ import cn.mojing.editor.*
 @Composable internal fun ExcerptsDialog(vm:Workspace,s:Session,side:Session?,dismiss:()->Unit) {
     val docs by vm.documents.collectAsStateWithLifecycle()
     val excerpts by vm.excerpts.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<Excerpt?>(null) }
+    editing?.let { clip ->
+        var value by remember(clip.id) { mutableStateOf(clip.content.orEmpty()) }
+        AlertDialog(onDismissRequest={editing=null},title={Text("编辑文字摘录")},text={
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value,{value=it.take(MAX_CLIP_TEXT)},minLines=3,maxLines=8)
+                TextButton({value=clip.original.orEmpty()}) { Text("恢复原文") }
+                Text(clip.original.orEmpty(),color=colors.onSurfaceVariant)
+            }
+        },confirmButton={TextButton({vm.editClip(clip,value);editing=null},enabled=value.isNotBlank()){Text("保存")}},
+            dismissButton={TextButton({editing=null}){Text("取消")}})
+        return
+    }
     var remove by remember { mutableStateOf<Excerpt?>(null) }
     val clips=excerpts.filter { it.pdf==s.doc.id || it.board==s.doc.id || it.board==side?.doc?.id }
         .sortedWith(compareByDescending<Excerpt> { it.pdf==s.doc.id && it.page==s.page }.thenByDescending { it.created })
@@ -89,10 +102,12 @@ import cn.mojing.editor.*
                 val fromHere=clip.pdf==s.doc.id && clip.page==s.page
                 Text(if(fromHere) "当前页  ·  ${clip.title}" else "${clip.title}  ·  第 ${clip.page+1} 页",
                     color=colors.primary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                clip.content?.let { Text(it,maxLines=3,overflow=TextOverflow.Ellipsis) }
                 Text(board?.name.orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton({dismiss();vm.jumpTo(clip,true)}){ Text("定位原文") }
                     TextButton({dismiss();vm.jumpTo(clip,false)}){ Text("定位画布") }
+                    if(clip.content!=null) TextButton({editing=clip}) { Text("编辑文字") }
                     TextButton({remove=clip}){ Text("移除",color=colors.error) }
                 }
                 HorizontalDivider(Modifier.padding(bottom=10.dp))
@@ -170,6 +185,11 @@ import cn.mojing.editor.*
                             if(vm.selection.value?.board==item.doc.id) vm.selection.value=Workspace.Selection(item.doc.id,area)
                         }
                         v.onDrag={x,y->pointer=if (x==null || y==null) null else Offset(x,y)-origin}
+                        v.textSelection.drop=if(!activeSide || item.pdf==null) null else { value,x,y ->
+                            val clip=destination?.placeText(s.doc,value,x,y)
+                            if(clip!=null) vm.insert(clip)
+                            clip!=null
+                        }
                         v.onDrop={box,x,y->
                             val clip=destination?.place(s.doc.copy(page=v.selectionPage),box,x,y)
                             if(clip!=null) {
@@ -181,7 +201,7 @@ import cn.mojing.editor.*
                         v.onVisit={onSelectDone();vm.jumpTo(it,true)}
                         locate?.takeIf { it.id==item.doc.id }?.let { request ->
                             v.post {
-                                if(v.isAttachedToWindow && vm.locate.compareAndSet(request,null)) v.locate(request.area)
+                                if(v.isAttachedToWindow && vm.locate.compareAndSet(request,null)) v.locate(request.area,request.text)
                             }
                         }
                     })
@@ -205,7 +225,7 @@ import cn.mojing.editor.*
                 Box(handle.background(colors.onSurfaceVariant.copy(.65f),shape))
             }
         }
-        if(selecting && activeSide) pointer?.let { at ->
+        if(activeSide) pointer?.let { at ->
             Surface(Modifier.offset { IntOffset(at.x.roundToInt()-75,at.y.roundToInt()-90) },
                 color=colors.primary,shape=shape,shadowElevation=3.dp) {
                 Text("放入画布",Modifier.padding(horizontal=14.dp,vertical=7.dp),fontSize=13.sp)

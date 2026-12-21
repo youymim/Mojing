@@ -5,7 +5,7 @@ import java.util.zip.CRC32
 import kotlin.math.*
 
 enum class Pen { FOUNTAIN, BALL, PENCIL, MARKER }
-data class Tip(val pen: Pen, val argb: Int, val width: Float) {
+data class Tip(val pen: Pen, val argb: Int, val width: Float, val mark:MarkStyle?=null) {
     init { require(width in .005f..10000f) }
     fun diameter(p: Float) = width * when (pen) {
         Pen.FOUNTAIN -> .25f + .94f * sqrt(p.coerceIn(0f,1f))
@@ -30,7 +30,7 @@ data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
 }
 
 data class Stroke(val id: String, val tip: Tip, val points: List<Dot>) {
-    init { require(points.size in 1..InkCodec.LIMIT) }
+    init { require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
     val bounds: Box by lazy {
         var l = points[0].x
         var r = l
@@ -42,6 +42,7 @@ data class Stroke(val id: String, val tip: Tip, val points: List<Dot>) {
         Box(l,t,r,b).expand(tip.width.toDouble())
     }
     fun hit(a: Dot, b: Dot, radius: Double): Boolean {
+        if(tip.mark!=null) return false // Edit anchored marks in the annotations list.
         val d = radius + tip.width * .6
         var p = points.first()
         for (q in points) {
@@ -68,7 +69,9 @@ object InkCodec {
     private fun crc(bytes: ByteArray) = CRC32().run { update(bytes,0,bytes.size-4); value.toInt() }
     fun encode(s: Stroke): ByteArray {
         val out = ByteBuffer.allocate(HEADER + SAMPLE*s.points.size + 4)
-        out.putInt(MAGIC).put(1).put(s.tip.pen.ordinal.toByte()).putInt(s.tip.argb)
+        val style=s.tip.mark
+        val kind=style?.ordinal ?: s.tip.pen.ordinal
+        out.putInt(MAGIC).put(if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
             .putFloat(s.tip.width).putInt(s.points.size)
         for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
         out.putInt(crc(out.array()))
@@ -77,10 +80,14 @@ object InkCodec {
     fun decode(id: String, bytes: ByteArray): Stroke {
         require(bytes.size >= HEADER+SAMPLE+4)
         val buf = ByteBuffer.wrap(bytes)
-        require(buf.int == MAGIC && buf.get().toInt() == 1) { "笔迹版本不受支持" }
+        require(buf.int==MAGIC)
+        val version=buf.get().toInt()
+        require(version in 1..2) { "笔迹版本不受支持" }
         require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
-        val pen = requireNotNull(Pen.entries.getOrNull(buf.get().toInt()))
-        val tip = Tip(pen,buf.int,buf.float)
+        val kind=buf.get().toInt()
+        val mark=if(version==2) requireNotNull(MarkStyle.entries.getOrNull(kind)) else null
+        val pen=if(mark==null) requireNotNull(Pen.entries.getOrNull(kind)) else Pen.MARKER
+        val tip = Tip(pen,buf.int,buf.float,mark)
         val n = buf.int
         require(n in 1..LIMIT && bytes.size == HEADER+n*SAMPLE+4)
         return Stroke(id,tip,List(n) { Dot(buf.double,buf.double,buf.float,buf.int) })

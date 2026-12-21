@@ -43,3 +43,17 @@ with tempfile.TemporaryDirectory() as folder:
                 actual=image.getpixel((x,y))[:3]
                 assert max(abs(a-b) for a,b in zip(actual,expected))<=2,(x,y,expected,actual)
         print("PASS board PNG / PDF: page size, paper, layers, batches, clipping, alpha, erase and undo")
+
+# Compare the independent Poppler raster with the unrotated title's footprint.
+marked = copy.parent / "text-annotated.pdf"
+assert text(marked) == text(source)
+with tempfile.TemporaryDirectory() as folder:
+    run(["pdftoppm", "-r", "72", "-cropbox", "-png", str(marked), folder+"/hit"], check=True)
+    for i in range(4):
+        with Image.open(Path(folder)/f"hit-{i+1}.png") as page:
+            upright = page.rotate(90*i, expand=True)
+            pixels = [upright.getpixel((x, y))[:3] for x in range(59, 121) for y in range(26, 47)]
+            highlighted = sum(r > 245 and 230 < g < 250 and 155 < b < 180 for r,g,b in pixels)
+            assert highlighted > 600, (i, highlighted)
+            assert upright.getpixel((62, 55))[:3] == (255, 255, 255)
+            print(f"PASS text selection rotation={90*i}, highlighted pixels={highlighted}, text unchanged")

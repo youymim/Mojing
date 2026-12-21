@@ -23,7 +23,7 @@ class ProcessRecoveryTest {
     private val stack=listOf(Layer("b",locked=true,active=false),Layer("b","work","推导",1))
     private val pose=Pose(-7300.25,404.75,2.5)
     private val mark=Bookmark("b","步骤",Pose(931.0,202.5,.75),"step")
-    private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L)
+    private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L,"原文","改写","50,20,100,20,100,80,50,80",60.0)
     private fun ink(id:String,x:Double)=Stroke(id,Tip(Pen.BALL,0xff174580.toInt(),2f),
         listOf(Dot(x,410.0,.2f),Dot(x+17,431.0,.85f,18)))
     private val current=ink("moved",-7300.0)
@@ -56,6 +56,7 @@ class ProcessRecoveryTest {
                         dao.step(dao.undoTop("b",0,"work")!!,true)
                         dao.rename("b","未提交")
                         dao.deleteBookmark(mark)
+                        db.relations().editText(clip.id,"未提交",80.0)
                         assertEquals("first",dao.undoTop("b",0,"work")!!.ids)
                         assertEquals("未提交",dao.find("b")!!.name)
                         if(dir!=null) {

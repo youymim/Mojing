@@ -52,6 +52,20 @@ class InkTiles(capacity:Int=96) {
     }
     private fun record(canvas:Canvas,area:Box,scale:Double,strokes:List<Stroke>,hidden:Set<String>) {
         for (s in strokes) if (s.id !in hidden) {
+            if(s.tip.mark!=null) {
+                val path=Path()
+                for(q in s.polygons()) {
+                    for((i,p) in q.points().withIndex()) {
+                        val x=((p.x-area.l)*scale).toFloat()
+                        val y=((p.y-area.t)*scale).toFloat()
+                        if(i==0) path.moveTo(x,y) else path.lineTo(x,y)
+                    }
+                    path.close()
+                }
+                paint.color=s.tip.argb
+                canvas.drawPath(path,paint)
+                continue
+            }
             val ribbon=Ribbon(s.tip,area.l,area.t,scale)
             s.points.forEach(ribbon::append)
             ribbon.draw(canvas,paint)

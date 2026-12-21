@@ -58,6 +58,18 @@ data class Edit(@PrimaryKey(autoGenerate=true) val seq: Long=0,val token: String
 
 data class ExportRow(val ordinal:Long, val id:String, val data:ByteArray)
 
+// Read only the codec tag and RGB bytes for the list, never whole documents of sample data.
+data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val kind:String,val rgb:String) {
+    val style get()=when(kind) {
+        "0200"->MarkStyle.HIGHLIGHT
+        "0201"->MarkStyle.UNDERLINE
+        "0202"->MarkStyle.STRIKE
+        else->null
+    }
+    val label get()=style?.label ?: if(kind=="0103") "荧光笔" else "手写"
+    val color get()=rgb.toInt(16) or 0xff000000.toInt()
+}
+
 @Dao
 abstract class Catalog {
     @Query("SELECT * FROM reading WHERE doc=:doc")
@@ -123,6 +135,11 @@ abstract class Catalog {
     @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1 AND layer=:layer
         AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
     abstract suspend fun layerRegion(doc:String,p:Int,layer:String,left:Double,top:Double,right:Double,bottom:Double):List<InkRow>
+    @Query("""SELECT id,page,l,t,r,b,hex(substr(data,5,2)) AS kind,hex(substr(data,8,3)) AS rgb
+        FROM strokes WHERE doc=:doc AND visible=1 ORDER BY page,rowid""")
+    abstract suspend fun annotations(doc:String):List<AnnotationRow>
+    @Query("SELECT * FROM strokes WHERE doc=:doc AND id=:id AND visible=1")
+    abstract suspend fun annotation(doc:String,id:String):InkRow?
     @Query("SELECT DISTINCT page FROM strokes WHERE doc=:doc AND visible=1 ORDER BY page")
     abstract suspend fun markedPages(doc:String):List<Int>
     @Query("""SELECT rowid AS ordinal, id, data FROM strokes
@@ -237,8 +254,8 @@ abstract class Catalog {
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=6,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6)])
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=7,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

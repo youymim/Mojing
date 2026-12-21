@@ -20,7 +20,7 @@ import cn.mojing.editor.Session
 import cn.mojing.editor.shortReason
 import kotlinx.coroutines.CancellationException
 
-@Composable internal fun TextReader(s:Session,close:()->Unit,jump:(Int)->Unit) {
+@Composable internal fun TextReader(s:Session,close:()->Unit,jump:(List<TextMatch>,Int)->Unit) {
     val context=LocalContext.current.applicationContext
     val clipboard=LocalClipboardManager.current
     val focus=LocalFocusManager.current
@@ -59,6 +59,7 @@ import kotlinx.coroutines.CancellationException
                     }) { Text(if(copied) "已复制" else "复制本页") }
                 }
             }
+            found?.warning?.let { Text(it,color=colors.error) }
             when {
                 error!=null -> Text(error!!,color=colors.error)
                 found==null -> {
@@ -66,8 +67,7 @@ import kotlinx.coroutines.CancellationException
                     Text(if(request.isBlank()) "正在提取本页文字…" else "正在查找  $scanned / ${s.doc.pages} 页")
                 }
                 request.isEmpty() -> {
-                    if(found.pageText.isEmpty()) Text("本页未提取到文字。扫描件和图片尚不支持识别。")
-                    else key(s.page) {
+                    if(found.pageText.isNotEmpty()) key(s.page) {
                         SelectionContainer {
                             Text(found.pageText,Modifier.heightIn(max=340.dp).verticalScroll(rememberScrollState()),
                                 fontSize=16.sp,lineHeight=25.sp)
@@ -76,11 +76,11 @@ import kotlinx.coroutines.CancellationException
                 }
                 found.matches.isEmpty() -> Text("未在文字层中找到「$request」。扫描件尚不支持识别。")
                 else -> {
-                    Text(if(found.truncated) "仅列出前 200 个匹配页，请缩短查找范围" else "找到 ${found.matches.size} 个匹配页",
+                    Text(if(found.truncated) "仅列出前 200 个匹配处，请缩短查找范围" else "找到 ${found.matches.size} 个匹配处",
                         color=colors.onSurfaceVariant,fontSize=13.sp)
                     LazyColumn(Modifier.heightIn(max=340.dp)) {
-                        items(found.matches,key={it.page}) { m ->
-                            Column(Modifier.fillMaxWidth().clickable { close(); jump(m.page) }.padding(vertical=10.dp)) {
+                        itemsIndexed(found.matches) { index,m ->
+                            Column(Modifier.fillMaxWidth().clickable { close(); jump(found.matches,index) }.padding(vertical=10.dp)) {
                                 Text("第 ${m.page+1} 页",fontWeight=FontWeight.SemiBold,color=colors.primary)
                                 val start=m.snippet.indexOf(request,ignoreCase=true)
                                 Text(buildAnnotatedString {
