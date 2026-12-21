@@ -21,28 +21,33 @@ def check(directory):
         return args + ["-Dmojing.recovery.mode=" + mode, "-cp", cp, "org.junit.runner.JUnitCore",
                        "cn.mojing.ProcessRecoveryTest"]
 
-    child = subprocess.Popen(command("seed"), cwd=APP)
-    try:
-        limit = time.monotonic() + 100
-        ready = directory / "ready"
-        while not ready.exists() or ready.read_text() != "transaction-open":
-            if child.poll() is not None:
-                raise RuntimeError("Seed exited before transaction marker")
-            if time.monotonic() > limit:
-                raise TimeoutError("Seed did not enter the transaction")
-            time.sleep(.05)
-        size = (directory / "ledger.db-wal").stat().st_size
-        if size <= 32:
-            raise RuntimeError("Expected committed frames in WAL")
-        child.kill()
-        code = child.wait(timeout=15)
-        if os.name == "posix" and code != -signal.SIGKILL:
-            raise RuntimeError("Seed was not killed")
-        print(f"\nSeed killed with transaction open, exit={code}, WAL={size} bytes", flush=True)
-    finally:
-        if child.poll() is None:
+    # A killed JVM cannot clean up extracted Robolectric natives. Keep these
+    # separate from the database so the parent can reclaim them before verify.
+    with TemporaryDirectory(prefix="mojing-seed-") as seed_tmp:
+        seed = command("seed")
+        seed.insert(1, "-Djava.io.tmpdir=" + str(Path(seed_tmp).resolve()))
+        child = subprocess.Popen(seed, cwd=APP)
+        try:
+            limit = time.monotonic() + 100
+            ready = directory / "ready"
+            while not ready.exists() or ready.read_text() != "transaction-open":
+                if child.poll() is not None:
+                    raise RuntimeError("Seed exited before transaction marker")
+                if time.monotonic() > limit:
+                    raise TimeoutError("Seed did not enter the transaction")
+                time.sleep(.05)
+            size = (directory / "ledger.db-wal").stat().st_size
+            if size <= 32:
+                raise RuntimeError("Expected committed frames in WAL")
             child.kill()
-            child.wait()
+            code = child.wait(timeout=15)
+            if os.name == "posix" and code != -signal.SIGKILL:
+                raise RuntimeError("Seed was not killed")
+            print(f"\nSeed killed with transaction open, exit={code}, WAL={size} bytes", flush=True)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
     subprocess.run(command("verify"), cwd=APP, timeout=120, check=True)
     print("PASS: committed strokes, history, layers, camera, bookmark and excerpt recovered. Partial undo rolled back.")
 

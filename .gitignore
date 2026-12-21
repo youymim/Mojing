@@ -48,3 +48,6 @@ secrets.properties
 # GitHub CLI downloaded by the owner's local signing setup
 /tools/signing/bin/
 /tools/signing/LICENSE
+
+# Local SDK, JDK, Gradle cache and test data (never distribute)
+.mojing/

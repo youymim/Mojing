@@ -100,6 +100,10 @@ cd Mojing
 
 ## 工程构建
 
+新对话接手先读 [AGENTS.md](AGENTS.md) 和 [项目进度](docs/PROJECT_STATUS.md)。运行 `python3 tools/next.py` 只显示下一版任务，无需粘贴整套历史需求。[各版提示词](docs/prompts/README.md) · [开发环境与缓存](docs/DEVELOPMENT.md) · [功能完成记录](docs/ROADMAP_STATUS.md)
+
+Linux x86_64 可直接执行 `./check-env.sh` 检查，缺少工具时执行 `./setup.sh`。快速测试使用 `./build.sh test`，完整回归使用 `./build.sh full`，验签使用 `./build.sh verify previous.apk candidate.apk`。
+
 [GitHub Actions 原版构建、环境审批与签名指南](tools/signing/README.md) · [查看运行记录](https://github.com/youymim/Mojing/actions/workflows/original.yml)
 
 使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Android Studio Ladybug Feature Drop 或能加载 AGP 8.8.2 的更新版本。将 ANDROID_HOME 指向 SDK，或让 Android Studio 生成 local.properties。Gradle Wrapper 已包含。首次构建需要获取构建工具及 Maven 依赖，应用运行不需要网络。

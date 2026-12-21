@@ -1,0 +1,52 @@
+# 从新环境开始开发
+
+在仓库根目录运行。新对话先看 [AGENTS.md](../AGENTS.md) 和 [项目状态](PROJECT_STATUS.md)，无需读完整历史。
+
+```bash
+python3 tools/next.py
+./check-env.sh
+./setup.sh
+./build.sh test
+```
+
+已有完整工具链时可以省略 setup。只读检查不会安装或启动模拟器。脚本适用于 Bash、Python 3.9+、Linux x86_64，建议预留 8 GB 空间。Windows 原生 Android Studio 工程保留原有 [Gradle Wrapper 入口](../README.md#工程构建)，也可用 WSL2 配合 Linux SDK，勿混用两套二进制文件。
+
+## 选择命令
+
+| 命令 | 范围 |
+|---|---|
+| `python3 tools/next.py` | 核对版本，仅读取一个版本的任务、入口和验收。基线不一致时停止，保护在途开发 |
+| `./check-env.sh` | 报告 JDK、SDK、Gradle 缓存路径和扩展依赖，缺少 JDK 或 SDK 时返回 1。不会尝试网络 |
+| `./setup.sh` | 复用或补齐 JDK 和 SDK，启动固定版本 Gradle，首次应用构建时再解析项目依赖 |
+| `./build.sh test` | core 与 app 的主机测试 |
+| `./build.sh debug` | 主机测试、调试包和 Android 测试包，不安装到设备 |
+| `./build.sh release` | 主机测试、未签名 Release |
+| `./build.sh` | 默认 all，合并 debug 和 release |
+| `./build.sh full` | all 加独立进程恢复、四旋转导出、画布 PNG/PDF 及 1001 页阅读样本检查 |
+| `./build.sh verify previous.apk candidate.apk` | 离线对比已签名原版的证书、包名、版本递增、16 KiB 对齐与联网权限。路径相对仓库根目录，不能替代设备安装 |
+| `python3 tools/test_dev.py` | 不联网的流程自检，覆盖版本交接、完整性、工具检测和保护条件 |
+
+调试包和未签名包均不能直接覆盖用户设备上已发布的墨境。签名只按[现有发布流程](../tools/signing/README.md)操作。产物目录为 app/build/outputs/apk/。连接隔离设备后的测试另见 README，默认脚本不会执行 adb 写入。
+
+## 工具与缓存
+
+- 需要 curl、tar、unzip。优先复用 JAVA_HOME、JAVA_HOME_17_X64、本地缓存和系统 JDK 17。无适配 JDK 时下载固定版本 Temurin 17 并校验 SHA-256。SDK 依次采用 local.properties 的 sdk.dir、ANDROID_HOME、ANDROID_SDK_ROOT、缓存和常用 Linux 路径。若本地路径过期请由持有人修正，脚本不改写配置文件。
+- 缺少组件时，使用 sdkmanager 补装 Platform 35、Build Tools 35.0.0 或 platform-tools。缺少 sdkmanager 时校验并解压 Google 命令行工具。只在受信任机器上使用有写权限的 SDK 路径。首次使用新 SDK 可能需要本人阅读并接受 Google 许可，无人值守环境应预先准备已获许可的 SDK。拒绝时停止，不自动代签。
+- 默认工具目录是已忽略的 .mojing/。需要跨多个检出目录复用时，在运行所有命令前把 MOJING_HOME 指向同一个可信、可写的持久目录。GRADLE_USER_HOME 优先，否则复用现有 ~/.gradle，或使用工具目录中的 gradle-home。自动化不会复制个人主目录、上传口令或清理已有数据。可设置 MOJING_GRADLE 为已验证的 Gradle 8.10.2 可执行文件路径。默认使用仓库 Wrapper 与固定校验值。
+- 云端只读主目录使用工具目录中的 user。存在 Codex 代理标记时为 Java 传入无凭据的代理主机与端口，沿用系统证书校验。不要将本机代理、私有证书、个人工具绝对路径提交到 Git。工具依赖均需开发环境联网下载，应用保持离线。
+- full 需要 Poppler 的 pdftotext 和 pdftoppm，以及当前 Python 的 Pillow。例如 Debian 可使用发行版的 poppler-utils 和 python3-pil，或在已有虚拟环境中安装 Pillow。普通构建不需要这些额外组件。
+- 断网开发前先运行一次联网构建以准备插件和 Maven 依赖。将 MOJING_ROBOLECTRIC 指向可信的离线框架目录（或放到工具目录下的 robo/），当前使用 android-all-instrumented-14-robolectric-10818077-i7.jar 和 android-all-instrumented-15-robolectric-12650502-i7.jar。运行 `MOJING_OFFLINE=1 ./build.sh full`。无缓存时不会代为下载。缺少依赖时先恢复网络或补充离线目录。
+- 新云实例不保证继承本地磁盘。GitHub Actions 的 build 任务独立缓存 Wrapper 发行包、Gradle 模块及 Robolectric 测试依赖。键依据系统、架构、JDK 主版本和构建文件摘要生成，依赖更改或缓存淘汰后重新拉取。缓存不包含私钥、init 脚本、gradle.properties、APK 或项目输出。签名任务不恢复缓存。更改工作流后重新核对 tools/signing/setup.ps1 中的 workflowHash，已配置的环境无需重复配置。
+
+## 交接约定
+
+更新版本时同时维护 PROJECT_STATUS.md 的当前原版、当前版本码、下一版本和目标链接。若正在开发时脚本提示版本冲突，先核对实际工作树、发布标签和签名记录。不要为通过检查擅自改回源码版本。补丁发布也会消耗版本码，使用已发布最大值加一或更高。按需更新 ROADMAP_STATUS.md 中对应条目和历史测试证据。
+
+## 本轮检查记录
+
+- 以 0.8.1（9）为基线，0.8.0 → 0.8.1 对照通过，包名、签名、版本递增及 16 KiB 对齐检查通过。未变更应用源码、数据库、包名或版本码。
+- 本地 JDK 17、SDK 35 运行 10 项 core 和 35 项应用主机测试。调试包、设备测试包和未签名 Release 均构建成功。开发工具另有 8 个离线自检。单独导出干净工作树，确认离线缺工具时明确退出，指定已有 JDK、SDK 和 Gradle 后无需安装即可检测和读取目标。
+- 实测空 Wrapper 缓存下载 Gradle 8.10.2 及随后离线复用，Google 命令行工具校验、解压和 sdkmanager 启动，Temurin 压缩包摘要匹配。应用回归复用了已有 JDK、Android SDK 与依赖。未在完全空白、无许可记录的机器做端到端安装。
+- [首次云构建](https://github.com/youymim/Mojing/actions/runs/50725377346) 与 [缓存复用](https://github.com/youymim/Mojing/actions/runs/50725864411) 均使用 e7aaa83，仅构建。后者明确命中主键并恢复约 941 MiB。两次运行总耗时分别为 3 分 51 秒、3 分 17 秒，仅为本次记录，不作为固定提速保证。签名任务未运行，环境与审批配置未更改。
+- 本轮工作流文件摘要已变。现有 GitHub 签名环境不用重设。将来若需重新配置，请从同一可信提交取得最新的 [配置脚本](../tools/signing/setup.ps1) 和 [启动文件](../tools/signing/Setup.cmd)，旧配置包会因工作流摘要不匹配而安全停止。
+- 初次重复回归发现强杀测试子进程会遗留约 200 MiB 的 Robolectric 原生文件，导致临时空间不足。已由父进程管理独立临时目录，数据库在目录外供验证进程读取。修复后连续两次离线 full 均通过，进程恢复、四旋转 PDF 和画布导出、1001 页标记与尺寸均通过，两次结束可用空间均为 575 MiB。上述结果不代表小米真机或设备端压力测试。

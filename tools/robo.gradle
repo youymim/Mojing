@@ -1,0 +1,6 @@
+// Apply only when the caller provides a local Robolectric dependency directory.
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.dir', System.getenv('MOJING_ROBOLECTRIC')
+    }
+}
