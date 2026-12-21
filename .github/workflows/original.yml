@@ -24,6 +24,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # Only the unsigned build job can use this cache. Never cache user settings or keys.
+      - name: Restore build dependencies
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: mojing-deps-v1-${{ runner.os }}-${{ runner.arch }}-jdk17-${{ hashFiles('gradle/wrapper/*', 'gradle.properties', 'settings.gradle', 'build.gradle', 'app/build.gradle', 'core/build.gradle') }}
       - name: Test and build unsigned release
         shell: bash
         run: |
