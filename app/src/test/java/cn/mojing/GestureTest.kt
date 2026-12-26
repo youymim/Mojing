@@ -1,0 +1,140 @@
+package cn.mojing
+
+import android.content.Context
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.MotionEvent.*
+import android.view.View
+import androidx.test.core.app.ApplicationProvider
+import cn.mojing.core.*
+import cn.mojing.data.*
+import cn.mojing.editor.*
+import kotlinx.coroutines.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class GestureTest {
+    private val ctx=ApplicationProvider.getApplicationContext<Context>()
+    private val db=Library.open(ctx,uid())
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+    private val doc=Document(name="合成样本",kind=Kind.BOARD)
+    private val s=Session(doc,null,db.catalog(),scope,0,0,null)
+    private val view=SheetView(ctx,s)
+    private var time=1000L
+    private var down=0L
+    private fun drain() {
+        repeat(800) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if(!s.state.value.busy) return
+            Thread.sleep(8)
+        }
+        fail(s.state.value.toString())
+    }
+    @Before fun setup() {
+        runBlocking { db.catalog().create(doc) }
+        fun exact(n:Int)=View.MeasureSpec.makeMeasureSpec(n,View.MeasureSpec.EXACTLY)
+        view.measure(exact(600),exact(400))
+        view.layout(0,0,600,400)
+        view.options=Options(finger=true)
+        view.onError={ fail(it) }
+        drain()
+    }
+    @After fun done() { s.close();scope.cancel();db.close() }
+
+    private fun send(action:Int,n:Int=1,x:Float=300f,tool:Int=TOOL_TYPE_FINGER,buttons:Int=0,flags:Int=0) {
+        time+=12
+        if(action==ACTION_DOWN) down=time
+        val props=Array(n) { i->PointerProperties().apply { id=i*3+1;toolType=if(i==0) tool else TOOL_TYPE_FINGER } }
+        val coords=Array(n) { i->PointerCoords().apply { this.x=if(i==0) x else 340f+i*32;y=200f;pressure=.7f } }
+        val encoded=if(action==ACTION_POINTER_UP || action==ACTION_POINTER_DOWN) action or ((n-1) shl ACTION_POINTER_INDEX_SHIFT) else action
+        val e=MotionEvent.obtain(down,time,encoded,n,props,coords,0,buttons,1f,1f,0,0,0,flags)
+        view.onTouchEvent(e)
+        e.recycle()
+    }
+    private fun chord(n:Int,move:Boolean=false,delay:Boolean=false,cancel:Boolean=false) {
+        time+=400
+        send(ACTION_DOWN)
+        for(i in 2..n) send(ACTION_POINTER_DOWN,i)
+        if(move) send(ACTION_MOVE,n,200f)
+        if(delay) time+=300
+        if(cancel) send(ACTION_CANCEL,n) else {
+            for(i in n downTo 2) send(ACTION_POINTER_UP,i)
+            send(ACTION_UP)
+        }
+        drain()
+    }
+    @Test fun chordsAndNavigationDoNotLeakFingerInk() {
+        send(ACTION_DOWN);send(ACTION_UP);drain()
+        assertEquals(1,s.space.size)
+        chord(2);assertEquals(0,s.space.size)
+        chord(3);assertEquals(1,s.space.size)
+        chord(4);chord(2,delay=true);chord(2,cancel=true)
+        assertEquals(1,s.space.size)
+        view.options=view.options.copy(gestures=false)
+        chord(2);assertEquals(1,s.space.size)
+        view.options=view.options.copy(gestures=true)
+        chord(2,move=true)
+        assertTrue(s.pose!!.zoom>1.1)
+        assertEquals(1,s.space.size)
+        assertNull(runBlocking { db.catalog().redoTop(doc.id,0) })
+    }
+    @Test fun penPalmSideKeyAndTail() {
+        send(ACTION_DOWN,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_POINTER_DOWN,2,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_MOVE,2,360f,TOOL_TYPE_STYLUS)
+        send(ACTION_POINTER_UP,2,360f,TOOL_TYPE_STYLUS,flags=FLAG_CANCELED)
+        send(ACTION_UP,x=400f,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_DOWN);send(ACTION_UP);drain()
+        assertEquals(1,s.space.size)
+        val source=s.space.query(Box(-1.0,-1.0,110.0,1.0)).single()
+        view.brush=Brush(rubber=Eraser(EraseMode.LOCAL,6f))
+        for(action in listOf(ACTION_DOWN,ACTION_UP)) send(action,x=350f,tool=TOOL_TYPE_STYLUS,buttons=BUTTON_STYLUS_PRIMARY)
+        drain()
+        val after=s.space.query(source.bounds).single()
+        assertEquals(2,after.contours.size)
+        assertEquals(source.points,after.points)
+        s.history(true);drain();assertEquals(source,s.space.query(source.bounds).single())
+        s.history(false);drain();assertEquals(after,s.space.query(source.bounds).single())
+        view.brush=Brush()
+        send(ACTION_DOWN,x=325f,tool=TOOL_TYPE_ERASER)
+        send(ACTION_UP,x=325f,tool=TOOL_TYPE_ERASER,flags=FLAG_CANCELED)
+        drain()
+        assertEquals(1,s.space.size)
+        for(action in listOf(ACTION_DOWN,ACTION_UP)) send(action,x=325f,tool=TOOL_TYPE_ERASER)
+        drain()
+        assertEquals(0,s.space.size)
+    }
+    @Test fun historyAndUptimeSurviveLift() {
+        send(ACTION_DOWN,x=210f,tool=TOOL_TYPE_STYLUS)
+        val prop=PointerProperties().apply { id=1;toolType=TOOL_TYPE_STYLUS }
+        fun coord(u:Float,p:Float)=PointerCoords().apply { x=u;y=200f;pressure=p }
+        val e=MotionEvent.obtain(down,down+4,ACTION_MOVE,1,arrayOf(prop),arrayOf(coord(220f,.22f)),0,0,1f,1f,0,0,0,0)
+        e.addBatch(down+8,arrayOf(coord(230f,.83f)),0)
+        view.onTouchEvent(e)
+        e.recycle()
+        send(ACTION_UP,x=240f,tool=TOOL_TYPE_STYLUS)
+        drain()
+        val stroke=s.space.query(Box(-200.0,-10.0,20.0,10.0)).single()
+        assertEquals(listOf(0,4,8,12),stroke.points.map { it.ms })
+        assertEquals(listOf(.7f,.22f,.83f,.7f),stroke.points.map { it.pressure })
+        assertTrue(stroke.tip.dynamic)
+    }
+    @Test fun lockedAndHiddenIgnoreEraser() {
+        send(ACTION_DOWN);send(ACTION_UP);drain()
+        view.brush=Brush(erase=true)
+        for(layer in listOf(Layer(doc.id,locked=true),Layer(doc.id,shown=false))) {
+            s.layers.value=listOf(layer)
+            for(action in listOf(ACTION_DOWN,ACTION_UP)) send(action,tool=TOOL_TYPE_ERASER)
+            drain()
+            assertEquals(1,s.space.size)
+        }
+    }
+}

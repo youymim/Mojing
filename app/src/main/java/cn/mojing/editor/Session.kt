@@ -45,7 +45,7 @@ class Session(
     suspend fun awaitSeek() { seekJob?.join() }
     fun interruptSeek() { seekJob?.cancel() }
     fun seek(slot:Int,target:Pose?=null) {
-        if(pdf==null || closed || penDown || slot !in 0 until doc.pages) return
+        if(pdf==null || closed || penDown || cutting || slot !in 0 until doc.pages) return
         seekJob?.cancel()
         flush()
         seekJob=scope.launch {
@@ -87,6 +87,11 @@ class Session(
         val parts=Array(3) { Space() }
     }
     var onChange: ((Box?)->Unit)? = null
+    var onRegion:((Int,Box)->Unit)?=null
+    private fun dirty(n:Int,b:Box) {
+        val callback=onRegion
+        if(callback==null) onChange?.invoke(b) else callback(n,b)
+    }
     private var window: Box? = null
     private var wanted: Box? = null
     private val retry = Channel<Unit>(Channel.CONFLATED)
@@ -127,9 +132,9 @@ class Session(
     private var revision=0L
     private var loadingRevision=-1L
     private var loadingWindows=emptyMap<Int,Box>()
-    fun requestPdf(areas:Map<Int,Box>,force:Boolean=false) {
+    fun requestPdf(areas:Map<Int,Box>,force:Boolean=false,historyOnly:Boolean=false) {
         requested=areas
-        if(closed || penDown || state.value.error!=null) return
+        if(closed || cutting || penDown || state.value.error!=null) return
         // A page leaving the viewport does not invalidate its neighbours. Retain just
         // the last batch, replacing it (not accumulating pages) on the next cache miss.
         fun covered(by:Map<Int,Box>)=areas.all { (n,b)->by[n]?.contains(b)==true }
@@ -174,12 +179,14 @@ class Session(
                 }
                 ensureActive()
                 if(closed || penDown || generation!=revision) return@launch
+                val partial=historyOnly && spaces.keys==loaded.keys && onRegion!=null
+                if(partial) for((n,part) in loaded) spaces.getValue(n).changed(part) { dirty(n,it) }
                 spaces.clear()
                 spaces.putAll(loaded)
                 space=spaces.getOrPut(page) { Space() }
                 windows=padded
                 state.value=state.value.copy(undo=undo,redo=redo)
-                onChange?.invoke(null)
+                if(!partial) onChange?.invoke(null)
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 readError="读取批注失败。"+e.shortReason()
@@ -189,11 +196,11 @@ class Session(
             }
         }
     }
-    fun request(area:Box,force:Boolean=false) {
+    fun request(area:Box,force:Boolean=false,historyOnly:Boolean=false) {
         if(pdf!=null) { requestPdf(requested.ifEmpty { mapOf(page to area) },force);return }
         wanted=area
         if (force) window=null
-        if (closed || reading || penDown || state.value.error!=null || window?.contains(area)==true) return
+        if (closed || cutting || reading || penDown || state.value.error!=null || window?.contains(area)==true) return
         reading=true
         state.value=state.value.copy(loading=true)
         scope.launch {
@@ -218,13 +225,15 @@ class Session(
                     }
                     snapshot
                 }
+                val partial=historyOnly && layers.value==result.layers && onRegion!=null
+                if(partial) space.changed(result.parts[1]) { dirty(page,it) }
                 below=result.parts[0]
                 space=result.parts[1]
                 above=result.parts[2]
                 layers.value=result.layers
                 window=padded
                 state.value=state.value.copy(undo=result.undo,redo=result.redo)
-                onChange?.invoke(null)
+                if(!partial) onChange?.invoke(null)
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 readError="读取笔迹失败。"+e.shortReason()
@@ -274,7 +283,7 @@ class Session(
             ids=parts.joinToString(",") { it.second.id })
         for((n,stroke) in parts) spaces.getOrPut(n) { Space() }.add(stroke)
         space=spaces.getOrPut(page) { Space() }
-        onChange?.invoke(null)
+        parts.forEach { (n,s)->dirty(n,s.bounds) }
         enqueue {
             db.recordPdf(op,parts.map { (n,s)->InkRow(s.id,op.doc,n,s.bounds,InkCodec.encode(s)) })
         }
@@ -305,13 +314,74 @@ class Session(
         }
         state.value=state.value.copy(undo=true,redo=false)
     }
+    internal var cutting=false
+        private set
+
+    /** The input snapshot is immutable. Submit one ordered edit, including any fully
+     * deleted strokes after the paired old/new IDs, across all visible PDF pages. */
+    internal fun cut(tools:Map<Int,VectorEraser>,failure:(String)->Unit) {
+        if(closed || cutting || state.value.loading || state.value.error!=null || !currentLayer.editable) return
+        val layer=currentLayer.id
+        val inputs=tools.mapNotNull { (n,tool) ->
+            val part=if(pdf==null) space else spaces[n] ?: return@mapNotNull null
+            val strokes=part.query(tool.area)
+            if(strokes.isEmpty()) null else Triple(n,tool,strokes)
+        }
+        if(inputs.isEmpty()) return
+        cutting=true
+        state.value=state.value.copy(loading=true)
+        scope.launch {
+            try {
+                val changes=withContext(Dispatchers.Default) {
+                    val all=mutableListOf<Cut>()
+                    var bytes=0L
+                    for((n,tool,strokes) in inputs) {
+                        val pageCuts=tool.apply(n,strokes)
+                        bytes+=pageCuts.sumOf { it.after?.let(InkCodec::length)?.toLong() ?: 0L }
+                        require(all.size+pageCuts.size<=2000 && bytes<=32L*1024*1024) {
+                            "擦除范围过大，请分次操作"
+                        }
+                        all.addAll(pageCuts)
+                    }
+                    all.sortedBy { it.after==null }
+                }
+                if(changes.isEmpty() || currentLayer.id!=layer || !currentLayer.editable) return@launch
+                val kept=changes.filter { it.after!=null }
+                val originals=changes.joinToString(",") { it.before.id }
+                val op=Edit(token=uid(),doc=doc.id,page=changes.first().page,layer=layer,
+                    ids=if(kept.isEmpty()) originals else kept.joinToString(",") { it.after!!.id },
+                    draw=kept.isNotEmpty(),cut=kept.isNotEmpty(),priorIds=if(kept.isEmpty()) "" else originals)
+                if(pdf!=null) revision++
+                for(c in changes) {
+                    val part=if(pdf==null) space else spaces.getValue(c.page)
+                    if(c.after==null) part.remove(c.before.id) else part.replace(c.before.id,c.after)
+                    dirty(c.page,c.dirty)
+                }
+                enqueue {
+                    val rows=kept.map { c ->
+                        val s=requireNotNull(c.after)
+                        InkRow(s.id,op.doc,c.page,s.bounds,InkCodec.encode(s),layer=layer)
+                    }
+                    if(pdf!=null) db.recordPdf(op,rows)
+                    else if(rows.isEmpty()) db.record(op,null)
+                    else db.recordGroup(op,rows)
+                }
+                state.value=state.value.copy(undo=true,redo=false)
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { failure("未擦除。"+e.shortReason()) }
+            finally {
+                cutting=false
+                state.value=state.value.copy(loading=false)
+                if(pdf!=null) requestPdf(requested) else wanted?.let { request(it) }
+            }
+        }
+    }
     fun erase(ids:Set<String>) {
         if (ids.isEmpty() || !currentLayer.editable) return
         val e=Edit(token=uid(),doc=doc.id,page=page,draw=false,ids=ids.joinToString(","),layer=currentLayer.id)
         if(pdf!=null) {
             revision++
-            for(part in spaces.values) ids.forEach { part.remove(it) }
-            onChange?.invoke(null)
+            for((n,part) in spaces) ids.forEach { id->part.remove(id)?.let { dirty(n,it.bounds) } }
             enqueue { db.recordPdf(e,emptyList()) }
             state.value=state.value.copy(undo=true,redo=false)
             return
@@ -326,7 +396,7 @@ class Session(
             revision++
             windows=emptyMap()
             enqueue { db.stepPdf(doc.id,undo) }
-            requestPdf(requested,true)
+            requestPdf(requested,true,historyOnly=true)
             return
         }
         val area=wanted ?: return
@@ -335,7 +405,7 @@ class Session(
             val op=if (undo) db.undoTop(doc.id,page,layer) else db.redoTop(doc.id,page,layer)
             if (op!=null) db.step(op,undo)
         }
-        request(area,true)
+        request(area,true,historyOnly=true)
     }
     val bookmarks=db.bookmarks(doc.id)
     fun saveBookmark(name:String,previous:Bookmark?=null) {
@@ -372,7 +442,7 @@ class Session(
         val row=CameraRow(doc.id,page,p)
         enqueue { if(pdf==null) db.camera(row) else db.position(row,readingMode) }
     }
-    fun close() { seekJob?.cancel(); inkJob?.cancel(); onPage=null; onFailure=null; cameraSave?.cancel(); closed=true; retry.close(); onChange=null }
+    fun close() { seekJob?.cancel(); inkJob?.cancel(); onPage=null; onFailure=null; cameraSave?.cancel(); closed=true; retry.close(); onChange=null; onRegion=null }
 }
 
 fun Throwable.shortReason():String = when(this) {

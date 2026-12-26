@@ -185,7 +185,20 @@ internal fun PDPageContentStream.drawInk(stroke:Stroke,area:Box?=null) {
         drawClippedInk(stroke,area)
         return
     }
-    if(stroke.tip.pen==Pen.MARKER && stroke.points.size>1 &&
+    if(stroke.contours.isNotEmpty()) {
+        setNonStrokingColor(red,green,blue)
+        for(ring in stroke.contours) {
+            ring.forEachIndexed { i,p ->
+                val x=(p.x-ox).toFloat()
+                val y=(p.y-oy).toFloat()
+                if(i==0) moveTo(x,y) else lineTo(x,y)
+            }
+            closePath()
+        }
+        fillEvenOdd()
+        return
+    }
+    if(!stroke.tip.dynamic && stroke.tip.pen==Pen.MARKER && stroke.points.size>1 &&
         stroke.points.any { it.x!=stroke.points.first().x || it.y!=stroke.points.first().y }) {
         setStrokingColor(red,green,blue)
         setLineWidth(stroke.tip.width)
@@ -200,9 +213,9 @@ internal fun PDPageContentStream.drawInk(stroke:Stroke,area:Box?=null) {
     setNonStrokingColor(red,green,blue)
     // Same winding as Ribbon. One non-zero fill avoids dark seams across translucent pressure samples.
     var x=0f; var y=0f; var radius=0f
-    for(p in stroke.points) {
+    for((i,p) in stroke.points.withIndex()) {
         val u=(p.x-ox).toFloat(); val v=(p.y-oy).toFloat()
-        val s=stroke.tip.diameter(p.pressure)*.5f
+        val s=stroke.tip.sizeAt(stroke.points,i)*.5f
         val dx=u-x; val dy=v-y; val len=hypot(dx,dy)
         if(radius>0f && len>.0001f) {
             val nx=dy/len; val ny=-dx/len

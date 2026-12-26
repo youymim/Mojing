@@ -16,10 +16,11 @@ private val Context.preferences by preferencesDataStore("workspace")
 enum class Theme { LIGHT, NIGHT, WARM }
 data class Options(val theme:Theme=Theme.LIGHT,val finger:Boolean=false,val grid:Boolean=true,
                    val last:String="",val smooth:Float=.32f,val companionId:String="",
-                   val backup:BackupLocation=BackupLocation())
+                   val backup:BackupLocation=BackupLocation(),val gestures:Boolean=true)
 class PreferencesStore(private val context:Context) {
     private val theme = stringPreferencesKey("theme")
     private val finger = booleanPreferencesKey("finger")
+    private val gestures = booleanPreferencesKey("finger_shortcuts")
     private val grid = booleanPreferencesKey("grid")
     private val last = stringPreferencesKey("last")
     private val partner = stringPreferencesKey("partner")
@@ -35,10 +36,11 @@ class PreferencesStore(private val context:Context) {
     val options = context.preferences.data.map { p ->
         Options(Theme.entries.find { it.name==p[theme] } ?: Theme.LIGHT,
             p[finger] ?: false,p[grid] ?: true,p[last].orEmpty(),p[smooth] ?: .32f,p[partner].orEmpty(),
-            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L))
+            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L),p[gestures] ?: true)
     }
     suspend fun theme(t:Theme) { context.preferences.edit { it[theme]=t.name } }
     suspend fun finger(on:Boolean) { context.preferences.edit { it[finger]=on } }
+    suspend fun gestures(on:Boolean) { context.preferences.edit { it[gestures]=on } }
     suspend fun grid(on:Boolean) { context.preferences.edit { it[grid]=on } }
     suspend fun last(id:String,other:String="") { context.preferences.edit { it[last]=id; it[partner]=other } }
     suspend fun smooth(v:Float) { context.preferences.edit { it[smooth]=v } }

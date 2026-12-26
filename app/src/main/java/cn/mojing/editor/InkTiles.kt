@@ -12,10 +12,26 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
     private var x=0f
     private var y=0f
     private var r=0f
-    fun append(p:Dot) {
+    fun load(stroke:Stroke):Ribbon {
+        if(stroke.contours.isEmpty()) {
+            stroke.points.forEachIndexed { i,p -> append(p,tip.sizeAt(stroke.points,i)) }
+        } else {
+            path.fillType=Path.FillType.EVEN_ODD
+            for(ring in stroke.contours) {
+                ring.forEachIndexed { i,p ->
+                    val u=((p.x-ox)*k).toFloat()
+                    val v=((p.y-oy)*k).toFloat()
+                    if(i==0) path.moveTo(u,v) else path.lineTo(u,v)
+                }
+                path.close()
+            }
+        }
+        return this
+    }
+    fun append(p:Dot,diameter:Float) {
         val u=((p.x-ox)*k).toFloat()
         val v=((p.y-oy)*k).toFloat()
-        val s=(tip.diameter(p.pressure)*k*.5).toFloat()
+        val s=(diameter*k*.5).toFloat()
         val dx=u-x; val dy=v-y
         val d=hypot(dx,dy)
         if (r>0 && d>.0001f) {
@@ -46,9 +62,9 @@ class InkTiles(capacity:Int=96) {
         }
     }
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    fun dirty(b:Box?) {
+    fun dirty(b:Box?,page:Int?=null) {
         if (b==null) cache.evictAll()
-        else cache.snapshot().keys.filter { it.area().touches(b) }.forEach { cache.remove(it) }
+        else cache.snapshot().keys.filter { (page==null || it.page==page) && it.area().touches(b) }.forEach { cache.remove(it) }
     }
     private fun record(canvas:Canvas,area:Box,scale:Double,strokes:List<Stroke>,hidden:Set<String>) {
         for (s in strokes) if (s.id !in hidden) {
@@ -67,7 +83,7 @@ class InkTiles(capacity:Int=96) {
                 continue
             }
             val ribbon=Ribbon(s.tip,area.l,area.t,scale)
-            s.points.forEach(ribbon::append)
+            ribbon.load(s)
             ribbon.draw(canvas,paint)
         }
     }

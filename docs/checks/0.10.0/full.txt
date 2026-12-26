@@ -1,0 +1,24 @@
+core/build/test-results/test {'tests': 14, 'failures': 0, 'errors': 0, 'skipped': 0}
+cn.mojing.core.NibTest 2 0
+app/build/test-results/testDebugUnitTest {'tests': 53, 'failures': 0, 'errors': 0, 'skipped': 0}
+cn.mojing.CutTest 6 0
+cn.mojing.GestureTest 4 0
+cn.mojing.MigrationTest 8 0
+cn.mojing.ProcessRecoveryTest 1 0
+Ran 8 tests in 0.014s
+BUILD SUCCESSFUL in 6m 52s
+Seed killed with transaction open, exit=-9, WAL=337872 bytes
+PASS: committed strokes, history, layers, camera, bookmark and excerpt recovered. Partial undo rolled back.
+PASS rotation=0, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=90, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=180, text, visible ink, pressure, alpha, second batch and undo
+PASS rotation=270, text, visible ink, pressure, alpha, second batch and undo
+PASS board PNG / PDF: page size, paper, layers, batches, clipping, alpha, erase and undo
+PASS text selection rotation=0, highlighted pixels=923, text unchanged
+PASS text selection rotation=90, highlighted pixels=898, text unchanged
+PASS text selection rotation=180, highlighted pixels=919, text unchanged
+PASS text selection rotation=270, highlighted pixels=899, text unchanged
+PASS cut marker PNG / PDF: transparent hole, both edges and alpha
+..layout=10008 mismatches=0 maxErrorPt=6.631781025329734E-5
+ReadingTest JVM peak RSS (Linux KiB): 385472
+PASS Poppler 1001/1001 page markers and rotated crop sizes

@@ -54,7 +54,8 @@ data class Edit(@PrimaryKey(autoGenerate=true) val seq: Long=0,val token: String
                 val doc: String,val page: Int,val draw: Boolean,val ids: String,
                 val undone: Boolean=false,val time: Long=System.currentTimeMillis(),
                 @ColumnInfo(defaultValue="''") val priorIds:String="",
-                @ColumnInfo(defaultValue="'base'") val layer:String="base")
+                @ColumnInfo(defaultValue="'base'") val layer:String="base",
+                @ColumnInfo(defaultValue="0") val cut:Boolean=false)
 
 data class ExportRow(val ordinal:Long, val id:String, val data:ByteArray)
 
@@ -66,7 +67,7 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
         "0202"->MarkStyle.STRIKE
         else->null
     }
-    val label get()=style?.label ?: if(kind=="0103") "荧光笔" else "手写"
+    val label get()=style?.label ?: if(kind=="0103" || kind=="0303") "荧光笔" else "手写"
     val color get()=rgb.toInt(16) or 0xff000000.toInt()
 }
 
@@ -183,6 +184,28 @@ abstract class Catalog {
     @Query("UPDATE strokes SET visible=:show WHERE doc=:doc AND layer='base' AND id IN (:ids) AND visible!=:show")
     protected abstract suspend fun pdfVisibility(doc:String,ids:List<String>,show:Boolean):Int
 
+    // Stroke order is rowid order throughout the viewport, backup and export paths.
+    // Exchange positions inside the same transaction as visibility. Never raise a
+    // partially erased translucent stroke above its neighbours, even on repeated undo.
+    @Query("SELECT rowid FROM strokes WHERE doc=:doc AND layer=:layer AND id=:id")
+    protected abstract suspend fun ordinal(doc:String,layer:String,id:String):Long?
+    @Query("UPDATE strokes SET rowid=:position WHERE doc=:doc AND layer=:layer AND id=:id")
+    protected abstract suspend fun positionInk(doc:String,layer:String,id:String,position:Long):Int
+    private suspend fun preserveOrder(edit:Edit) {
+        if(!edit.cut) return
+        val ids=edit.ids.split(',')
+        val prior=edit.priorIds.split(',')
+        require(edit.draw && edit.priorIds.isNotEmpty() && prior.size in ids.size..2000)
+        for((i,out) in ids.withIndex()) {
+            val old=prior[i]
+            val a=requireNotNull(ordinal(edit.doc,edit.layer,old))
+            val b=requireNotNull(ordinal(edit.doc,edit.layer,out))
+            check(a>0 && b>0 && a!=b)
+            check(positionInk(edit.doc,edit.layer,old,-a)==1)
+            check(positionInk(edit.doc,edit.layer,out,a)==1)
+            check(positionInk(edit.doc,edit.layer,old,b)==1)
+        }
+    }
     private suspend fun setPdf(doc:String,ids:String,show:Boolean) {
         ids.split(',').chunked(400).forEach { check(pdfVisibility(doc,it,show)==it.size) { "批注记录不完整" } }
     }
@@ -198,6 +221,7 @@ abstract class Catalog {
             require(rows.all { it.doc==e.doc && it.page in 0 until d.pages && it.visible && it.layer=="base" })
             if(e.priorIds.isNotEmpty()) setPdf(e.doc,e.priorIds,false)
             rows.forEach { insertStroke(it) }
+            preserveOrder(e)
         } else {
             require(rows.isEmpty() && e.priorIds.isEmpty())
             setPdf(e.doc,e.ids,false)
@@ -210,6 +234,7 @@ abstract class Catalog {
         val top=(if(undo) pdfUndo(doc) else pdfRedo(doc)) ?: return
         setPdf(doc,top.ids,top.draw!=undo)
         if(top.priorIds.isNotEmpty()) setPdf(doc,top.priorIds,undo)
+        preserveOrder(top)
         mark(top.seq,undo)
     }
 
@@ -236,10 +261,11 @@ abstract class Catalog {
         require(e.draw && !e.undone && rows.size in 1..2000)
         require(rows.all { it.doc==e.doc && it.page==e.page && it.layer==e.layer && it.visible && it.id.isNotEmpty() && ',' !in it.id })
         require(e.ids==rows.joinToString(",") { it.id })
-        require(e.priorIds.isEmpty() || e.priorIds.split(',').size==rows.size)
+        require(e.priorIds.isEmpty() || e.cut || e.priorIds.split(',').size==rows.size)
         clearRedo(e.doc,e.page,e.layer)
         if(e.priorIds.isNotEmpty()) applyVisibility(e,false,e.priorIds)
         for (row in rows) insertStroke(row)
+        preserveOrder(e)
         log(e)
     }
     @Transaction
@@ -249,13 +275,14 @@ abstract class Catalog {
         requireNotNull(top)
         applyVisibility(top,top.draw != undo)
         if(top.priorIds.isNotEmpty()) applyVisibility(top,undo,top.priorIds)
+        preserveOrder(top)
         mark(top.seq,undo)
     }
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=7,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7)])
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=8,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

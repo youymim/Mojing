@@ -42,6 +42,17 @@ class Space {
         z[s.id] = next++
         if (!visit(s.bounds) { cells.getOrPut(it){mutableSetOf()}.add(s.id) }) large.add(s.id)
     }
+    /** IDs are immutable. A history reload changes only removed/introduced IDs. */
+    fun changed(other:Space,dirty:(Box)->Unit) {
+        for((id,s) in data) if(id !in other.data) dirty(s.bounds)
+        for((id,s) in other.data) if(id !in data) dirty(s.bounds)
+    }
+    fun replace(id:String,stroke:Stroke) {
+        val order=requireNotNull(z[id])
+        remove(id)
+        add(stroke)
+        z[stroke.id]=order
+    }
     fun remove(id: String): Stroke? {
         val s = data.remove(id) ?: return null
         z.remove(id)
@@ -54,7 +65,7 @@ class Space {
     fun query(area: Box): List<Stroke> {
         val found = large.toMutableSet()
         if (!visit(area) { c -> cells[c]?.let { found.addAll(it) } }) {
-            return data.values.filter { it.bounds.touches(area) }
+            return data.values.filter { it.bounds.touches(area) }.sortedBy { z[it.id] }
         }
         return found.mapNotNull(data::get).filter { it.bounds.touches(area) }.sortedBy { z[it.id] }
     }

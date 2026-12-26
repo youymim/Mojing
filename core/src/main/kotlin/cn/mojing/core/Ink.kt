@@ -5,7 +5,7 @@ import java.util.zip.CRC32
 import kotlin.math.*
 
 enum class Pen { FOUNTAIN, BALL, PENCIL, MARKER }
-data class Tip(val pen: Pen, val argb: Int, val width: Float, val mark:MarkStyle?=null) {
+data class Tip(val pen: Pen, val argb: Int, val width: Float, val mark:MarkStyle?=null,val dynamic:Boolean=false) {
     init { require(width in .005f..10000f) }
     fun diameter(p: Float) = width * when (pen) {
         Pen.FOUNTAIN -> .25f + .94f * sqrt(p.coerceIn(0f,1f))
@@ -29,9 +29,17 @@ data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
     }
 }
 
-data class Stroke(val id: String, val tip: Tip, val points: List<Dot>) {
+data class Stroke(val id: String, val tip: Tip, val points: List<Dot>,
+                  val contours:List<List<Dot>> = emptyList()) {
     init { require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
+    init {
+        require(tip.mark==null || (!tip.dynamic && contours.isEmpty()))
+        require(contours.all { it.size>=3 } && InkCodec.length(this)<=InkCodec.MAX_BYTES) { "轮廓过大，请分次擦除" }
+    }
     val bounds: Box by lazy {
+        if(contours.isNotEmpty()) return@lazy contours.map { ring ->
+            Box(ring.minOf { it.x },ring.minOf { it.y },ring.maxOf { it.x },ring.maxOf { it.y })
+        }.reduce(Box::union)
         var l = points[0].x
         var r = l
         var t = points[0].y
@@ -67,13 +75,25 @@ object InkCodec {
     private const val HEADER = 18
     private const val SAMPLE = 24
     private fun crc(bytes: ByteArray) = CRC32().run { update(bytes,0,bytes.size-4); value.toInt() }
+    const val MAX_BYTES=1800000
+    fun length(s:Stroke):Int = HEADER + SAMPLE*s.points.size + 4 +
+        if(!s.tip.dynamic && s.contours.isEmpty()) 0 else 5+s.contours.sumOf { 4+16*it.size }
+
     fun encode(s: Stroke): ByteArray {
-        val out = ByteBuffer.allocate(HEADER + SAMPLE*s.points.size + 4)
+        val out = ByteBuffer.allocate(length(s))
         val style=s.tip.mark
         val kind=style?.ordinal ?: s.tip.pen.ordinal
-        out.putInt(MAGIC).put(if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
+        val extended=s.tip.dynamic || s.contours.isNotEmpty()
+        out.putInt(MAGIC).put(if(extended) 3 else if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
             .putFloat(s.tip.width).putInt(s.points.size)
         for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
+        if(extended) {
+            out.put(if(s.tip.dynamic) 1 else 0).putInt(s.contours.size)
+            for(ring in s.contours) {
+                out.putInt(ring.size)
+                for(p in ring) out.putDouble(p.x).putDouble(p.y)
+            }
+        }
         out.putInt(crc(out.array()))
         return out.array()
     }
@@ -82,14 +102,29 @@ object InkCodec {
         val buf = ByteBuffer.wrap(bytes)
         require(buf.int==MAGIC)
         val version=buf.get().toInt()
-        require(version in 1..2) { "笔迹版本不受支持" }
+        require(version in 1..3) { "笔迹版本不受支持" }
         require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
         val kind=buf.get().toInt()
         val mark=if(version==2) requireNotNull(MarkStyle.entries.getOrNull(kind)) else null
         val pen=if(mark==null) requireNotNull(Pen.entries.getOrNull(kind)) else Pen.MARKER
         val tip = Tip(pen,buf.int,buf.float,mark)
         val n = buf.int
-        require(n in 1..LIMIT && bytes.size == HEADER+n*SAMPLE+4)
-        return Stroke(id,tip,List(n) { Dot(buf.double,buf.double,buf.float,buf.int) })
+        require(n in 1..LIMIT && bytes.size in (HEADER+n*SAMPLE+4)..MAX_BYTES)
+        val points=List(n) { Dot(buf.double,buf.double,buf.float,buf.int) }
+        if(version!=3) {
+            require(buf.remaining()==4)
+            return Stroke(id,tip,points)
+        }
+        val flags=buf.get().toInt()
+        require(flags in 0..1)
+        val count=buf.int
+        require(count in 0..buf.remaining()/52)
+        val contours=List(count) {
+            val size=buf.int
+            require(size in 3..(buf.remaining()-4)/16)
+            List(size) { Dot(buf.double,buf.double) }
+        }
+        require(buf.remaining()==4)
+        return Stroke(id,tip.copy(dynamic=flags==1),points,contours)
     }
 }

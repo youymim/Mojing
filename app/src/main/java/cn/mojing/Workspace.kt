@@ -260,7 +260,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun deleteClip(clip:Excerpt)=perform { relations.delete(clip) }
     private suspend fun safeToLeave(s:Session):Boolean {
         s.awaitSeek()
-        if (s.penDown) return false
+        if (s.penDown || s.cutting) return false
         s.flush()
         val state=s.state.first { it.pending==0 || it.error!=null }
         if (state.pending!=0) {
@@ -303,6 +303,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun theme(t:Theme)=perform { preferences.theme(t) }
     fun grid(value:Boolean)=perform { preferences.grid(value) }
     fun finger(value:Boolean)=perform { preferences.finger(value) }
+    fun gestures(value:Boolean)=perform { preferences.gestures(value) }
     fun smooth(value:Float)=perform { preferences.smooth(value) }
     fun shortcut(key:Int,shift:Boolean):Boolean {
         if(selection.value!=null || busy.value) return false

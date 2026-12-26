@@ -12,7 +12,20 @@ import cn.mojing.data.*
 import kotlin.math.*
 
 data class Brush(val pen:Pen=Pen.FOUNTAIN,val erase:Boolean=false,val argb:Int=0xff213451.toInt(),
-                 val width:Float=2.4f,val opacity:Float=1f,val hand:Boolean=false,val lasso:Boolean=false)
+                 val width:Float=2.4f,val opacity:Float=1f,val hand:Boolean=false,val lasso:Boolean=false,
+                 val rubber:Eraser=Eraser()) {
+    fun tip(pdf:Boolean=false):Tip {
+        val alpha=opacity*when(pen) {
+            Pen.MARKER -> .33f
+            Pen.PENCIL -> .68f
+            else -> 1f
+        }
+        return Tip(pen,(argb and 0xffffff) or ((255*alpha).roundToInt() shl 24),
+            width*(if(pdf) .65f else 1f)*(if(pen==Pen.MARKER) 5f else 1f),dynamic=true)
+    }
+}
+
+private const val SIDE_KEYS=MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY
 
 /** Hardware recorded content and live input have separate display lists. */
 class SheetView(context:Context,private val session:Session) : FrameLayout(context) {
@@ -49,7 +62,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private var distance=0f
     private var ignoreUntilUp=false
     private var lastPen=0L
-    private val penRadius get()=14f*density
+    private val taps=FingerTaps(8f*density)
+    private var rubber=Eraser()
+    private val penRadius get()=rubber.radius*density
+    private val preview=Path()
+
     var brush=Brush()
         set(value) {
             if(field.lasso!=value.lasso) {
@@ -340,6 +357,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             canvas.restore()
         }
     }
+    private val updateRegion:(Int,Box)->Unit={ page,b ->
+        if(brush.lasso) lasso.clear()
+        history.dirty(b,page)
+        base.invalidate()
+    }
     val textSelection by lazy { TextSelection(this,session) { overlay.invalidate() } }
     private val overlay:View=object:View(context) {
         override fun onDraw(canvas:Canvas) {
@@ -357,7 +379,19 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 paint.color=0x88405c86.toInt()
                 paint.style=Paint.Style.STROKE
                 paint.strokeWidth=density
-                canvas.drawCircle(cursorX,cursorY,penRadius,paint)
+                if(rubber.mode==EraseMode.RECT || rubber.mode==EraseMode.FREE) {
+                    canvas.drawPath(preview,paint)
+                    paint.color=0x30405c86
+                    paint.style=Paint.Style.FILL
+                    canvas.drawPath(preview,paint)
+                } else {
+                    canvas.drawCircle(cursorX,cursorY,penRadius,paint)
+                    paint.strokeCap=Paint.Cap.ROUND
+                    paint.strokeJoin=Paint.Join.ROUND
+                    paint.strokeWidth=penRadius*2
+                    paint.color=0x40405c86
+                    canvas.drawPath(preview,paint)
+                }
                 paint.style=Paint.Style.FILL
             } else {
                 if(session.pdf==null) live?.draw(canvas,paint)
@@ -389,6 +423,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onChange=updateTiles
+        session.onRegion=updateRegion
         if(session.pdf==null) excerpts=ExcerptLayer(java.io.File(context.filesDir,"originals")) { base.postInvalidateOnAnimation() }
         session.pdf?.let {
             session.onPage=pageChanged
@@ -403,6 +438,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     override fun onDetachedFromWindow() {
         cancelStroke()
         endObjectGesture()
+        taps.cancel()
+        if(session.onRegion===updateRegion) session.onRegion=null
         if (session.onChange===updateTiles) session.onChange=null
         if(session.onPage===pageChanged) { session.onPage=null; session.onFailure=null }
         removeCallbacks(clearFocusBox)
@@ -590,7 +627,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private fun start(e:MotionEvent,i:Int,stylus:Boolean) {
         if (session.state.value.error!=null) return
         if (session.state.value.loading && (session.pdf==null || brush.erase ||
-            e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER || e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY!=0)) return
+            e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER || e.buttonState and SIDE_KEYS!=0)) return
         val p=cam.world(e.getX(i),e.getY(i))
         if(session.pdf!=null && visible.none { it.contains(p) }) return
         active=e.getPointerId(i)
@@ -598,52 +635,50 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         isPen=stylus
         started=e.eventTime
         eraser=brush.erase || e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER ||
-            e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
+            e.buttonState and SIDE_KEYS != 0
         if (!eraser) {
-            val opacity=brush.opacity*(when(brush.pen) {
-                Pen.MARKER -> .33f
-                Pen.PENCIL -> .68f
-                else -> 1f
-            })
-            val tip=Tip(brush.pen,(brush.argb and 0xffffff) or ((255*opacity).roundToInt() shl 24),
-                (brush.width * (if (session.pdf!=null) .65f else 1f) *
-                    (if (brush.pen==Pen.MARKER) 5f else 1f)).coerceAtLeast(.01f))
             val origin=cam.world(0f,0f)
-            live=Ribbon(tip,origin.x,origin.y,cam.scale)
+            live=Ribbon(brush.tip(session.pdf!=null),origin.x,origin.y,cam.scale)
+        } else {
+            rubber=brush.rubber
+            preview.reset()
+            preview.fillType=Path.FillType.EVEN_ODD
         }
         requestUnbufferedDispatch(e)
         sample(e,i)
     }
     private fun append(x:Float,y:Float,p:Float,time:Long,final:Boolean) {
+        if(active<0 || !x.isFinite() || !y.isFinite()) return
         cursorX=x; cursorY=y
         val target=cam.world(x,y)
         val prev=last ?: target
-        val smooth=if (final || eraser) 0f else options.smooth
-        val dot=Dot(target.x+(prev.x-target.x)*smooth,target.y+(prev.y-target.y)*smooth,
-            if (isPen && p.isFinite()) p.coerceIn(.02f,1f) else .6f,
+        val raw=Dot(target.x,target.y,Nib.pressure(p,isPen,final,last),
             (time-started).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt())
+        val dot=if(eraser) raw else Nib.sample(raw,last,points.getOrNull(points.lastIndex-1),options.smooth,final)
         if (eraser) {
-            val radius=penRadius/cam.scale
-            fun erase(part:Space,a:Dot,b:Dot) {
-                part.query(Box.between(a,b).expand(radius)).forEach {
-                    if(it.id !in hidden && it.hit(a,b,radius)) {
-                        hidden.add(it.id)
-                        history.dirty(it.bounds)
-                        base.invalidate()
-                    }
-                }
+            if(last!=null && !final && hypot(prev.x-dot.x,prev.y-dot.y)*cam.scale<.5) return
+            if(points.isEmpty()) preview.moveTo(x,y)
+            else if(rubber.mode==EraseMode.RECT) {
+                val u=cam.sx(points.first().x);val v=cam.sy(points.first().y)
+                preview.rewind()
+                preview.addRect(min(u,x),min(v,y),max(u,x),max(v,y),Path.Direction.CW)
+                if(points.size>1) points.removeAt(1)
+            } else preview.lineTo(x,y)
+            if(points.size>4096) {
+                cancelStroke()
+                onError("擦除轨迹过长，请分次擦除")
+                return
             }
-            if(session.pdf==null) erase(session.space,prev,dot)
-            else for(f in visible) session.ink(f.page)?.let { erase(it,f.local(prev),f.local(dot)) }
+            points.add(dot)
         } else {
             if (last!=null && hypot(prev.x-dot.x,prev.y-dot.y)*cam.scale<.15) return
             points.add(dot)
-            live?.append(dot)
+            live?.let { it.append(dot,it.tip.sizeAt(points,points.lastIndex,false)) }
             if (points.size==InkCodec.LIMIT) {
                 val ribbon=requireNotNull(live)
                 collectInk(ribbon.tip)
                 points=arrayListOf(dot)
-                live=Ribbon(ribbon.tip,cam.world(0f,0f).x,cam.world(0f,0f).y,cam.scale).also { it.append(dot) }
+                live=Ribbon(ribbon.tip,cam.world(0f,0f).x,cam.world(0f,0f).y,cam.scale).also { it.append(dot,it.tip.sizeAt(points,0,false)) }
             }
         }
         last=dot
@@ -659,7 +694,13 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         else for(f in visible) for(part in f.split(points)) fragments.add(f.page to Stroke(uid(),tip,part))
     }
     private fun finish() {
-        if (eraser) session.erase(hidden)
+        if(active<0) return
+        if (eraser && points.isNotEmpty()) {
+            val radius=penRadius/cam.scale
+            val tools=if(session.pdf==null) mapOf(0 to VectorEraser(rubber,points,radius))
+                else visible.associate { f -> f.page to VectorEraser(rubber,points.map(f::local),radius) }
+            session.cut(tools,onError)
+        }
         else if(points.isNotEmpty()) {
             collectInk(requireNotNull(live).tip)
             if(fragments.isNotEmpty()) session.drawPdf(fragments.toList())
@@ -680,7 +721,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         last=null
         points=ArrayList()
         live=null
-        if(session.pdf!=null && isAttachedToWindow) layoutPages()
+        if(session.pdf!=null && isAttachedToWindow && !session.cutting) layoutPages()
         overlay.invalidate()
     }
     private fun navigation(e:MotionEvent,move:Boolean) {
@@ -716,12 +757,46 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         if (!::cam.isInitialized) return true
-        if(exporting) { textSelection.cancelPointer(); exportTouch(e); return true }
-        if(e.actionMasked==MotionEvent.ACTION_DOWN) session.interruptSeek()
+        if(session.cutting) { taps.cancel();return true }
+        if(exporting) { taps.cancel();textSelection.cancelPointer(); exportTouch(e); return true }
+        if(e.actionMasked==MotionEvent.ACTION_DOWN) {
+            session.interruptSeek()
+            if(active>=0) cancelStroke()
+            ignoreUntilUp=false
+        }
         val i=e.actionIndex
         val tool=e.getToolType(i)
         val stylus=tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER
-        if(session.pdf!=null && !selecting && !brush.lasso && active<0) {
+        val cancelled=e.actionMasked==MotionEvent.ACTION_CANCEL ||
+            (Build.VERSION.SDK_INT>=33 && e.flags and MotionEvent.FLAG_CANCELED!=0)
+        if(!stylus && e.actionMasked==MotionEvent.ACTION_DOWN && lastPen!=0L &&
+            e.eventTime-lastPen in 0L..250L) {
+            taps.cancel()
+            ignoreUntilUp=true
+            pan=false
+            return true
+        }
+        if(!stylus && ignoreUntilUp && active<0 && e.actionMasked!=MotionEvent.ACTION_DOWN && !cancelled) {
+            if(e.actionMasked==MotionEvent.ACTION_UP) parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+        }
+        val chord=taps.feed(e,options.gestures && !selecting && !stylus && !(active>=0 && isPen))
+        if(chord in 2..3) {
+            cancelStroke()
+            pan=false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            session.history(chord==2)
+            return true
+        }
+        if(cancelled && active>=0 && (e.actionMasked==MotionEvent.ACTION_CANCEL || e.getPointerId(i)==active)) {
+            cancelStroke()
+            ignoreUntilUp=true
+            pan=false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+        }
+        if(session.pdf!=null && !selecting && !brush.lasso && active<0 && !brush.erase &&
+            tool!=MotionEvent.TOOL_TYPE_ERASER && e.buttonState and SIDE_KEYS==0) {
             val eligible=brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER)
             if(textSelection.touch(e,cam,visible,eligible)) { pan=false;return true }
         }
@@ -762,7 +837,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if (active>=0) {
                     val index=e.findPointerIndex(active)
                     if (index>=0) sample(e,index) else cancelStroke()
-                } else if (!ignoreUntilUp && pan) navigation(e,true)
+                } else if (!ignoreUntilUp && pan && !taps.waiting) navigation(e,true)
             }
             MotionEvent.ACTION_POINTER_UP,MotionEvent.ACTION_UP -> {
                 if (e.getPointerId(i)==active) {
@@ -780,6 +855,13 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             MotionEvent.ACTION_CANCEL -> { cancelStroke(); pan=false; ignoreUntilUp=true }
         }
         return true
+    }
+    override fun onHoverEvent(event:MotionEvent):Boolean {
+        if(event.getToolType(0)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER) {
+            lastPen=event.eventTime
+            taps.cancel()
+        }
+        return super.onHoverEvent(event)
     }
     override fun onGenericMotionEvent(event:MotionEvent):Boolean {
         if(exporting) return true

@@ -57,3 +57,17 @@ with tempfile.TemporaryDirectory() as folder:
             assert highlighted > 600, (i, highlighted)
             assert upright.getpixel((62, 55))[:3] == (255, 255, 255)
             print(f"PASS text selection rotation={90*i}, highlighted pixels={highlighted}, text unchanged")
+
+# Same partially erased marker, clipped at both ends and exported without the old path.
+cut = copy.parent / "cut.pdf"
+with tempfile.TemporaryDirectory() as folder:
+    run(["pdftoppm", "-r", "144", "-singlefile", "-png", str(cut), folder+"/cut"], check=True)
+    with Image.open(copy.parent/"cut.png") as png, Image.open(Path(folder)/"cut.png") as pdf:
+        assert png.size == pdf.size == (1024, 1024)
+        for image in (png, pdf):
+            for x, y in [(512, 512), (560, 512), (512, 200)]:
+                assert min(image.getpixel((x, y))[:3]) >= 250
+            for x, y in [(1, 512), (440, 512), (584, 512), (1022, 512), (512, 600)]:
+                r, g, b = image.getpixel((x, y))[:3]
+                assert 165 <= r <= 172 and r == g and b >= 250, (x, y, r, g, b)
+        print("PASS cut marker PNG / PDF: transparent hole, both edges and alpha")

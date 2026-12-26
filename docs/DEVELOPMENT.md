@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 0.10.0 构建与回归
+
+先运行 `./check-env.sh` 和 `./build.sh test`。不要同时在同一构建目录运行不同版本的 Kotlin 编译任务。局部调试可执行 `./gradlew :core:test :app:testDebugUnitTest --tests 'cn.mojing.CutTest' --tests 'cn.mojing.GestureTest'`。提交前执行 `./build.sh full`，由 Poppler 和 Pillow 对比切割后的透明孔洞、边缘与叠色。进程恢复检查使用已提交切割与未提交撤销，源码样本见 ProcessRecoveryTest。独立调试设备和原版签名升级设备应隔离。见[验证记录](验证记录.md#笔触与橡皮回归)。
+
 在仓库根目录运行。新对话先看 [AGENTS.md](../AGENTS.md) 和 [项目状态](PROJECT_STATUS.md)，无需读完整历史。
 
 ```bash

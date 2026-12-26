@@ -82,7 +82,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                     val paint=Paint(Paint.ANTI_ALIAS_FLAG)
                     ink(id,area) { stroke ->
                         val ribbon=Ribbon(stroke.tip,area.l,area.t,size.scale)
-                        stroke.points.forEach(ribbon::append)
+                        ribbon.load(stroke)
                         ribbon.draw(canvas,paint)
                     }
                     temp.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }

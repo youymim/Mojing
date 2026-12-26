@@ -90,6 +90,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
+    var eraserDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     var papers by remember { mutableStateOf(false) }
     fun show(n:Int) {
@@ -204,7 +205,11 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                             }
                         }
                     }
-                    Tool(Glyph.ERASER,"整笔擦除",brush.erase){ vm.brush.value=brush.copy(hand=false,erase=true) }
+                    Tool(Glyph.ERASER,brush.rubber.mode.label+"擦除",brush.erase) {
+                        if(brush.erase) eraserDialog=true
+                        else vm.brush.value=brush.copy(hand=false,erase=true)
+                    }
+                    if(brush.erase) TextButton({ eraserDialog=true }) { Text("橡皮设置") }
                     Separator()
                     swatches.forEachIndexed { i,argb ->
                         Box(Modifier.size(38.dp).clip(CircleShape).semantics { contentDescription=
@@ -349,6 +354,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     if(managing && active.pdf==null) LayerPanel(active){managing=false}
     if(choose) PartnerDialog(vm,s.doc,side?.doc){choose=false;show(0)}
     if(excerpts) ExcerptsDialog(vm,s,side){excerpts=false;show(0)}
+    if(eraserDialog) EraserDialog(brush.rubber,{ eraserDialog=false }) {
+        vm.brush.value=brush.copy(rubber=it,erase=true,hand=false,lasso=false)
+        eraserDialog=false
+    }
     if (dialog) Settings(vm,brush,o){dialog=false}
     if(outline) OutlinePanel(s) { outline=false }
     if(annotations) Annotations(s,hiddenPdf!=s.doc.id) { annotations=false }
@@ -394,9 +403,12 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var w by remember {mutableFloatStateOf(b.width)}
     var a by remember {mutableFloatStateOf(b.opacity)}
     var smooth by remember {mutableFloatStateOf(o.smooth)}
+    var shortcuts by remember { mutableStateOf(o.gestures) }
     var finger by remember {mutableStateOf(o.finger)}
     AlertDialog(onDismissRequest=dismiss,title={Text("笔触与输入")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            PenPreview(b.copy(argb=(color.toIntOrNull(16) ?: b.argb) or 0xff000000.toInt(),width=w,opacity=a),smooth)
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(color,{color=it.filter { c -> c.digitToIntOrNull(16)!=null }.take(6)},
                 label={Text("颜色 · RGB 十六进制")},prefix={ Text("#") },singleLine=true,shape=shape)
             Spacer(Modifier.height(12.dp))
@@ -410,10 +422,14 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Text("允许单指书写",Modifier.weight(1f))
                 Switch(finger,{finger=it})
             }
-            Text("默认单指移动、双指缩放。按住系统识别的笔侧键可临时整笔擦除。",fontSize=13.sp,color=colors.onSurfaceVariant)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("双指轻点撤销，三指轻点重做",Modifier.weight(1f))
+                Switch(shortcuts,{shortcuts=it})
+            }
+            Text("双指移动或缩放。落笔时按住笔侧键，或使用笔尾，可临时使用当前橡皮。",fontSize=13.sp,color=colors.onSurfaceVariant)
         }
     },confirmButton={TextButton({
         vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,erase=false,hand=false,lasso=false)
-        vm.finger(finger);vm.smooth(smooth);dismiss()
+        vm.finger(finger);vm.smooth(smooth);vm.gestures(shortcuts);dismiss()
     },enabled=color.length==6){Text("应用")}},dismissButton={TextButton(dismiss){Text("取消")}})
 }

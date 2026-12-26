@@ -89,7 +89,7 @@ class InkLasso(
                     }
                     val preview=value?.strokes?.map { s ->
                         ensureActive()
-                        Ribbon(s.tip,origin.x,origin.y,scale).also { r->s.points.forEach(r::append) }
+                        Ribbon(s.tip,origin.x,origin.y,scale).load(s)
                     }.orEmpty()
                     value to preview
                 }

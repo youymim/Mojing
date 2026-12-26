@@ -38,18 +38,35 @@ class Lasso(private val ring:List<Dot>) {
         return odd
     }
 
+    private fun crosses(segment:Edge):Boolean {
+        if(bounds.touches(segment.box)) {
+            for(bin in bucket(segment.box.t)..bucket(segment.box.b)) {
+                for(edge in buckets[bin]) if(segment.intersects(edge)) return true
+            }
+        }
+        return false
+    }
     fun selects(stroke:Stroke):Boolean {
         if(!bounds.touches(stroke.bounds)) return false
+        if(stroke.contours.isNotEmpty()) {
+            var within=false
+            for(path in stroke.contours) {
+                if(Lasso(path).inside(ring.first())) within=!within
+                if(inside(path.first())) return true
+                var a=path.last()
+                for(p in path) {
+                    if(crosses(Edge(a,p))) return true
+                    a=p
+                }
+            }
+            return within
+        }
         var last=stroke.points.first()
         if(inside(last)) return true
         for(i in 1 until stroke.points.size) {
             val point=stroke.points[i]
             val segment=Edge(last,point)
-            if(bounds.touches(segment.box)) {
-                for(bin in bucket(segment.box.t)..bucket(segment.box.b)) {
-                    for(edge in buckets[bin]) if(segment.intersects(edge)) return true
-                }
-            }
+            if(crosses(segment)) return true
             last=point
         }
         return false
@@ -75,10 +92,12 @@ class InkGroup(val strokes:List<Stroke>) {
         return InkGroup(strokes.map { stroke ->
             val width=(stroke.tip.width*scale).toFloat()
             require(width in .005f..10000f) { "超出笔宽范围，请调整缩放比例" }
-            Stroke(id(),stroke.tip.copy(width=width),stroke.points.map { p ->
+            fun move(p:Dot):Dot {
                 val x=p.x-cx; val y=p.y-cy
-                p.copy(x=(cx+dx)+x*u-y*v,y=(cy+dy)+x*v+y*u)
-            })
+                return p.copy(x=(cx+dx)+x*u-y*v,y=(cy+dy)+x*v+y*u)
+            }
+            Stroke(id(),stroke.tip.copy(width=width),stroke.points.map(::move),
+                stroke.contours.map { it.map(::move) })
         })
     }
 }

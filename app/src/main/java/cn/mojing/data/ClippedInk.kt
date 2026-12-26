@@ -2,6 +2,7 @@ package cn.mojing.data
 
 import cn.mojing.core.Box
 import cn.mojing.core.Stroke
+import cn.mojing.core.sizeAt
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import kotlin.math.*
 
@@ -37,13 +38,18 @@ internal fun PDPageContentStream.drawClippedInk(stroke:Stroke,area:Box) {
         for(i in 1 until path.size) lineTo(path[i].x.toFloat(),path[i].y.toFloat())
         closePath()
     }
+    if(stroke.contours.isNotEmpty()) {
+        for(ring in stroke.contours) polygon(ring.map { Point(it.x-area.l,it.y-area.t) })
+        fillEvenOdd()
+        return
+    }
     var x=0.0
     var y=0.0
     var radius=0.0
-    for(p in stroke.points) {
+    for((i,p) in stroke.points.withIndex()) {
         val u=p.x-area.l
         val v=p.y-area.t
-        val r=stroke.tip.diameter(p.pressure)*.5
+        val r=stroke.tip.sizeAt(stroke.points,i)*.5
         val dx=u-x
         val dy=v-y
         val len=hypot(dx,dy)

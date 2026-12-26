@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=6
+    private val version=7
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -155,7 +155,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                             val ids=e.ids.toByteArray()
                             writeInt(ids.size);write(ids)
                             val prior=e.priorIds.toByteArray()
-                            writeInt(prior.size);write(prior);writeUTF(e.layer)
+                            writeInt(prior.size);write(prior);writeUTF(e.layer);writeBoolean(e.cut)
                             seq=e.seq
                         }
                     }
@@ -312,7 +312,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val oldStroke=key()
                     val pageNo=index(pages)
                     val visible=readBoolean()
-                    val blob=bytes(InkCodec.LIMIT*24+22)
+                    val blob=bytes(InkCodec.MAX_BYTES)
                     val stroke=InkCodec.decode(uid(),blob)
                     require(stroke.tip.mark==null || (kind==Kind.PDF && format>=6))
                     val layer=layerKey()
@@ -331,16 +331,19 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val prior=if(format==1) emptyList() else bytes(2000*81).decodeToString()
                         .let { if(it.isEmpty()) emptyList() else it.split(',') }
                     val layer=layerKey()
+                    val cut=format>=7 && readBoolean()
                     val across=format>=5 && kind==Kind.PDF
                     val limit=if(!draw || across) 56000 else if(format==1) 1 else 2000
-                    require(ids.size<=limit && (prior.isEmpty() || (draw && prior.size==ids.size)))
+                    if(cut) require(draw && prior.size in ids.size..2000)
+                    else require(prior.isEmpty() || (draw && prior.size==ids.size))
+                    require(ids.size<=limit)
                     require((ids+prior).distinct().size==ids.size+prior.size)
                     fun remap(list:List<String>)=list.joinToString(",") {
                         val pair=strokes.getValue(it)
                         require((pair.second==p || across) && pair.third==layer)
                         pair.first
                     }
-                    dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer))
+                    dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer,cut=cut))
                 }
             }
         }
