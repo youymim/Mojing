@@ -1,12 +1,14 @@
 # 墨境｜开发交接与下一步
 
-**仅维护原版 cn.mojing。0.8.0 增加连续阅读和页面导航，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
+**仅维护原版 cn.mojing。0.9.0 增加 PDF 原页文字与可编辑标记，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
-[下载原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
+[下载原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
+
+[历史原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
 
 [工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 对应历史原版 0.8.0（8）。原版 7 → 8 在隔离 Android 10 模拟器覆盖安装成功，Room v5 → v6 的合成画布样本保持一致。独立调试模拟器通过双栏强停重开。见[原始证据和复现步骤](验证记录.md#原版覆盖安装复测)。真机升级、系统重启和性能仍须单独复验。
 
-**0.9.0 候选版（10）** 已接入原页选字、目录、文字批注和双栏文字摘录。签名、验签和发布待完成。发布前以 0.8.1（9）原版核验升级，保留旧包。参见[本版验证](验证记录.md#原页文字回归)和[持续清单](ROADMAP_STATUS.md)。
+**[0.9.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.9.0)（10）已发布**。签名源码 [53b5214](https://github.com/youymim/Mojing/commit/53b5214f82b48b74418069dcc9fc5c6c213f7e45)，Room v7、归档 v6。见[签名与发布核验](验证记录.md#文字版发布核验)。后续以 0.9.0 为升级基线，按[0.10.0 任务](prompts/0.10.0.md)开发专业笔触、橡皮擦与多指手势，版本码至少 11。保留前版设备验收项。
 
 - 滚动路径依次检查 SheetView.layoutPages、Session.requestPdf 和 PdfTiles.plan。保留页内锚点和矢量数据，勿按固定纸张尺寸优化。重测时同时记录重载次数、帧耗时、峰值内存和实际手势表现。
 - Room 与归档变更见第 5 节。开发版的 debug 签名不兼容已发布原版。不得为安装调试包而卸载原版或清库。
@@ -20,12 +22,12 @@
 | 用途 | 入口 |
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
-| 复现已发布版本 | [v0.8.1 发布页](https://github.com/youymim/Mojing/releases/tag/v0.8.1) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.8.1.zip) |
+| 复现已发布版本 | [v0.9.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.9.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/refs/tags/v0.9.0.zip) |
 | 历史预览版 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
-以 `v0.8.1` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
+以 `v0.9.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
 
 ## 3. 产品约束
 

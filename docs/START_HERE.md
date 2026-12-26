@@ -2,7 +2,7 @@
 
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
-**0.9.0 候选版（10）** 已接入原页选字、目录、文字批注和双栏文字摘录。签名、验签和发布待完成。发布前以 0.8.1（9）原版核验升级，保留旧包。参见[本版验证](验证记录.md#原页文字回归)和[持续清单](ROADMAP_STATUS.md)。
+**[0.9.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.9.0)（10）已发布**。签名源码 [53b5214](https://github.com/youymim/Mojing/commit/53b5214f82b48b74418069dcc9fc5c6c213f7e45)，Room v7、归档 v6。见[签名与发布核验](验证记录.md#文字版发布核验)。后续以 0.9.0 为升级基线，按[0.10.0 任务](prompts/0.10.0.md)开发专业笔触、橡皮擦与多指手势，版本码至少 11。保留前版设备验收项。
 
 > 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
 
@@ -14,7 +14,13 @@
 
 [首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。该版已由 0.8.0 接续。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
-## 0.8.1 接手入口
+## 0.9.0 接手入口
+
+[下载原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
+
+[签名工作流](https://github.com/youymim/Mojing/actions/runs/50825374169) 由 youymim 本人审批。已核对原版 9 → 10 版本递增、证书、权限、16 KiB 对齐、源码和长期下载摘要。Android 10 隔离模拟器[覆盖安装与重开](验证记录.md#文字版发布核验)通过。真机安装前保留旧版备份。新版归档可读 v1 至 v5，写出 v6。见[持续清单](ROADMAP_STATUS.md)和[设备复核](验收场景.md)。
+
+## 0.8.1 历史进度
 
 [工作流 50651829514](https://github.com/youymim/Mojing/actions/runs/50651829514) 已完成持有人审批和签名。Room v6、归档 v5 不变。原版 8 → 9 的隔离模拟器升级结果见[验证记录](验证记录.md#原版签名与升级)。
 
@@ -40,6 +46,7 @@
 
 | 已发布 APK | 包名 | versionCode | 构建参数 | 签名证书 SHA-256 |
 |---|---|---|---|---|
+| [墨境 0.9.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) | cn.mojing | 10 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.8.1](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) | cn.mojing | 9 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.8.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) | cn.mojing | 8 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.7.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.7.0.apk) | cn.mojing | 7 | 完全省略 mojingParallel | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |

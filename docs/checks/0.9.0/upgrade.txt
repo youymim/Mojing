@@ -1,0 +1,16 @@
+Android booted
+29
+Success
+versionCode=9 minSdk=29 targetSdk=35
+versionName=0.8.1
+firstInstallTime=2026-12-26 11:45:58
+Starting: Intent { cmp=cn.mojing/.MainActivity }
+Room 6
+Success
+versionCode=10 minSdk=29 targetSdk=35
+versionName=0.9.0
+firstInstallTime=2026-12-26 11:45:58
+Starting: Intent { cmp=cn.mojing/.MainActivity }
+Room 7
+Starting: Intent { cmp=cn.mojing/.MainActivity }
+PASS upgrade and reopen

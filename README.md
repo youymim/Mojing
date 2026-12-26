@@ -4,9 +4,13 @@
 
 **仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-**0.9.0 候选版** 正在验证，下面保留最近已发布原版。
+[下载原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
 
-[下载原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
+**0.9.0 原版测试版** · 版本码 10 · [原页选字、检索与文字批注](#当前功能) · [签名与发布核验](docs/验证记录.md#文字版发布核验) · [操作说明](docs/联动与备份.md)
+
+APK SHA-256 为 `788ac7bbd744c1d0fbb1cbeda06d010e56828a394724d8b4730187c28da27ceb`。
+
+[历史原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
 
 [历史原版 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [0.8.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/64ce09a89c07e53c84d2b391d96c7c56d81c8545.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.0)
 
@@ -16,7 +20,7 @@
 | --- | --- |
 | ![资料库中的新建笔记、新建画布和导入 PDF 入口](docs/images/home.png) | ![套索选中三笔后可复制、旋转、缩放及删除](docs/images/lasso.png) |
 
-**0.8.1 测试版**　连续滚动时优先加载可见页，减少批注重复读取和预取重绘。PDF 分块缓存根据分栏宽度调整，减少大段空白行的内存占用。重开文档时直接显示加载提示。小米平板上的流畅性和手写体验仍待验证。[签名与升级检查](docs/验证记录.md#原版签名与升级) · [分块与启动复测](docs/验证记录.md#空白行压缩与双栏启动复测)
+**0.8.1 历史版本**　连续滚动时优先加载可见页，减少批注重复读取和预取重绘。PDF 分块缓存根据分栏宽度调整，减少大段空白行的内存占用。重开文档时直接显示加载提示。小米平板上的流畅性和手写体验仍待验证。[签名与升级检查](docs/验证记录.md#原版签名与升级) · [分块与启动复测](docs/验证记录.md#空白行压缩与双栏启动复测)
 
 ## 0.8.0 · 连续阅读与页面导航
 
@@ -30,7 +34,7 @@
 
 ## 下载安装
 
-1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。原版 0.8.0 → 0.8.1 已在[隔离 Android 10 模拟器](docs/验证记录.md#原版签名与升级)完成覆盖安装，保留测试画布的笔迹、书签和视口。小米真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
+1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。原版 0.8.1 → 0.9.0 已在[隔离 Android 10 模拟器](docs/验证记录.md#文字版发布核验)完成覆盖安装，强停重开后测试画布的笔迹、书签、视口和编辑记录保持一致。小米真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
 2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。原版从 0.6.0 开始支持画布选区导出。
 3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，在原版恢复副本并核对。请勿降级或清空数据。
 
@@ -46,7 +50,7 @@ APK 的 SHA-256 见 [校验清单](https://github.com/youymim/Mojing/blob/downlo
 
 升级前请保留旧版备份。0.9.0 可读取 v1 至 v5 归档，新写出的 v6 需要 0.9.0 或更新版本。
 
-| 使用场景 | 0.9.0 工程 |
+| 使用场景 | 0.9.0 测试版 |
 | --- | --- |
 | 手写推导 | 钢笔、圆珠笔、铅笔、荧光笔，压感、颜色、粗细、透明度、平滑度，整笔擦除、撤销和重做 |
 | 读教材 | 本地导入未加密 PDF，分块显示、连续及分页阅读、跳页、缩略图、页面书签、缩放，目录、原页选字、查找与复制、文字标记与批注筛选，隐藏批注，另存带笔迹的 PDF |
