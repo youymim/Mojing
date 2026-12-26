@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=7
+    private val version=8
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -303,6 +303,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     dao.putMark(PdfMark(id,source,name,Pose(readDouble(),readDouble(),readDouble()),archived))
                 }
             }
+            val objects=hashMapOf<java.util.UUID,java.util.UUID>()
             val strokes=hashMapOf<String,Triple<String,Int,String>>()
             while (true) {
                 job.ensureActive()
@@ -313,11 +314,15 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val pageNo=index(pages)
                     val visible=readBoolean()
                     val blob=bytes(InkCodec.MAX_BYTES)
-                    val stroke=InkCodec.decode(uid(),blob)
+                    val decoded=InkCodec.decode(uid(),blob)
+                    val stroke=decoded.figure?.let { f ->
+                        require(format>=8)
+                        decoded.copy(figure=f.copy(id=objects.getOrPut(f.id) { java.util.UUID.randomUUID() }))
+                    } ?: decoded
                     require(stroke.tip.mark==null || (kind==Kind.PDF && format>=6))
                     val layer=layerKey()
                     require(strokes.put(oldStroke,Triple(stroke.id,pageNo,layer))==null)
-                    dao.insertStroke(InkRow(stroke.id,id,pageNo,stroke.bounds,blob,visible,layer))
+                    dao.insertStroke(InkRow(stroke.id,id,pageNo,stroke.bounds,if(stroke===decoded) blob else InkCodec.encode(stroke),visible,layer))
                 }
             }
             while (true) {

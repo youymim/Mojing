@@ -110,7 +110,12 @@ class InkLasso(
         task.start()
     }
     private fun transform(g:InkGroup,x:Double,y:Double,k:Double,degrees:Double,paste:Boolean) {
-        compute(true,if(paste) null else g) { g.transform(x,y,k,degrees,::uid) }
+        compute(true,if(paste) null else g) {
+            val moved=g.transform(x,y,k,degrees,::uid)
+            if(!paste) moved else InkGroup(moved.strokes.map { s ->
+                s.figure?.let { s.copy(figure=it.copy(id=java.util.UUID.randomUUID())) } ?: s
+            })
+        }
     }
     fun adjust(scale:Double=1.0,degrees:Double=0.0) {
         val target=copy() ?: return

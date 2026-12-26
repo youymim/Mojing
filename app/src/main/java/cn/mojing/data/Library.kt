@@ -67,7 +67,8 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
         "0202"->MarkStyle.STRIKE
         else->null
     }
-    val label get()=style?.label ?: if(kind=="0103" || kind=="0303") "荧光笔" else "手写"
+    val label get()=style?.label ?: if(kind.startsWith("04")) "图形"
+        else if(kind=="0103" || kind=="0303") "荧光笔" else "手写"
     val color get()=rgb.toInt(16) or 0xff000000.toInt()
 }
 
@@ -94,6 +95,11 @@ abstract class Catalog {
         SELECT lower(hex(randomblob(16))),doc,page,l,t,r,b,data,1,:target FROM strokes
         WHERE doc=:doc AND layer=:source AND visible=1 ORDER BY rowid""")
     protected abstract suspend fun copyInk(doc:String,source:String,target:String)
+    @Query("""SELECT * FROM strokes WHERE doc=:doc AND layer=:target AND hex(substr(data,5,1))='04'
+        AND id>:after ORDER BY id LIMIT 128""")
+    protected abstract suspend fun copiedFigures(doc:String,target:String,after:String):List<InkRow>
+    @Query("UPDATE strokes SET data=:data WHERE id=:id")
+    protected abstract suspend fun setData(id:String,data:ByteArray)
     @Transaction
     open suspend fun changeLayers(doc:String,stack:List<Layer>,source:String?) {
         validateLayers(doc,stack)
@@ -104,6 +110,16 @@ abstract class Catalog {
             val dest=stack.single { it.active }.id
             require(old.any { it.id==source } && old.none { it.id==dest })
             copyInk(doc,source,dest)
+            var after=""
+            while(true) {
+                val batch=copiedFigures(doc,dest,after)
+                if(batch.isEmpty()) break
+                for(row in batch) {
+                    val s=InkCodec.decode(row.id,row.data)
+                    setData(row.id,InkCodec.encode(s.copy(figure=requireNotNull(s.figure).copy(id=UUID.randomUUID()))))
+                }
+                after=batch.last().id
+            }
         }
         putLayers(stack)
     }
@@ -208,6 +224,16 @@ abstract class Catalog {
     }
     private suspend fun setPdf(doc:String,ids:String,show:Boolean) {
         ids.split(',').chunked(400).forEach { check(pdfVisibility(doc,it,show)==it.size) { "批注记录不完整" } }
+    }
+    /** Store both steps atomically. The first undo reveals the original hand-drawn stroke. */
+    @Transaction
+    open suspend fun recordFigure(pdf:Boolean,op:Edit,row:InkRow,raw:InkRow?) {
+        if(logged(op.token)) return
+        if(raw!=null) {
+            val draw=op.copy(token=uid(),ids=raw.id,priorIds="",cut=false)
+            if(pdf) recordPdf(draw,listOf(raw)) else record(draw,raw)
+        }
+        if(pdf) recordPdf(op,listOf(row)) else recordGroup(op,listOf(row))
     }
     @Transaction
     open suspend fun recordPdf(e:Edit,rows:List<InkRow>) {

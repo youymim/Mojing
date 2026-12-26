@@ -96,7 +96,9 @@ class InkGroup(val strokes:List<Stroke>) {
                 val x=p.x-cx; val y=p.y-cy
                 return p.copy(x=(cx+dx)+x*u-y*v,y=(cy+dy)+x*v+y*u)
             }
-            Stroke(id(),stroke.tip.copy(width=width),stroke.points.map(::move),
+            val tip=stroke.tip.copy(width=width)
+            stroke.figure?.let { it.transformed(move(it.center),scale,rad).stroke(id(),tip) }
+                ?: Stroke(id(),tip,stroke.points.map(::move),
                 stroke.contours.map { it.map(::move) })
         })
     }

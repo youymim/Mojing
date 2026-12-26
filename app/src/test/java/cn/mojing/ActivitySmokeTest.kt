@@ -93,6 +93,19 @@ class ActivitySmokeTest {
         settle { vm.session.value?.state?.value?.busy==false }
         ui.runOnIdle { assertEquals(1,vm.session.value?.space?.size) }
         capture("editor")
+        ui.onNodeWithText("图形").performClick()
+        ui.onNodeWithText("停笔识别").assertExists()
+        ui.onNodeWithText("椭圆").performClick()
+        settle { root.sheet()?.brush?.shape==ShapeKind.ELLIPSE }
+        gesture(-130 to -60,0 to 20,130 to 60)
+        val ellipse=vm.session.value!!.space.query(Box(-200.0,-100.0,200.0,100.0)).last()
+        assertEquals(ShapeKind.ELLIPSE,ellipse.figure?.kind)
+        capture("shape")
+        ui.onNodeWithText("✓ 椭圆").performClick()
+        ui.onNodeWithText("返回手写").performClick()
+        settle { root.sheet()?.brush?.shape==null }
+        ui.onNodeWithContentDescription("撤销").performClick()
+        settle { vm.session.value!!.space.size==1 && !vm.session.value!!.state.value.busy }
         ui.onNodeWithText("框选导出").performClick()
         ui.onNodeWithText("存为 PNG").assertIsNotEnabled()
         gesture(120 to 70,-120 to -70,cancel=true)

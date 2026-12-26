@@ -79,11 +79,13 @@
 
 **数据安全约束**
 
+图形由 core/Figure、ShapeFit、Guides 和 editor/ShapeTool、SheetView 实现。InkCodec v4 固定 86 字节，头部类型按 ShapeKind 顺序解释，请只在枚举末尾追加。UUID、中心、半长宽、弧度与三角形顶点比例还原控制点，Stroke.bounds 为含笔宽的索引边界。图形版本沿用 strokes 表，无 Room 列变更。Session.commitFigure 和 Catalog.recordFigure 将手绘与替换写入同一事务，cut 配对保持层序。套索变换保留对象 UUID，粘贴和复制图层生成新 UUID，Archive v8 在每份文档内跨历史版本一致重映射。后续混合编辑需区分对象、笔迹版本、图层和文档 ID。
+
 InkCodec v3 保留原始采样和动态笔宽标志，切割后还记录可见轮廓，按奇偶规则一次填充，避免半透明交叠加深。cut 为真时，ids 与 priorIds 前段逐一对应，后段为同次完全移除的对象。旧笔迹保留供撤销，记录和回放在单一事务中交换配对对象的 rowid，保持原有绘制顺序。纯删除沿用 draw=false。工程恢复必须同时重映射两组 ID。不要复用隐藏笔迹渲染或导出。
 
 PDF 文字标记以 InkCodec v2 存入 strokes，每行四个角，样式按高亮、下划线、删除线依次编码。避免调整枚举顺序。只在 PDF 中使用。列表取固定头的版本、样式与 RGB，不解码全书笔迹。改色使用 recordPdf 的 priorIds 事务。文字摘录仍以 Excerpt.id 标识对象，归档恢复分配新 ID，另外重映射来源和画布。
 
-1. Room v8，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移及 v4→v5→v6→v7→v8 自动迁移。v8 给 edits 增加 cut，旧记录默认为 false。v7 给 excerpts 增加可空 original、content、coordinates、textHeight。旧图片摘录四列均为空。禁止破坏性清库。归档 v7 兼容 v1 至 v6，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
+1. Room v8，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移及 v4→v5→v6→v7→v8 自动迁移。v8 给 edits 增加 cut，旧记录默认为 false。v7 给 excerpts 增加可空 original、content、coordinates、textHeight。旧图片摘录四列均为空。禁止破坏性清库。归档 v8 兼容 v1 至 v7，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
 2. PDF 坐标使用显示页面左上角为原点的页面点，画布使用世界坐标。保持双精度，最后才转换成局部绘制坐标。不可将屏幕像素存成文档坐标。
 3. 笔迹和编辑记录同事务提交，画布撤销按文档和层隔离。PDF 按文档的 seq 顺序撤销，跨页片段共用一个 Edit，引用的每个 InkRow 保留原页。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
 4. 不覆盖原始 PDF，不在仓库放密钥、用户笔记和私人文档。升级前先备份。新环境生成的调试密钥通常不同，不能保证覆盖安装。不得用卸载或清数据的方式解决签名冲突。

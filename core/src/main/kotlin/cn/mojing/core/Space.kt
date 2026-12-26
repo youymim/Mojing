@@ -29,6 +29,7 @@ class Space {
     private val z = hashMapOf<String,Long>()
     private var next = 0L
     val size get() = data.size
+    operator fun get(id:String)=data[id]
     private inline fun visit(box: Box, block: (Cell)->Unit): Boolean {
         val l = floor(box.l/256).toLong(); val t = floor(box.t/256).toLong()
         val r = floor(box.r/256).toLong(); val b = floor(box.b/256).toLong()

@@ -49,11 +49,11 @@ class GestureTest {
     }
     @After fun done() { s.close();scope.cancel();db.close() }
 
-    private fun send(action:Int,n:Int=1,x:Float=300f,tool:Int=TOOL_TYPE_FINGER,buttons:Int=0,flags:Int=0) {
+    private fun send(action:Int,n:Int=1,x:Float=300f,tool:Int=TOOL_TYPE_FINGER,buttons:Int=0,flags:Int=0,y0:Float=200f) {
         time+=12
         if(action==ACTION_DOWN) down=time
         val props=Array(n) { i->PointerProperties().apply { id=i*3+1;toolType=if(i==0) tool else TOOL_TYPE_FINGER } }
-        val coords=Array(n) { i->PointerCoords().apply { this.x=if(i==0) x else 340f+i*32;y=200f;pressure=.7f } }
+        val coords=Array(n) { i->PointerCoords().apply { this.x=if(i==0) x else 340f+i*32;y=y0;pressure=.7f } }
         val encoded=if(action==ACTION_POINTER_UP || action==ACTION_POINTER_DOWN) action or ((n-1) shl ACTION_POINTER_INDEX_SHIFT) else action
         val e=MotionEvent.obtain(down,time,encoded,n,props,coords,0,buttons,1f,1f,0,0,0,flags)
         view.onTouchEvent(e)
@@ -70,6 +70,99 @@ class GestureTest {
             send(ACTION_UP)
         }
         drain()
+    }
+    private fun all()=s.space.query(Box(-2000.0,-2000.0,2000.0,2000.0))
+    @Test fun holdPreviewUndoRawRedoAndDisable() {
+        view.options=view.options.copy(recognize=true)
+        fun drag(cancel:Boolean=false) {
+            send(ACTION_DOWN,x=120f)
+            for(i in 1..12) send(ACTION_MOVE,x=120+i*12f)
+            shadowOf(Looper.getMainLooper()).idleFor(600,java.util.concurrent.TimeUnit.MILLISECONDS)
+            send(ACTION_MOVE,x=310f)
+            send(if(cancel) ACTION_CANCEL else ACTION_UP,x=310f)
+            drain()
+        }
+        drag(true)
+        assertTrue(all().isEmpty())
+        drag()
+        val line=all().single()
+        assertEquals(ShapeKind.LINE,line.figure?.kind)
+        s.history(true);drain()
+        val original=all().single()
+        assertNull(original.figure)
+        assertTrue(original.tip.dynamic && original.points.size>5)
+        assertTrue(original.bounds.r<line.bounds.r)
+        s.history(false);drain()
+        assertEquals(line,all().single())
+        view.options=view.options.copy(recognize=false)
+        drag()
+        assertNull(all().last().figure)
+    }
+    @Test fun pageLocalDrawingAndEndpointSnap() {
+        val pdf=Document(name="图形页",kind=Kind.PDF,pages=2)
+        val paper=Session(pdf,java.io.File("src/androidTest/assets/rotations.pdf"),db.catalog(),scope,500,300,null)
+        runBlocking { db.catalog().create(pdf) }
+        val shapes=ShapeTool(paper,1f)
+        val cam=Camera(1200,600,2.0,Pose(300.0,150.0))
+        val frames=listOf(Frame(PageId(pdf.id,1),PageSize(500,300),100.0,0.0))
+        fun drag(x:Double,y:Double,snap:Boolean):Figure {
+            val brush=Brush(shape=ShapeKind.ARROW,snap=snap)
+            assertTrue(shapes.begin(cam,frames,Dot(x,y),brush))
+            shapes.update(cam,Dot(x+100,y+4),brush)
+            shapes.finish(cam,brush)
+            shapes.clear()
+            return paper.ink(1)!!.query(Box(0.0,0.0,500.0,300.0)).last().figure!!
+        }
+        val first=drag(240.0,100.0,true)
+        assertEquals(20.0,first.start.x,.001)
+        assertEquals(0.0,first.angle,.001)
+        val second=drag(344.0,104.0,true)
+        assertEquals(first.end.x,second.start.x,.001)
+        assertEquals(first.end.y,second.start.y,.001)
+        val third=drag(448.0,104.0,false)
+        assertEquals(124.0,third.start.x,.001)
+        assertTrue(third.angle>0)
+        assertFalse(shapes.recognize(cam,frames,listOf(Dot(50.0,0.0),Dot(300.0,0.0)),Brush().tip(true),Dot(600.0,0.0)))
+        repeat(400) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if(paper.state.value.busy) Thread.sleep(8)
+        }
+        assertFalse(paper.state.value.busy)
+        runBlocking {
+            val rows=db.catalog().annotations(pdf.id)
+            assertEquals(3,rows.size)
+            assertTrue(rows.all { it.page==1 && it.label=="图形" })
+        }
+        paper.close()
+    }
+    @Test fun controlsColorUndoAndRuler() {
+        fun drag(x:Float,y:Float,u:Float,v:Float) {
+            send(ACTION_DOWN,x=x,y0=y);send(ACTION_MOVE,x=u,y0=v);send(ACTION_UP,x=u,y0=v);drain()
+        }
+        view.brush=Brush(shape=ShapeKind.RECT)
+        drag(120f,100f,240f,200f)
+        val box=all().single().figure!!
+        drag(240f,200f,278f,240f)
+        val wider=all().single().figure!!
+        assertEquals(box.id,wider.id)
+        assertTrue(wider.rx>box.rx && wider.ry>box.ry)
+        drag(199f,66f,300f,170f)
+        assertEquals(Math.PI/2,all().single().figure!!.angle,.01)
+        view.brush=view.brush.copy(width=7f,argb=0xff556677.toInt())
+        view.applyShapeStyle();drain()
+        assertEquals(7f,all().single().tip.width,0f)
+        assertEquals(view.brush.argb,all().single().tip.argb)
+        s.history(true);drain()
+        assertEquals(2.4f,all().single().tip.width,0f)
+        view.brush=Brush(ruler=true)
+        drag(300f,221f,300f,310f)
+        assertEquals(1,all().size)
+        drag(160f,290f,440f,350f)
+        val line=all().last().figure!!
+        assertEquals(0.0,line.angle,.001)
+        drag(463f,310f,290f,369f)
+        drag(300f,170f,310f,355f)
+        assertEquals(Math.PI/2,all().last().figure!!.angle,.001)
     }
     @Test fun chordsAndNavigationDoNotLeakFingerInk() {
         send(ACTION_DOWN);send(ACTION_UP);drain()

@@ -33,6 +33,15 @@ class CutTest {
         Ribbon(s.tip,0.0,0.0,scale.toDouble()).load(s).draw(Canvas(bitmap),Paint(Paint.ANTI_ALIAS_FLAG))
         return bitmap
     }
+    @Test fun rotatedFigureCutCannotRestoreHiddenGeometry()=runBlocking {
+        val s=Figure(ShapeKind.ELLIPSE,Dot(50.0,50.0),38.0,24.0,.6).stroke(uid(),across.tip)
+        val point=s.points.first()
+        val result=VectorEraser(Eraser(EraseMode.LOCAL,5f),listOf(point),6.0).apply(0,listOf(s)).single().after!!
+        assertNull(result.figure)
+        assertTrue(result.contours.isNotEmpty())
+        assertEquals(result,InkCodec.decode(result.id,InkCodec.encode(result)))
+        assertTrue(VectorEraser(Eraser(EraseMode.LOCAL,5f),listOf(point),2.0).apply(0,listOf(result)).isEmpty())
+    }
     @Test fun sweptPressureSamplesAndEdges()=runBlocking {
         val pen=Eraser(EraseMode.LOCAL,5f,true)
         for(trace in listOf(sample,List(61) { Dot(50.0,20.0+it,.4f,it*12) })) {

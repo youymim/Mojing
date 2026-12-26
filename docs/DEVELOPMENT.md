@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 0.11.0 图形回归
+
+先跑 `./gradlew :core:test`，再跑 `./gradlew :app:testDebugUnitTest --tests '*GestureTest' --tests '*ActivitySmokeTest' --tests '*ArchiveTest' --tests '*CutTest'`。完整验证用 `./build.sh full`。ActivitySmokeTest 在 app/build/verification 生成 shape.png。tools/check-export.py 独立栅格化四个方向的 PDF 与画布，检查旋转矩形、椭圆和旧内容。另在隔离设备运行 `./gradlew :app:connectedDebugAndroidTest`。见[复测场景](验收场景.md#0110-设备复核)。
+
 ## 0.10.0 构建与回归
 
 先运行 `./check-env.sh` 和 `./build.sh test`。不要同时在同一构建目录运行不同版本的 Kotlin 编译任务。局部调试可执行 `./gradlew :core:test :app:testDebugUnitTest --tests 'cn.mojing.CutTest' --tests 'cn.mojing.GestureTest'`。提交前执行 `./build.sh full`，由 Poppler 和 Pillow 对比切割后的透明孔洞、边缘与叠色。进程恢复检查使用已提交切割与未提交撤销，源码样本见 ProcessRecoveryTest。独立调试设备和原版签名升级设备应隔离。见[验证记录](验证记录.md#笔触与橡皮回归)。

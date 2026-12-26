@@ -26,6 +26,8 @@ class ProcessRecoveryTest {
     private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L,"原文","改写","50,20,100,20,100,80,50,80",60.0)
     private fun ink(id:String,x:Double)=Stroke(id,Tip(Pen.BALL,0xff174580.toInt(),2f),
         listOf(Dot(x,410.0,.2f),Dot(x+17,431.0,.85f,18)))
+    private val first=Figure(ShapeKind.ELLIPSE,Dot(-7300.0,410.0),20.0,10.0,.7,java.util.UUID(0,12))
+        .stroke("first",Tip(Pen.BALL,0xff174580.toInt(),2f))
     private val current=ink("moved",-7300.0).copy(contours=listOf(
         listOf(Dot(-7300.0,410.0),Dot(-7298.0,410.0),Dot(-7299.0,413.0))))
     private fun row(s:Stroke)=InkRow(s.id,"b",0,s.bounds,InkCodec.encode(s),layer="work")
@@ -48,7 +50,7 @@ class ProcessRecoveryTest {
                 db.relations().connect(Pairing("p","b",123L))
                 db.relations().insert(clip)
                 dao.changeLayers("b",stack,null)
-                dao.record(edit("first"),row(ink("first",-7300.0)))
+                dao.record(edit("first"),row(first))
                 dao.recordGroup(edit(current.id,"first").copy(cut=true),listOf(row(current)))
                 dao.camera(CameraRow("b",0,pose))
                 dao.putBookmark(mark)
@@ -87,7 +89,7 @@ class ProcessRecoveryTest {
             assertEquals(current,visible())
             assertNull(dao.redoTop("b",0,"work"))
             dao.step(dao.undoTop("b",0,"work")!!,true)
-            assertEquals(ink("first",-7300.0),visible())
+            assertEquals(first,visible())
             dao.step(dao.redoTop("b",0,"work")!!,false)
             assertEquals(current,visible())
         } finally { db.close() }

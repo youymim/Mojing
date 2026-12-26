@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert page.size == ((1080, 1440) if i%2==0 else (1440, 1080))
             def pixel(x,y):
                 return page.getpixel((2*x,2*y))[:3]
+            assert pixel(300,230)==(0,170,34), pixel(300,230)
             assert pixel(110,140)==(204,32,32), pixel(110,140)
             assert pixel(110,149)==(255,255,255)
             r,g,b=pixel(122,164)
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory() as folder:
     with Image.open(copy.parent/"board.png") as png, Image.open(Path(folder)/"board.png") as pdf:
         assert png.size == pdf.size == (1200,800)
         cream = (249,242,220)
-        for x,y,expected in [(200,200,(0,0,255)),(300,200,(255,0,0)),(840,360,(0,0,255)),
+        for x,y,expected in [(800,690,(0,255,0)),(200,200,(0,0,255)),(300,200,(255,0,0)),(840,360,(0,0,255)),
                              (1198,500,(255,0,0)),(200,640,cream),(300,640,cream),
                              (1,420,(252,223,110)),(400,420,(252,223,110)),(1198,420,(252,223,110))]:
             for image in (png,pdf):

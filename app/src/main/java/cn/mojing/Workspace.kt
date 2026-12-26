@@ -303,6 +303,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun theme(t:Theme)=perform { preferences.theme(t) }
     fun grid(value:Boolean)=perform { preferences.grid(value) }
     fun finger(value:Boolean)=perform { preferences.finger(value) }
+    fun recognize(value:Boolean)=perform { preferences.recognize(value) }
     fun gestures(value:Boolean)=perform { preferences.gestures(value) }
     fun smooth(value:Float)=perform { preferences.smooth(value) }
     fun shortcut(key:Int,shift:Boolean):Boolean {

@@ -35,6 +35,10 @@ class PdfExportTest {
                     dao.record(Edit(token=uid(),doc=d.id,page=i,draw=true,ids=s.id),
                         InkRow(s.id,d.id,i,s.bounds,InkCodec.encode(s)))
                 }
+                val shape=Figure(ShapeKind.RECT,Dot(280.0,230.0),40.0,20.0,Math.PI/2)
+                    .stroke(uid(),Tip(Pen.BALL,0xff00aa22.toInt(),8f))
+                dao.recordPdf(Edit(token=uid(),doc=d.id,page=i,draw=true,ids=shape.id),
+                    listOf(InkRow(shape.id,d.id,i,shape.bounds,InkCodec.encode(shape))))
                 mark(Tip(Pen.FOUNTAIN,0xffcc2020.toInt(),10f),
                     Dot(90.0,130.0,.12f),Dot(110.0,140.0,1f),Dot(155.0,102.0,.8f))
                 mark(Tip(Pen.MARKER,0x80ffcc00.toInt(),12f),
@@ -55,7 +59,7 @@ class PdfExportTest {
                     assertEquals(90*i,page.rotation)
                     val content=page.contents.bufferedReader(Charsets.US_ASCII).use { it.readText() }
                     assertTrue(content.contains("Mojing   ${i+1} / 4"))
-                    assertEquals(18,content.lineSequence().count { it.trim()=="f" })
+                    assertEquals(19,content.lineSequence().count { it.trim()=="f" })
                     assertFalse(content.contains("220 m"))
                     assertTrue(content.contains("164 l"))
                     assertFalse(page.resources.xObjectNames.iterator().hasNext())

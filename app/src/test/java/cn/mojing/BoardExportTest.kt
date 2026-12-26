@@ -43,6 +43,10 @@ class BoardExportTest {
             dao.create(board)
             dao.changeLayers(id,listOf(Layer(id,locked=true,active=false),
                 Layer(id,"top","可见",1),Layer(id,"hidden","隐藏",2,shown=false,active=false)),null)
+            val shape=Figure(ShapeKind.ELLIPSE,dot(400,300),45.0,25.0,Math.PI/2)
+                .stroke(uid(),Tip(Pen.BALL,Color.GREEN,8f))
+            dao.record(Edit(token=uid(),doc=id,page=0,layer="top",draw=true,ids=shape.id),
+                InkRow(shape.id,id,0,shape.bounds,InkCodec.encode(shape),layer="top"))
             mark("top",Color.RED,dot(150,100))
             mark("base",Color.BLUE,dot(100,100),dot(200,100))
             mark("hidden",Color.BLACK,dot(150,100))
@@ -64,6 +68,7 @@ class BoardExportTest {
             val png=BitmapFactory.decodeFile(File(folder,"board.png").path)
             assertEquals(1200,png.width)
             assertEquals(800,png.height)
+            assertEquals(Color.GREEN,png.getPixel(800,690))
             assertEquals(Color.BLUE,png.getPixel(200,200))
             assertEquals(Color.RED,png.getPixel(300,200))
             assertEquals(Color.RED,png.getPixel(1199,500))

@@ -30,9 +30,10 @@ data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
 }
 
 data class Stroke(val id: String, val tip: Tip, val points: List<Dot>,
-                  val contours:List<List<Dot>> = emptyList()) {
+                  val contours:List<List<Dot>> = emptyList(),val figure:Figure?=null) {
     init { require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
     init {
+        require(figure==null || (tip.pen==Pen.BALL && tip.mark==null && !tip.dynamic && contours.isEmpty()))
         require(tip.mark==null || (!tip.dynamic && contours.isEmpty()))
         require(contours.all { it.size>=3 } && InkCodec.length(this)<=InkCodec.MAX_BYTES) { "轮廓过大，请分次擦除" }
     }
@@ -76,17 +77,22 @@ object InkCodec {
     private const val SAMPLE = 24
     private fun crc(bytes: ByteArray) = CRC32().run { update(bytes,0,bytes.size-4); value.toInt() }
     const val MAX_BYTES=1800000
-    fun length(s:Stroke):Int = HEADER + SAMPLE*s.points.size + 4 +
+    fun length(s:Stroke):Int = if(s.figure!=null) HEADER+64+4 else HEADER + SAMPLE*s.points.size + 4 +
         if(!s.tip.dynamic && s.contours.isEmpty()) 0 else 5+s.contours.sumOf { 4+16*it.size }
 
     fun encode(s: Stroke): ByteArray {
         val out = ByteBuffer.allocate(length(s))
         val style=s.tip.mark
-        val kind=style?.ordinal ?: s.tip.pen.ordinal
+        val f=s.figure
+        val kind=f?.kind?.ordinal ?: style?.ordinal ?: s.tip.pen.ordinal
         val extended=s.tip.dynamic || s.contours.isNotEmpty()
-        out.putInt(MAGIC).put(if(extended) 3 else if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
-            .putFloat(s.tip.width).putInt(s.points.size)
-        for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
+        out.putInt(MAGIC).put(if(f!=null) 4 else if(extended) 3 else if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
+            .putFloat(s.tip.width).putInt(if(f==null) s.points.size else 0)
+        if(f!=null) {
+            out.putLong(f.id.mostSignificantBits).putLong(f.id.leastSignificantBits)
+            out.putDouble(f.center.x).putDouble(f.center.y).putDouble(f.rx).putDouble(f.ry)
+            out.putDouble(f.angle).putDouble(f.apex)
+        } else for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
         if(extended) {
             out.put(if(s.tip.dynamic) 1 else 0).putInt(s.contours.size)
             for(ring in s.contours) {
@@ -102,9 +108,16 @@ object InkCodec {
         val buf = ByteBuffer.wrap(bytes)
         require(buf.int==MAGIC)
         val version=buf.get().toInt()
-        require(version in 1..3) { "笔迹版本不受支持" }
+        require(version in 1..4) { "笔迹版本不受支持" }
         require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
         val kind=buf.get().toInt()
+        if(version==4) {
+            val type=requireNotNull(ShapeKind.entries.getOrNull(kind))
+            val tip=Tip(Pen.BALL,buf.int,buf.float)
+            require(buf.int==0 && buf.remaining()==68)
+            val objectId=java.util.UUID(buf.long,buf.long)
+            return Figure(type,Dot(buf.double,buf.double),buf.double,buf.double,buf.double,objectId,buf.double).stroke(id,tip)
+        }
         val mark=if(version==2) requireNotNull(MarkStyle.entries.getOrNull(kind)) else null
         val pen=if(mark==null) requireNotNull(Pen.entries.getOrNull(kind)) else Pen.MARKER
         val tip = Tip(pen,buf.int,buf.float,mark)

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mojing.Workspace
+import cn.mojing.core.ShapeKind
 import cn.mojing.core.Pen
 import cn.mojing.core.Reading
 import cn.mojing.data.*
@@ -90,6 +91,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
+    var shapeDialog by remember { mutableStateOf(false) }
     var eraserDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     var papers by remember { mutableStateOf(false) }
@@ -178,10 +180,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Tool(Glyph.UNDO,"撤销",enabled=canEdit && state.undo && !state.busy){active.history(true)}
                 Tool(Glyph.REDO,"重做",enabled=canEdit && state.redo && !state.busy){active.history(false)}
                 Separator()
-                Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(hand=true,erase=false,lasso=false) }
+                Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false) }
                 Tool(Glyph.LASSO,"套索",brush.lasso,enabled=canEdit || brush.lasso) {
                     selecting=false
-                    vm.brush.value=brush.copy(lasso=!brush.lasso,hand=false,erase=false)
+                    vm.brush.value=brush.copy(shape=null,lasso=!brush.lasso,hand=false,erase=false)
                 }
                 if (brush.lasso) {
                     val controller=view?.lasso
@@ -189,15 +191,22 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     else if(controller!=null) LassoBar(vm,controller,!state.busy)
                     TextButton({vm.brush.value=brush.copy(lasso=false)}) { Text("完成") }
                 } else {
+                    TextButton({ shapeDialog=true }) {
+                        Text(brush.shape?.let { "✓ "+it.label } ?: if(brush.ruler) "图形 · 尺" else "图形")
+                    }
+                    if(brush.shape!=null) TextButton({view?.applyShapeStyle()},enabled=canEdit) { Text("应用描边") }
+                    if(brush.shape!=null || brush.ruler) {
+                        TextButton({vm.brush.value=brush.copy(snap=!brush.snap)}) { Text(if(brush.snap) "✓ 吸附" else "吸附关") }
+                    }
                     Pen.entries.forEach { pen ->
-                        val chosen=brush.pen==pen && !brush.erase && !brush.hand
+                        val chosen=brush.shape==null && brush.pen==pen && !brush.erase && !brush.hand
                         Surface(onClick={
                             val ink=when {
                                 pen==Pen.MARKER && brush.pen!=pen->swatches[4]
                                 pen!=Pen.MARKER && brush.pen==Pen.MARKER->swatches[0]
                                 else->brush.argb
                             }
-                            vm.brush.value=brush.copy(pen=pen,hand=false,erase=false,argb=ink)
+                            vm.brush.value=brush.copy(shape=null,pen=pen,hand=false,erase=false,argb=ink)
                         },shape=shape,color=if(chosen) colors.primaryContainer else Color.Transparent) {
                             Row(Modifier.padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                                 if (chosen) { Mark(Glyph.PEN,colors.onPrimaryContainer,17.dp); Spacer(Modifier.width(5.dp)) }
@@ -207,7 +216,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     }
                     Tool(Glyph.ERASER,brush.rubber.mode.label+"擦除",brush.erase) {
                         if(brush.erase) eraserDialog=true
-                        else vm.brush.value=brush.copy(hand=false,erase=true)
+                        else vm.brush.value=brush.copy(shape=null,hand=false,erase=true)
                     }
                     if(brush.erase) TextButton({ eraserDialog=true }) { Text("橡皮设置") }
                     Separator()
@@ -308,7 +317,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     TextButton({annotations=true}) { Text("批注列表") }
                     TextButton({
                         selecting=false
-                        vm.brush.value=brush.copy(hand=true,erase=false,lasso=false)
+                        vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false)
                         vm.message.value="长按原页文字，拖动两端手柄选取"
                     }) { Text("选字") }
                     Tool(Glyph.LEFT,"上一页",enabled=page>0){vm.page(page-1)}
@@ -354,8 +363,41 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     if(managing && active.pdf==null) LayerPanel(active){managing=false}
     if(choose) PartnerDialog(vm,s.doc,side?.doc){choose=false;show(0)}
     if(excerpts) ExcerptsDialog(vm,s,side){excerpts=false;show(0)}
+    if(shapeDialog) AlertDialog(onDismissRequest={shapeDialog=false},title={Text("图形与直尺")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            ShapeKind.entries.chunked(3).forEach { kinds ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    kinds.forEach { kind ->
+                        FilterChip(brush.shape==kind,{
+                            selecting=false
+                            vm.brush.value=brush.copy(hand=false,erase=false,lasso=false,shape=kind,pen=Pen.BALL)
+                            shapeDialog=false
+                        },{Text(kind.label)})
+                    }
+                }
+            }
+            Text("拖画图形，轻点轮廓选中。拖蓝点移动或改尺寸，拖橙点旋转。调色和笔宽后点「应用描边」。",fontSize=13.sp)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("停笔识别",Modifier.weight(1f))
+                Switch(o.recognize,vm::recognize)
+            }
+            Text("用笔画完停留约半秒，预览后可拖动。松手确认，撤销恢复手写。",fontSize=13.sp)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("显示直尺",Modifier.weight(1f))
+                Switch(brush.ruler,{
+                    selecting=false
+                    vm.brush.value=brush.copy(ruler=it,hand=false,erase=false)
+                })
+            }
+            Text("拖尺身移动，拖右侧圆点旋转，沿刻度边划线。吸附可对齐端点和每 15° 的方向。",fontSize=13.sp)
+        }
+    },confirmButton={TextButton({shapeDialog=false}) {Text("完成")}},
+        dismissButton={TextButton({
+            vm.brush.value=brush.copy(shape=null,ruler=false,hand=false,erase=false)
+            shapeDialog=false
+        }) {Text("返回手写")}})
     if(eraserDialog) EraserDialog(brush.rubber,{ eraserDialog=false }) {
-        vm.brush.value=brush.copy(rubber=it,erase=true,hand=false,lasso=false)
+        vm.brush.value=brush.copy(shape=null,rubber=it,erase=true,hand=false,lasso=false)
         eraserDialog=false
     }
     if (dialog) Settings(vm,brush,o){dialog=false}

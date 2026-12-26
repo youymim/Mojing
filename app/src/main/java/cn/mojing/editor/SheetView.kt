@@ -13,7 +13,8 @@ import kotlin.math.*
 
 data class Brush(val pen:Pen=Pen.FOUNTAIN,val erase:Boolean=false,val argb:Int=0xff213451.toInt(),
                  val width:Float=2.4f,val opacity:Float=1f,val hand:Boolean=false,val lasso:Boolean=false,
-                 val rubber:Eraser=Eraser()) {
+                 val rubber:Eraser=Eraser(),val shape:ShapeKind?=null,
+                 val ruler:Boolean=false,val snap:Boolean=true) {
     fun tip(pdf:Boolean=false):Tip {
         val alpha=opacity*when(pen) {
             Pen.MARKER -> .33f
@@ -67,8 +68,26 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private val penRadius get()=rubber.radius*density
     private val preview=Path()
 
+    private val shapes=ShapeTool(session,density)
+    private val timer=android.os.Handler(android.os.Looper.getMainLooper())
+    private var still:Dot?=null
+    private val recognize=Runnable {
+        if(active>=0 && !eraser && !shapes.active && options.recognize && fragments.isEmpty() &&
+            shapes.recognize(cam,visible,points,requireNotNull(live).tip,Dot(cursorX.toDouble(),cursorY.toDouble())))
+            overlay.invalidate()
+    }
+    fun applyShapeStyle() {
+        if(!shapes.restyle(brush)) onError("请先点选一个图形")
+        overlay.invalidate()
+    }
     var brush=Brush()
         set(value) {
+            if(field==value) return
+            if(field.shape!=value.shape || field.ruler!=value.ruler || field.hand!=value.hand || field.erase!=value.erase) {
+                cancelStroke()
+                shapes.clear()
+            }
+            overlay.invalidate()
             if(field.lasso!=value.lasso) {
                 if(field.lasso) lasso.clear() else cancelStroke()
                 endObjectGesture()
@@ -79,7 +98,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         set(value) {
             if (field==value) return
             field=value
-            if (!value) { cancelStroke(); lasso.clear() }
+            if (!value) { cancelStroke(); lasso.clear(); shapes.clear() }
+            overlay.invalidate()
             base.invalidate()
         }
     var options=Options()
@@ -97,6 +117,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             if(field==value) return
             field=value
             if(value) {
+                cancelStroke()
                 pan=false
                 endObjectGesture()
                 if(brush.lasso) lasso.clear()
@@ -167,6 +188,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private fun refresh(region:Box?) {
         if (region==null && brush.lasso) lasso.clear()
         if(region==null) { lower.dirty(null);upper.dirty(null) }
+        overlay.invalidate()
         history.dirty(region)
         base.invalidate()
     }
@@ -359,6 +381,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     private val updateRegion:(Int,Box)->Unit={ page,b ->
         if(brush.lasso) lasso.clear()
+        overlay.invalidate()
         history.dirty(b,page)
         base.invalidate()
     }
@@ -374,7 +397,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             highlight?.let { outline(canvas,it,true) }
             selection?.let { outline(canvas,it,false) }
             if (brush.lasso && showInk) lasso.draw(canvas)
-            if (active<0) return
+            if(showInk && !selecting && !brush.lasso && !brush.hand && !brush.erase) shapes.draw(canvas,cam,visible,brush)
+            if (active<0 || shapes.active) return
             if (eraser) {
                 paint.color=0x88405c86.toInt()
                 paint.style=Paint.Style.STROKE
@@ -459,6 +483,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         super.onSizeChanged(w,h,ow,oh)
         if (w<=0 || h<=0) return
         cancelStroke()
+        shapes.reset()
         exportStart=null
         exportDraft=null
         val fit=if (session.pdf!=null)
@@ -629,13 +654,24 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if (session.state.value.loading && (session.pdf==null || brush.erase ||
             e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER || e.buttonState and SIDE_KEYS!=0)) return
         val p=cam.world(e.getX(i),e.getY(i))
-        if(session.pdf!=null && visible.none { it.contains(p) }) return
+        val handle=brush.ruler && e.getToolType(i)!=MotionEvent.TOOL_TYPE_ERASER &&
+            e.buttonState and SIDE_KEYS==0 && shapes.handle(cam,e.getX(i),e.getY(i))
+        if(session.pdf!=null && !handle && visible.none { it.contains(p) }) return
         active=e.getPointerId(i)
         session.penDown=true
         isPen=stylus
         started=e.eventTime
         eraser=brush.erase || e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER ||
             e.buttonState and SIDE_KEYS != 0
+        if (!eraser && !selecting && shapes.begin(cam,visible,Dot(e.getX(i).toDouble(),e.getY(i).toDouble()),brush)) {
+            shapes.prior?.let {
+                hidden.add(it.id)
+                history.dirty(null)
+                base.invalidate()
+            }
+            overlay.invalidate()
+            return
+        }
         if (!eraser) {
             val origin=cam.world(0f,0f)
             live=Ribbon(brush.tip(session.pdf!=null),origin.x,origin.y,cam.scale)
@@ -684,9 +720,22 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         last=dot
     }
     private fun sample(e:MotionEvent,i:Int,final:Boolean=false) {
+        if(shapes.active) {
+            shapes.update(cam,Dot(e.getX(i).toDouble(),e.getY(i).toDouble()),brush)
+            overlay.invalidate()
+            return
+        }
         for (h in 0 until e.historySize) append(e.getHistoricalX(i,h),e.getHistoricalY(i,h),
             e.getHistoricalPressure(i,h),e.getHistoricalEventTime(h),false)
         append(e.getX(i),e.getY(i),e.getPressure(i),e.eventTime,final)
+        if(!final && !eraser && options.recognize && points.size in 2..4096) {
+            val prev=still
+            if(prev==null || hypot(cursorX-prev.x,cursorY-prev.y)>3*density) {
+                still=Dot(cursorX.toDouble(),cursorY.toDouble())
+                timer.removeCallbacks(recognize)
+                timer.postDelayed(recognize,550)
+            }
+        }
         overlay.invalidate()
     }
     private fun collectInk(tip:Tip) {
@@ -695,6 +744,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     private fun finish() {
         if(active<0) return
+        if(shapes.active) {
+            shapes.finish(cam,brush)
+            cancelStroke()
+            return
+        }
         if (eraser && points.isNotEmpty()) {
             val radius=penRadius/cam.scale
             val tools=if(session.pdf==null) mapOf(0 to VectorEraser(rubber,points,radius))
@@ -710,6 +764,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     private fun cancelStroke() {
         if (active<0) return
+        timer.removeCallbacks(recognize)
+        still=null
+        shapes.cancel()
         if (hidden.isNotEmpty()) {
             hidden.clear()
             history.dirty(null)
@@ -793,6 +850,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             ignoreUntilUp=true
             pan=false
             parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+        }
+        if(e.actionMasked==MotionEvent.ACTION_DOWN && !selecting && !brush.lasso && !brush.hand &&
+            !brush.erase && tool!=MotionEvent.TOOL_TYPE_ERASER && e.buttonState and SIDE_KEYS==0 &&
+            brush.ruler && showInk && session.currentLayer.editable && shapes.handle(cam,e.x,e.y)) {
+            onActive()
+            parent?.requestDisallowInterceptTouchEvent(true)
+            pan=false
+            start(e,i,stylus)
             return true
         }
         if(session.pdf!=null && !selecting && !brush.lasso && active<0 && !brush.erase &&

@@ -298,6 +298,32 @@ class Session(
         enqueue { db.record(e,InkRow(s.id,doc.id,page,s.bounds,InkCodec.encode(s),layer=e.layer)) }
         state.value=state.value.copy(undo=true,redo=false)
     }
+    internal fun commitFigure(n:Int,result:Stroke,old:Stroke?=null,raw:Stroke?=null):Boolean {
+        if(closed || cutting || state.value.error!=null || !currentLayer.editable) return false
+        if(pdf==null && n!=page) return false
+        if(old==null && raw==null) {
+            if(pdf!=null) drawPdf(listOf(n to result)) else draw(result)
+            return true
+        }
+        val op=Edit(token=uid(),doc=doc.id,page=n,draw=true,layer=currentLayer.id,ids=result.id,
+            priorIds=requireNotNull(old ?: raw).id,cut=true)
+        val part=if(pdf==null) space else spaces.getOrPut(n) { Space() }
+        if(old!=null) {
+            if(part[old.id]==null) return false
+            part.replace(old.id,result)
+        } else part.add(result)
+        if(pdf!=null) {
+            revision++
+            space=spaces.getOrPut(page) { Space() }
+        }
+        dirty(n,old?.bounds?.union(result.bounds) ?: result.bounds)
+        enqueue {
+            fun row(s:Stroke)=InkRow(s.id,op.doc,n,s.bounds,InkCodec.encode(s),layer=op.layer)
+            db.recordFigure(pdf!=null,op,row(result),raw?.let(::row))
+        }
+        state.value=state.value.copy(undo=true,redo=false)
+        return true
+    }
     fun replaceGroup(previous:InkGroup?,result:InkGroup) {
         check(!closed && !reading && state.value.error==null && currentLayer.editable)
         val prior=previous?.strokes.orEmpty()

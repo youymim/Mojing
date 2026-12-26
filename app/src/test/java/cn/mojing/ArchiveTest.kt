@@ -62,9 +62,48 @@ class ArchiveTest {
             assertEquals("旧位置",dao.bookmarks(added.id).first().single().name)
             assertEquals(1,archive.restore(snapshot(5).inputStream()))
             assertEquals(1,archive.restore(snapshot(6).inputStream()))
+            assertEquals(1,archive.restore(snapshot(7).inputStream()))
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 
+    @Test fun figureIdentitySurvivesEditsButCopiesAreIndependent()=runBlocking {
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val db=Library.open(ctx,uid())
+        val dao=db.catalog()
+        val doc=Document(name="图形往返",kind=Kind.BOARD)
+        val original=Figure(ShapeKind.TRIANGLE,Dot(60.0,45.0),40.0,20.0,.4,apex=.21)
+        val tip=Tip(Pen.BALL,0xff005577.toInt(),4f)
+        val one=original.stroke(uid(),tip)
+        val two=original.transformed(Dot(90.0,30.0),1.5,1.0).stroke(uid(),tip)
+        fun row(s:Stroke)=InkRow(s.id,doc.id,0,s.bounds,InkCodec.encode(s))
+        fun figure(r:InkRow)=InkCodec.decode(r.id,r.data).figure!!
+        try {
+            dao.create(doc)
+            val draw=Edit(token=uid(),doc=doc.id,page=0,draw=true,ids=one.id)
+            dao.record(draw,row(one))
+            val change=draw.copy(token=uid(),ids=two.id,priorIds=one.id,cut=true)
+            dao.recordFigure(false,change,row(two),null)
+            dao.changeLayers(doc.id,listOf(Layer(doc.id,active=false),Layer(doc.id,"dup","副本",1)),"base")
+            val clone=dao.inkBatch(doc.id,0).single { it.layer=="dup" }
+            assertNotEquals(original.id,figure(clone).id)
+            val archive=Archive(ctx,db)
+            val bytes=ByteArrayOutputStream().also { archive.save(it) }.toByteArray()
+            assertEquals(1,archive.restore(bytes.inputStream()))
+            val copy=dao.documents().first().single { it.id!=doc.id }
+            val rows=dao.inkBatch(copy.id,0)
+            val restored=rows.filter { it.layer=="base" }
+            val fresh=figure(restored.single { it.visible })
+            assertNotEquals(original.id,fresh.id)
+            assertEquals(two.figure,fresh.copy(id=original.id))
+            assertEquals(fresh.id,figure(restored.single { !it.visible }).id)
+            assertNotEquals(fresh.id,figure(rows.single { it.layer=="dup" }).id)
+            dao.step(dao.undoTop(copy.id,0)!!,true)
+            assertEquals(original.copy(id=fresh.id),figure(dao.inkBatch(copy.id,0).single { it.visible && it.layer=="base" }))
+            bytes[bytes.lastIndex]++
+            assertTrue(runCatching { archive.restore(bytes.inputStream()) }.isFailure)
+            assertEquals(2,dao.documents().first().size)
+        } finally { db.close() }
+    }
     @Test fun mergeCopiesAndRejectDamagedBackups()=runBlocking {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val name=uid()

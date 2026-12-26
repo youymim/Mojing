@@ -98,7 +98,7 @@ internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,
                 if(result.isEmpty) null else {
                     val rings=contours(result)
                     check(rings.isNotEmpty()) { "轮廓精度不足，请缩小擦除范围" }
-                    s.copy(id=uid(),contours=rings)
+                    s.copy(id=uid(),contours=rings,figure=null)
                 }
             }
             bytes+=remains?.let(InkCodec::length) ?: 0
