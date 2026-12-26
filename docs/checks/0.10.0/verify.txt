@@ -1,0 +1,13 @@
+Mojing-0.9.0.apk  cn.mojing  versionCode=10  SHA-256=52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+Mojing-0.10.0.apk  cn.mojing  versionCode=11  SHA-256=52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+包名、签名、版本递增检查通过。仍需在设备上测试覆盖安装和数据迁移。
+新版 16 KiB 对齐检查通过
+package: name='cn.mojing' versionCode='11' versionName='0.10.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'29'
+targetSdkVersion:'35'
+uses-permission: name='cn.mojing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+Verified using v2 scheme (APK Signature Scheme v2): true
+Number of signers: 1
+Signer #1 certificate SHA-256 digest: 52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1
+3e44faa8f9f283ed214ba4a16f44d10907323c7aa07c201c038f3a36fa91558d  Mojing-0.10.0.apk
+418dc3371b1ffb4c1417b8e433440cd2dd6b7761f099e934ca6119c297d019db  Mojing-0.10.0-source.zip

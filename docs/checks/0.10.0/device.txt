@@ -1,0 +1,15 @@
+./gradlew :app:connectedDebugAndroidTest
+Android 10 / API 29 / AOSP x86 / TCG / 640x480 / mdpi
+tests=12 skipped=2 failures=0 errors=0 time=218.016
+PASS cn.mojing.PdfDeviceTest.importPageTilesAndAnnotation
+PASS cn.mojing.PdfEdgeDeviceTest.panGroupsPagesAndResumesPrefetchWithoutDraw
+PASS cn.mojing.PdfEdgeDeviceTest.trimmedPixelsMatchFullTiles
+PASS cn.mojing.PdfEdgeDeviceTest.visibleBurstSchedulesOneFrameAndPrefetchStaysQuiet
+PASS cn.mojing.PdfEdgeDeviceTest.sparseBandsPreserveEveryMarkedRow
+PASS cn.mojing.PdfEdgeDeviceTest.neverDiscardFaintPixels
+PASS cn.mojing.PdfEdgeDeviceTest.bottomRightIsNotStretched
+PASS cn.mojing.PdfExportDeviceTest.copyWithRotationsAndVerifyHashBeforeWriting
+PASS cn.mojing.ReadingDeviceTest.latestPageWinsAndIdleRedraws
+SKIP cn.mojing.RecoveryDeviceTest.linkedDocumentRecovery
+PASS cn.mojing.ScrollDeviceTest.reverseAcrossSeam
+SKIP cn.mojing.StartupDeviceTest.launchRestoredPair

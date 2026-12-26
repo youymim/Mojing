@@ -1,6 +1,6 @@
 # 墨境持续清单
 
-**[0.9.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.9.0)（10）已发布**。签名源码 [53b5214](https://github.com/youymim/Mojing/commit/53b5214f82b48b74418069dcc9fc5c6c213f7e45)，Room v7、归档 v6。见[签名与发布核验](验证记录.md#文字版发布核验)。后续以 0.9.0 为升级基线，按[0.10.0 任务](prompts/0.10.0.md)开发专业笔触、橡皮擦与多指手势，版本码至少 11。保留前版设备验收项。
+**[0.10.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.10.0)（11）已发布**。签名源码 [4b4ff4f](https://github.com/youymim/Mojing/commit/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19)，Room v8、归档 v7、InkCodec v3。见[签名和升级核验](验证记录.md#笔触版发布核验)。后续以 0.10.0 为升级基线，按[0.11.0 任务](prompts/0.11.0.md)开发智能形状与直尺，版本码至少 12。保留各版未结项。
 
 本页按版本保留未结项。状态按「已验证」「已实现待验证」「部分实现」「未实现」登记。已验证仅指证据列写明的环境与断言。所有设备上的使用体验均需另验，构建成功不能关闭设备验收项。
 
@@ -11,7 +11,7 @@
 | 版本 | 目标与验收 | 当前状态 |
 |---|---|---|
 | [0.9.0](prompts/0.9.0.md) | 原页选字、检索与文字批注 | 原版测试版已发布，验收边界见下表 |
-| [0.10.0](prompts/0.10.0.md) | 专业笔触、橡皮擦与多指手势 | 已实现，按下表分项验收 |
+| [0.10.0](prompts/0.10.0.md) | 专业笔触、橡皮擦与多指手势 | 原版测试版已发布，按下表分项验收 |
 | [0.11.0](prompts/0.11.0.md) | 智能形状与直尺 | 未实现（新增项） |
 | [0.12.0](prompts/0.12.0.md) | 图片、文本、便签与混合编辑 | 部分实现，已有基础 |
 | [0.13.0](prompts/0.13.0.md) | 画布全局导航和命名区域 | 部分实现，已有基础 |
@@ -41,6 +41,7 @@
 | 0.10.0-03.b | 笔尖优先、侧键、笔尾和掌触 | 已实现待验证 | SheetView | GestureTest 合成笔尖持有期间的触点取消与硬件按键 | HyperOS 实际事件次序、悬停和拒掌 |
 | 0.10.0-04.a | 空间索引、按页刷新、半透明叠放顺序 | 已验证 | Space、InkTiles、Session、Catalog | NibTest 的差异范围与顺序、CutTest 的 rowid 顺序和恢复后连续回放 | RenderNode 实机命中率与长帧 |
 | 0.10.0-04.b | 切割谱系、自动保存、归档、迁移和导出 | 已验证 | InkCodec v3、Room v8、Archive v7、ClippedInk | CutTest、MigrationTest、ProcessRecoveryTest、check-export.py | 小米真机覆盖安装、掉电和存储不足 |
+| 0.10.0-04.c | 原版签名、升级和强停重开 | 已验证 | Mojing Original、Library | [签名和升级核验](验证记录.md#笔触版发布核验)，Android 10 合成画布 10 → 11，Room 7 → 8 | 小米实机、长时间连续使用与真实手写体验 |
 
 ## 0.9.0 · 原页选字、检索与文字批注
 

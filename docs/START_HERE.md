@@ -2,7 +2,7 @@
 
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
-**[0.9.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.9.0)（10）已发布**。签名源码 [53b5214](https://github.com/youymim/Mojing/commit/53b5214f82b48b74418069dcc9fc5c6c213f7e45)，Room v7、归档 v6。见[签名与发布核验](验证记录.md#文字版发布核验)。后续以 0.9.0 为升级基线，按[0.10.0 任务](prompts/0.10.0.md)开发专业笔触、橡皮擦与多指手势，版本码至少 11。保留前版设备验收项。
+**[0.10.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.10.0)（11）已发布**。签名源码 [4b4ff4f](https://github.com/youymim/Mojing/commit/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19)，Room v8、归档 v7、InkCodec v3。见[签名和升级核验](验证记录.md#笔触版发布核验)。后续以 0.10.0 为升级基线，按[0.11.0 任务](prompts/0.11.0.md)开发智能形状与直尺，版本码至少 12。保留各版未结项。
 
 > 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
 
@@ -14,11 +14,15 @@
 
 [首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。该版已由 0.8.0 接续。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
-## 0.10.0 开发交接
+## 0.10.0 接手入口
+
+[下载原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
+
+[本人审批与签名](https://github.com/youymim/Mojing/actions/runs/51895552655)。已核对原版证书、版本递增、下载摘要、源码内容和 Android 10 模拟器覆盖升级。APK SHA-256 为 `3e44faa8f9f283ed214ba4a16f44d10907323c7aa07c201c038f3a36fa91558d`。
 
 版本码 11，升级基线 0.9.0。见[笔触与橡皮](联动与备份.md#笔触与橡皮)、[逐项证据](ROADMAP_STATUS.md#0100--专业笔触橡皮擦与多指手势)和[回归记录](验证记录.md#笔触与橡皮回归)。保留原版签名与调试设备隔离。新写出的归档 v7 须用 0.10.0 或更新版本恢复。
 
-## 0.9.0 接手入口
+## 0.9.0 历史进度
 
 [下载原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
 
@@ -50,6 +54,7 @@
 
 | 已发布 APK | 包名 | versionCode | 构建参数 | 签名证书 SHA-256 |
 |---|---|---|---|---|
+| [墨境 0.10.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) | cn.mojing | 11 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.9.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) | cn.mojing | 10 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.8.1](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) | cn.mojing | 9 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
 | [墨境 0.8.0](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) | cn.mojing | 8 | 仅原版 | `52f711e3d62c901fd569e2ae49452da80031472bcf95493824325ffef5798ee1` |
