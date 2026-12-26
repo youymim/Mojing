@@ -1,8 +1,10 @@
 # 墨境｜开发交接与下一步
 
-**仅维护原版 cn.mojing。0.10.0 增加动态笔触、局部和区域擦除与多指快捷手势，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
+**仅维护原版 cn.mojing。0.11.0 增加六类图形、停笔识别与直尺，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
-[下载原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
+[下载原版 0.11.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.11.0.apk) · [0.11.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.11.0)
+
+[历史原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
 
 [历史原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
 
@@ -10,7 +12,7 @@
 
 [工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 对应历史原版 0.8.0（8）。原版 7 → 8 在隔离 Android 10 模拟器覆盖安装成功，Room v5 → v6 的合成画布样本保持一致。独立调试模拟器通过双栏强停重开。见[原始证据和复现步骤](验证记录.md#原版覆盖安装复测)。真机升级、系统重启和性能仍须单独复验。
 
-**[0.10.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.10.0)（11）已发布**。签名源码 [4b4ff4f](https://github.com/youymim/Mojing/commit/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19)，Room v8、归档 v7、InkCodec v3。见[签名和升级核验](验证记录.md#笔触版发布核验)。后续以 0.10.0 为升级基线，按[0.11.0 任务](prompts/0.11.0.md)开发智能形状与直尺，版本码至少 12。保留各版未结项。
+**[0.11.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.11.0)（12）已发布**。签名源码 [df8524b](https://github.com/youymim/Mojing/commit/df8524bb1043cbae7a3062fdbccda7b28602f3d8)，Room v8、归档 v8、InkCodec v4。见[签名和升级核验](验证记录.md#图形版发布核验)。后续以 0.11.0 为升级基线，按[0.12.0 任务](prompts/0.12.0.md)开发图片、文本、便签与混合编辑，版本码至少 13。保留各版未结项。
 
 - 滚动路径依次检查 SheetView.layoutPages、Session.requestPdf 和 PdfTiles.plan。保留页内锚点和矢量数据，勿按固定纸张尺寸优化。重测时同时记录重载次数、帧耗时、峰值内存和实际手势表现。
 - Room 与归档变更见第 5 节。开发版的 debug 签名不兼容已发布原版。不得为安装调试包而卸载原版或清库。
@@ -24,12 +26,12 @@
 | 用途 | 入口 |
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
-| 复现已发布版本 | [v0.10.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.10.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) |
+| 复现已发布版本 | [v0.11.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.11.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) |
 | 历史预览版 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
-以 `v0.10.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
+以 `v0.11.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
 
 ## 3. 产品约束
 

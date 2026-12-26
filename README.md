@@ -4,9 +4,15 @@
 
 **仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-[下载原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
+[下载原版 0.11.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.11.0.apk) · [0.11.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.11.0)
 
-**0.10.0 原版测试版** · 版本码 11 · [笔触与橡皮](#当前功能) · [签名及升级验证](docs/验证记录.md#笔触版发布核验)
+**0.11.0 原版测试版** · 版本码 12 · [智能形状与直尺](#当前功能) · [签名及升级验证](docs/验证记录.md#图形版发布核验)
+
+APK SHA-256 为 `65d920fda39c43c2ace31b39b78641b67665447cafc4fb3572b0d16d0d179493`。
+
+[历史原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
+
+**0.10.0 历史版本** · 版本码 11 · [笔触与橡皮](#当前功能) · [签名及升级验证](docs/验证记录.md#笔触版发布核验)
 
 APK SHA-256 为 `3e44faa8f9f283ed214ba4a16f44d10907323c7aa07c201c038f3a36fa91558d`。
 
@@ -40,7 +46,7 @@ APK SHA-256 为 `788ac7bbd744c1d0fbb1cbeda06d010e56828a394724d8b4730187c28da27ce
 
 ## 下载安装
 
-1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。原版 0.9.0 → 0.10.0 已在[隔离 Android 10 模拟器](docs/验证记录.md#笔触版发布核验)完成覆盖安装，强停重开后测试画布的笔迹、书签、视口和编辑记录保持一致。小米真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
+1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。原版 0.10.0 → 0.11.0 已在[隔离 Android 10 模拟器](docs/验证记录.md#图形版发布核验)完成覆盖安装，强停重开后测试画布的笔迹、书签、视口和编辑记录保持一致。小米真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
 2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。原版从 0.6.0 开始支持画布选区导出。
 3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，在原版恢复副本并核对。请勿降级或清空数据。
 
@@ -74,8 +80,9 @@ APK 的 SHA-256 见 [校验清单](https://github.com/youymim/Mojing/blob/downlo
 
 升级前请保留旧版备份。0.9.0 可读取 v1 至 v5 归档，新写出的 v6 需要 0.9.0 或更新版本。
 
-| 使用场景 | 0.10.0 测试版 |
+| 使用场景 | 0.11.0 测试版 |
 | --- | --- |
+| 几何作图 | 六类图形、停笔识别、控制点、描边、直尺、角度和端点吸附 |
 | 手写推导 | 钢笔、圆珠笔、铅笔、荧光笔，压感、颜色、粗细、透明度、平滑度，整笔、局部、矩形与自由擦除，双指撤销与三指重做 |
 | 读教材 | 本地导入未加密 PDF，分块显示、连续及分页阅读、跳页、缩略图、页面书签、缩放，目录、原页选字、查找与复制、文字标记与批注筛选，隐藏批注，另存带笔迹的 PDF |
 | 整理错题 | 横屏左右、竖屏上下分栏，可拖动分隔条、交换位置、单侧全屏。PDF 与画布各自保留视口，图片和可改写文字摘录支持双向定位 |
@@ -105,7 +112,7 @@ APK 的 SHA-256 见 [校验清单](https://github.com/youymim/Mojing/blob/downlo
 
 ## 收藏画布位置
 
-在笔记或画布底栏点「位置书签」→「收藏当前位置」，输入名称。之后轻点书签名就能返回原来的中心和缩放比例。双栏时先轻点画布侧，跳转不会影响 PDF。0.10.0 的工程与备份包含书签、文字摘录和切割轮廓，请用 0.10.0 或更新版本恢复。
+在笔记或画布底栏点「位置书签」→「收藏当前位置」，输入名称。之后轻点书签名就能返回原来的中心和缩放比例。双栏时先轻点画布侧，跳转不会影响 PDF。0.11.0 的工程与备份包含书签、图形、文字摘录和切割轮廓，请用 0.11.0 或更新版本恢复。
 
 ## 获取完整源码
 
