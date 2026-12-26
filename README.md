@@ -1,12 +1,18 @@
 # 墨境 Android 原版
 
+[下载原版 0.9.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.9.0.apk) · [0.9.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/53b5214f82b48b74418069dcc9fc5c6c213f7e45.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.9.0)
+
+Android 10 及以上，包名 `cn.mojing`，版本码 10。新增 PDF 目录、原页选字、逐处检索、文字批注和双栏文字摘录。升级前先在旧版设置中「备份资料库」，保留应用外副本。请勿卸载或清除数据。新版写出的 v6 归档需要 0.9.0 或更新版本。小米平板真机升级仍待验证。
+
+[文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/50825374169) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
+
+## 历史版本（预览版已停更）
+
 [下载原版 0.8.1 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.1.apk) · [0.8.1 完整源码 ZIP](https://github.com/youymim/Mojing/archive/0e2f08e6fcb47e613c74935ad0a7a23b03cb8187.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.8.1)
 
 Android 10 及以上，包名 `cn.mojing`，版本码 9。优化 PDF 连续滚动、分块缓存和双栏恢复。安装前请在旧版设置中「备份资料库」，保留应用外副本，勿卸载或清除数据。小米平板真机升级和手写仍待验证。
 
 [文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/50651829514) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
-
-## 历史版本（预览版已停更）
 
 [下载墨境 0.8.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.8.0.apk) · [文件校验值](SHA256SUMS) · [签名构建](https://github.com/youymim/Mojing/actions/runs/50326095526) · [使用说明](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md)
 
