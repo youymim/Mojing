@@ -21,7 +21,8 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=8
+    private val version=9
+    private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
         val out=ctx.contentResolver.openOutputStream(uri,"wt") ?: error("无法写入所选位置")
@@ -75,7 +76,7 @@ class Archive(private val ctx:Context,private val lib:Library,
             val tagsUsed=memberships.mapTo(hashSetOf()) { it.tag }
             val tags=dao.tags().first().filter { root==null || it.id in tagsUsed }
             val connections=pairs.filter { it.pdf in include }
-            val clips=rel.excerpts().first().filter { it.board in include }
+            val photos=linkedSetOf<String>()
             with(data) {
                 writeUTF(magic); writeInt(version)
                 writeInt(dirs.size)
@@ -140,8 +141,15 @@ class Archive(private val ctx:Context,private val lib:Library,
                         writeInt(batch.size)
                         if (batch.isEmpty()) break
                         for (s in batch) {
-                            InkCodec.decode(s.id,s.data)
+                            val item=s.stroke()
+                            item.card?.let { card ->
+                                if(card.image.isNotEmpty()) photos.add(card.image)
+                                card.source?.let { src ->
+                                    require(connections.any { it.board==s.doc && it.pdf==src.pdf }) { "摘录关联不完整" }
+                                }
+                            }
                             writeUTF(s.id);writeInt(s.page);writeBoolean(s.visible);writeInt(s.data.size);write(s.data);writeUTF(s.layer)
+                            writeUTF(item.item.key);writeUTF(s.bundle);writeLong(s.zIndex);writeBoolean(s.frozen)
                         }
                         offset+=batch.size
                     }
@@ -155,7 +163,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                             val ids=e.ids.toByteArray()
                             writeInt(ids.size);write(ids)
                             val prior=e.priorIds.toByteArray()
-                            writeInt(prior.size);write(prior);writeUTF(e.layer);writeBoolean(e.cut)
+                            writeInt(prior.size);write(prior);writeUTF(e.layer);writeBoolean(e.cut);writeUTF(e.batch)
                             seq=e.seq
                         }
                     }
@@ -164,21 +172,16 @@ class Archive(private val ctx:Context,private val lib:Library,
                 memberships.forEach { writeUTF(it.doc);writeUTF(it.tag) }
                 writeInt(connections.size)
                 connections.forEach {writeUTF(it.pdf);writeUTF(it.board);writeLong(it.used)}
-                writeInt(clips.size)
-                for (clip in clips) {
-                    writeUTF(clip.pdf);writeUTF(clip.board);writeUTF(clip.title);writeInt(clip.page)
-                    val box=clip.crop
-                    for (v in listOf(box.l,box.t,box.r,box.b,clip.x,clip.y,clip.width)) writeDouble(v)
-                    writeLong(clip.created)
-                    writeBoolean(clip.original!=null)
-                    if(clip.original!=null) {
-                        writeUTF(clip.original)
-                        writeUTF(requireNotNull(clip.content))
-                        val bytes=requireNotNull(clip.coordinates).encodeToByteArray()
-                        writeInt(bytes.size)
-                        write(bytes)
-                        writeDouble(requireNotNull(clip.textHeight))
-                    }
+                writeInt(0) // Legacy excerpts have moved into the versioned object stream.
+                writeInt(photos.size)
+                for(key in photos) {
+                    currentCoroutineContext().ensureActive()
+                    val file=pictures.file(key)
+                    require(file.length() in 1..Pictures.LIMIT) { "图片原件缺失" }
+                    writeUTF(key);writeLong(file.length())
+                    val hash=sha()
+                    DigestInputStream(file.inputStream(),hash).use { it.copyTo(this,65536) }
+                    require(hash.digest().hex()==key) { "图片原件校验失败" }
                 }
             }
             docs.size
@@ -210,7 +213,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     require(MessageDigest.isEqual(expected,hash.digest()) && source.read()==-1) { "备份校验失败，原资料库未改动" }
                     for ((tmp,target) in staged) {
                         parentJob.ensureActive()
-                        check(!target.exists() && tmp.renameTo(target)) { "无法保存恢复的 PDF" }
+                        check(!target.exists() && tmp.renameTo(target)) { "无法保存恢复的原件" }
                     }
                     parentJob.ensureActive()
                     restored
@@ -259,11 +262,14 @@ class Archive(private val ctx:Context,private val lib:Library,
             tags[old]=requireNotNull(dao.tagId(name))
         }
         val docs=mutableMapOf<String,Document>()
+        val docKeys=hashMapOf<String,String>()
+        val photos=linkedSetOf<String>()
+        val requiredLinks=mutableSetOf<Triple<String,String,Int>>()
         repeat(count()) {
             job.ensureActive()
             val old=key()
             require(old !in docs)
-            val id=uid()
+            val id=docKeys.getOrPut(old,::uid)
             val title=label()
             val kind=Kind.valueOf(readUTF())
             val folder=folders.getValue(readUTF())
@@ -303,7 +309,15 @@ class Archive(private val ctx:Context,private val lib:Library,
                     dao.putMark(PdfMark(id,source,name,Pose(readDouble(),readDouble(),readDouble()),archived))
                 }
             }
-            val objects=hashMapOf<java.util.UUID,java.util.UUID>()
+            val objects=hashMapOf<String,String>()
+            val bundles=hashMapOf<String,String>()
+            val batches=hashMapOf<String,String>()
+            fun remapped(map:MutableMap<String,String>):String {
+                if(format<9) return ""
+                val value=readUTF()
+                require(value.length<=80)
+                return if(value.isEmpty()) "" else map.getOrPut(value,::uid)
+            }
             val strokes=hashMapOf<String,Triple<String,Int,String>>()
             while (true) {
                 job.ensureActive()
@@ -315,14 +329,30 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val visible=readBoolean()
                     val blob=bytes(InkCodec.MAX_BYTES)
                     val decoded=InkCodec.decode(uid(),blob)
-                    val stroke=decoded.figure?.let { f ->
-                        require(format>=8)
-                        decoded.copy(figure=f.copy(id=objects.getOrPut(f.id) { java.util.UUID.randomUUID() }))
-                    } ?: decoded
-                    require(stroke.tip.mark==null || (kind==Kind.PDF && format>=6))
+                    require(decoded.tip.mark==null || (kind==Kind.PDF && format>=6))
+                    require(decoded.figure==null || format>=8)
+                    require(decoded.card==null || format>=9)
                     val layer=layerKey()
+                    val oldKey=if(format>=9) key() else decoded.figure?.id?.toString() ?: oldStroke
+                    val identity=objects.getOrPut(oldKey,::uid)
+                    val group=remapped(bundles)
+                    val z=if(format>=9) readLong() else 0L
+                    require(z in -1000000000000000L..1000000000000000L)
+                    val locked=format>=9 && readBoolean()
+                    val card=decoded.card?.let { c ->
+                        if(c.image.isNotEmpty()) photos.add(c.image)
+                        c.source?.let { src ->
+                            require(kind!=Kind.PDF)
+                            if(src.original.isNotEmpty()) require(src.coordinates.sourceQuads().map { it.bounds }.reduce(Box::union)==src.crop)
+                            val pdf=docKeys.getOrPut(src.pdf,::uid)
+                            requiredLinks.add(Triple(pdf,id,src.page))
+                            c.copy(source=src.copy(pdf=pdf))
+                        } ?: c
+                    }
+                    val stroke=decoded.copy(figure=decoded.figure?.copy(id=UUID.fromString(identity)),card=card,
+                        meta=Item(identity,layer,group,z,locked))
                     require(strokes.put(oldStroke,Triple(stroke.id,pageNo,layer))==null)
-                    dao.insertStroke(InkRow(stroke.id,id,pageNo,stroke.bounds,if(stroke===decoded) blob else InkCodec.encode(stroke),visible,layer))
+                    dao.insertStroke(stroke.row(id,pageNo).copy(visible=visible))
                 }
             }
             while (true) {
@@ -333,13 +363,14 @@ class Archive(private val ctx:Context,private val lib:Library,
                     val p=index(pages)
                     val draw=readBoolean();val undone=readBoolean();val at=readLong()
                     val ids=bytes(2*1024*1024).decodeToString().split(',')
-                    val prior=if(format==1) emptyList() else bytes(2000*81).decodeToString()
+                    val prior=if(format==1) emptyList() else bytes(12000*81).decodeToString()
                         .let { if(it.isEmpty()) emptyList() else it.split(',') }
                     val layer=layerKey()
                     val cut=format>=7 && readBoolean()
+                    val batch=remapped(batches)
                     val across=format>=5 && kind==Kind.PDF
-                    val limit=if(!draw || across) 56000 else if(format==1) 1 else 2000
-                    if(cut) require(draw && prior.size in ids.size..2000)
+                    val limit=if(!draw || across) 56000 else if(format==1) 1 else 12000
+                    if(cut) require(draw && prior.size in ids.size..12000)
                     else require(prior.isEmpty() || (draw && prior.size==ids.size))
                     require(ids.size<=limit)
                     require((ids+prior).distinct().size==ids.size+prior.size)
@@ -348,7 +379,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                         require((pair.second==p || across) && pair.third==layer)
                         pair.first
                     }
-                    dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer,cut=cut))
+                    dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer,cut=cut,batch=batch))
                 }
             }
         }
@@ -377,6 +408,35 @@ class Archive(private val ctx:Context,private val lib:Library,
                 rel.insert(Excerpt(uid(),pdf.id,board.id,title,p,box,x,y,width,created,original,content,coords,readDouble()))
             } else rel.insert(Excerpt(uid(),pdf.id,board.id,title,p,box,x,y,width,created))
         }
+        val byId=docs.values.associateBy { it.id }
+        for((pdf,board,page) in requiredLinks) {
+            require((pdf to board) in pairs && page in 0 until byId.getValue(pdf).pages) { "摘录来源不完整" }
+        }
+        if(format>=9) repeat(count()) {
+            job.ensureActive()
+            val key=key()
+            require(photos.remove(key)) { "图片引用异常" }
+            val target=pictures.file(key)
+            var left=readLong()
+            require(left in 1..Pictures.LIMIT && pictures.folder.usableSpace>left+8388608)
+            val tmp=File.createTempFile("restore-",".part",pictures.folder)
+            var keep=false
+            try {
+                tmp.outputStream().use { out ->
+                    val buffer=ByteArray(65536)
+                    while(left>0) {
+                        job.ensureActive()
+                        val size=minOf(left,buffer.size.toLong()).toInt()
+                        readFully(buffer,0,size);out.write(buffer,0,size);left-=size
+                    }
+                }
+                require(Pictures.matches(tmp,key)) { "图片校验失败" }
+                pictures.decode(tmp,512).recycle()
+                if(target.exists()) require(Pictures.matches(target,key)) { "本地图片损坏" }
+                else { staged.add(tmp to target);keep=true }
+            } finally { if(!keep) tmp.delete() }
+        }
+        require(photos.isEmpty()) { "缺少图片资源" }
         return docs.size
     }
 

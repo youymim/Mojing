@@ -24,6 +24,10 @@ import kotlin.math.min
 
 @RunWith(AndroidJUnit4::class)
 class PdfEdgeDeviceTest {
+    private fun diagnostics(tiles:PdfTiles,cache:android.util.LruCache<*,*>)=
+        "opens=${tiles.rasterPageOpens} moving=${tiles.inMotion} inserts=${cache.putCount()} "+
+        "tiles=${cache.snapshot().size} bytes=${cache.size()}/${cache.maxSize()} heap=${Runtime.getRuntime().maxMemory()}"
+
     private fun fixture(block:(File)->Unit) {
         val runner=InstrumentationRegistry.getInstrumentation()
         val file=File.createTempFile("edge-", ".pdf",runner.targetContext.cacheDir)
@@ -88,8 +92,12 @@ class PdfEdgeDeviceTest {
                     buffer.eraseColor(Color.MAGENTA)
                     tiles.draw(canvas,camera,listOf(page),neighbors,emptyList())
                 }
-                suspend fun awaitCount(count:Int)=withTimeout(60000) {
-                    while(cache.putCount()<count) delay(10)
+                suspend fun awaitCount(count:Int) {
+                    try {
+                        withTimeout(60000) { while(cache.putCount()<count) delay(10) }
+                    } catch(timeout:TimeoutCancellationException) {
+                        throw AssertionError("Expected $count inserts. ${diagnostics(tiles,cache)}",timeout)
+                    }
                     assertEquals(count,cache.putCount())
                 }
                 show(emptyList())
@@ -154,8 +162,12 @@ class PdfEdgeDeviceTest {
             suspend fun draw()=withContext(Dispatchers.Main) {
                 tiles.draw(canvas,camera,listOf(right,left),listOf(next),emptyList())
             }
-            suspend fun awaitTiles(n:Int)=withTimeout(60000) {
-                while(cache.snapshot().size<n) delay(15)
+            suspend fun awaitTiles(n:Int) {
+                try {
+                    withTimeout(60000) { while(cache.snapshot().size<n) delay(15) }
+                } catch(timeout:TimeoutCancellationException) {
+                    throw AssertionError("Expected $n tiles. ${diagnostics(tiles,cache)}",timeout)
+                }
             }
             try {
                 withContext(Dispatchers.Main) { tiles.setMoving(true) }

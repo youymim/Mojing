@@ -52,6 +52,7 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
 }
 
 class InkTiles(capacity:Int=96) {
+    internal var cards:CardCache?=null
     private data class Key(val page:Int,val level:Int,val x:Long,val y:Long) {
         val unit get()=2.0.pow(level)
         fun area()=Box(x*unit,y*unit,(x+1)*unit,(y+1)*unit)
@@ -68,6 +69,11 @@ class InkTiles(capacity:Int=96) {
     }
     private fun record(canvas:Canvas,area:Box,scale:Double,strokes:List<Stroke>,hidden:Set<String>) {
         for (s in strokes) if (s.id !in hidden) {
+            val card=s.card
+            if(card!=null) {
+                cn.mojing.data.drawCard(canvas,card,cards?.get(s,scale),area.l,area.t,scale,true)
+                continue
+            }
             if(s.tip.mark!=null) {
                 val path=Path()
                 for(q in s.polygons()) {

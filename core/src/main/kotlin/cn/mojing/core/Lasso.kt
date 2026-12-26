@@ -48,6 +48,7 @@ class Lasso(private val ring:List<Dot>) {
     }
     fun selects(stroke:Stroke):Boolean {
         if(!bounds.touches(stroke.bounds)) return false
+        if(stroke.card?.contains(ring.first())==true) return true
         if(stroke.contours.isNotEmpty()) {
             var within=false
             for(path in stroke.contours) {
@@ -77,8 +78,8 @@ class Lasso(private val ring:List<Dot>) {
 class InkGroup(val strokes:List<Stroke>) {
     init {
         require(strokes.isNotEmpty())
-        require(strokes.size<=2000 && strokes.sumOf { it.points.size }<=200000) {
-            "选区过大，请分次圈选（最多 2000 笔、20 万个采样点）"
+        require(strokes.size<=12000 && strokes.sumOf { it.points.size.toLong()+it.contours.sumOf { c->c.size } }<=1000000) {
+            "选区过大，请分次圈选（最多 12000 项、100 万个采样点）"
         }
     }
     val bounds=strokes.map { it.bounds }.reduce(Box::union)
@@ -97,9 +98,14 @@ class InkGroup(val strokes:List<Stroke>) {
                 return p.copy(x=(cx+dx)+x*u-y*v,y=(cy+dy)+x*v+y*u)
             }
             val tip=stroke.tip.copy(width=width)
-            stroke.figure?.let { it.transformed(move(it.center),scale,rad).stroke(id(),tip) }
-                ?: Stroke(id(),tip,stroke.points.map(::move),
+            val key=id()
+            val result=stroke.card?.let {
+                it.copy(center=move(it.center),width=it.width*scale,height=it.height*scale,angle=it.angle+rad)
+                    .stroke(key,tip.argb)
+            } ?: stroke.figure?.let { it.transformed(move(it.center),scale,rad).stroke(key,tip) }
+                ?: Stroke(key,tip,stroke.points.map(::move),
                 stroke.contours.map { it.map(::move) })
+            result.copy(meta=stroke.meta)
         })
     }
 }

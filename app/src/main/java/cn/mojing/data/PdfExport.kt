@@ -114,6 +114,8 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                     val local=COSDictionary(it.cosObject)
                     val states=local.getDictionaryObject(COSName.EXT_G_STATE)
                     if(states is COSDictionary) local.setItem(COSName.EXT_G_STATE,COSDictionary(states))
+                    val images=local.getDictionaryObject(COSName.XOBJECT)
+                    if(images is COSDictionary) local.setItem(COSName.XOBJECT,COSDictionary(images))
                     page.resources=PDResources(local)
                 }
                 PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { out ->
@@ -127,7 +129,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                             currentCoroutineContext().ensureActive()
                             val stroke=InkCodec.decode(row.id,row.data)
                             val argb=stroke.tip.argb
-                            val a=argb ushr 24
+                            val a=if(stroke.card==null) argb ushr 24 else 255
                             if(alpha!=a) {
                                 out.setGraphicsStateParameters(opacity.getOrPut(a) {
                                     PDExtendedGraphicsState().apply {
@@ -137,8 +139,9 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                                 })
                                 alpha=a
                             }
-                            out.drawInk(stroke)
-                            cursor=row.ordinal
+                            if(stroke.card!=null) out.cardPixels(context,pdf,stroke,Box(0.0,0.0,width.toDouble(),height.toDouble()))
+                            else out.drawInk(stroke)
+                            cursor++
                         }
                     } while(rows.isNotEmpty())
                     out.restoreGraphicsState()

@@ -40,7 +40,6 @@ data class BoardSize(val width:Int,val height:Int,val scale:Double) {
 
 internal class BoardExport(private val context:Context,private val db:Library) {
     private val catalog=db.catalog()
-    private val originals=Originals(context,catalog)
 
     suspend fun export(id:String,area:Box,format:BoardFormat,uri:Uri,progress:(String)->Unit) {
         require(uri.scheme=="content") { "请使用系统文件选择器另存副本" }
@@ -62,25 +61,17 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 progress("正在绘制纸张与摘录")
                 val canvas=Canvas(image)
                 drawPaper(canvas,doc.paper,area,size)
-                for(clip in db.relations().boardExcerpts(id,area.l,area.t,area.r,area.b)) {
-                    ensureActive()
-                    if(clip.content!=null) {
-                        drawTextClip(canvas,clipLayout(clip.content),((clip.x-area.l)*size.scale).toFloat(),
-                            ((clip.y-area.t)*size.scale).toFloat(),(clip.width*size.scale).toFloat())
-                        continue
-                    }
-                    val source=originals.file(clip.pdf)
-                    check(source.isFile) { "找不到摘录原件，请恢复原件或重新框选" }
-                    source.openPdf().use { reader ->
-                        reader.openPage(clip.page).use { page ->
-                            drawExcerptPage(canvas,area,clip,size,page)
-                        }
-                    }
-                }
                 progress("正在导出可见图层")
                 if(format==BoardFormat.PNG) {
                     val paint=Paint(Paint.ANTI_ALIAS_FLAG)
                     ink(id,area) { stroke ->
+                        val card=stroke.card
+                        if(card!=null) {
+                            val picture=renderCard(context,stroke,2048)
+                            try { drawCard(canvas,card,picture,area.l,area.t,size.scale) }
+                            finally { picture.recycle() }
+                            return@ink
+                        }
                         val ribbon=Ribbon(stroke.tip,area.l,area.t,size.scale)
                         ribbon.load(stroke)
                         ribbon.draw(canvas,paint)
@@ -121,7 +112,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 for(row in rows) {
                     currentCoroutineContext().ensureActive()
                     draw(InkCodec.decode(row.id,row.data))
-                    cursor=row.ordinal
+                    cursor++
                 }
             }
         }
@@ -151,14 +142,14 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 out.transform(PdfMatrix(k,0f,0f,-k,0f,size.height/2f))
                 val states=mutableMapOf<Int,PDExtendedGraphicsState>()
                 ink(id,area) { stroke ->
-                    val alpha=stroke.tip.argb ushr 24
+                    val alpha=if(stroke.card==null) stroke.tip.argb ushr 24 else 255
                     out.setGraphicsStateParameters(states.getOrPut(alpha) {
                         PDExtendedGraphicsState().apply {
                             nonStrokingAlphaConstant=alpha/255f
                             strokingAlphaConstant=alpha/255f
                         }
                     })
-                    out.drawInk(stroke,area)
+                    if(stroke.card!=null) out.cardPixels(context,pdf,stroke,area) else out.drawInk(stroke,area)
                 }
             }
             pdf.save(file)

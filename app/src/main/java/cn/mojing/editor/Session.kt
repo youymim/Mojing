@@ -84,7 +84,7 @@ class Session(
     val layers=MutableStateFlow(listOf(Layer(doc.id)))
     val currentLayer get()=layers.value.single { it.active }
     private class Snapshot(val layers:List<Layer>,val undo:Boolean,val redo:Boolean) {
-        val parts=Array(3) { Space() }
+        val parts=Array(3) { Space(ranked=it==1) }
     }
     var onChange: ((Box?)->Unit)? = null
     var onRegion:((Int,Box)->Unit)?=null
@@ -125,6 +125,18 @@ class Session(
     fun tryAgain() {
         if (queue.isNotEmpty()) retry.trySend(Unit)
         else { readError=null; state.value=state.value.copy(error=null); if(pdf!=null) requestPdf(requested,true) else wanted?.let { request(it,true) } }
+    }
+    private suspend fun loadRegion(part:Space,n:Int,layer:String,b:Box) {
+        var offset=0
+        while(true) {
+            val rows=db.objectBatch(doc.id,n,layer,b.l,b.t,b.r,b.b,offset)
+            for(row in rows) {
+                currentCoroutineContext().ensureActive()
+                part.add(row.stroke())
+            }
+            if(rows.size<32) return
+            offset+=rows.size
+        }
     }
     private var windows=emptyMap<Int,Box>()
     private var requested=emptyMap<Int,Box>()
@@ -168,11 +180,7 @@ class Session(
                         // Pass through existing indices by reference. Only Main touches their contents.
                         reused[n]?.let { return@mapValues it }
                         val part=Space()
-                        val rows=db.region(doc.id,n,b.l,b.t,b.r,b.b)
-                        for(row in rows) {
-                            ensureActive()
-                            part.add(InkCodec.decode(row.id,row.data))
-                        }
+                        loadRegion(part,n,"base",b)
                         part
                     }
                     Triple(pages,db.pdfUndo(doc.id)!=null,db.pdfRedo(doc.id)!=null)
@@ -217,15 +225,11 @@ class Session(
                     for (entry in stack) {
                         if(!entry.shown) continue
                         val part=snapshot.parts[entry.rank.compareTo(layer.rank)+1]
-                        val rows=db.layerRegion(doc.id,page,entry.id,padded.l,padded.t,padded.r,padded.b)
-                        for (row in rows) {
-                            ensureActive()
-                            part.add(InkCodec.decode(row.id,row.data))
-                        }
+                        loadRegion(part,page,entry.id,padded)
                     }
                     snapshot
                 }
-                val partial=historyOnly && layers.value==result.layers && onRegion!=null
+                val partial=historyOnly && result.layers.size==1 && layers.value==result.layers && onRegion!=null
                 if(partial) space.changed(result.parts[1]) { dirty(page,it) }
                 below=result.parts[0]
                 space=result.parts[1]
@@ -256,7 +260,47 @@ class Session(
         enqueue { db.changeLayers(doc.id,stack,source) }
         request(area,true)
     }
+    internal var keepingSelection=false
+    fun reloadObjects(keep:Boolean=false) {
+        if(closed) return
+        keepingSelection=keep
+        if(pdf!=null) {
+            revision++
+            requestPdf(requested,true)
+        } else wanted?.let { request(it,true) }
+    }
+    internal suspend fun selectObjects(polygon:Lasso)=db.selectObjects(doc.id,page,polygon)
+    internal suspend fun saveObjects(before:InkGroup?,after:InkGroup?) {
+        check(!closed)
+        db.mixed(doc.id,page,before?.strokes.orEmpty(),after?.strokes.orEmpty())
+    }
+    internal suspend fun edge(front:Boolean)=if(front) maxOf(0L,db.highest(doc.id))+1 else minOf(0L,db.lowest(doc.id))-1
     suspend fun annotations()=db.annotations(doc.id)
+    suspend fun cardTexts():Map<String,String> = withContext(Dispatchers.IO) {
+        val result=mutableMapOf<String,String>()
+        var offset=0
+        while(true) {
+            val rows=db.cards(doc.id,offset)
+            rows.forEach { r ->
+                val card=requireNotNull(r.stroke().card)
+                result[r.id]=card.text.ifEmpty { card.source?.title.orEmpty() }
+            }
+            offset+=rows.size
+            if(rows.size<32) break
+        }
+        result
+    }
+    fun annotationAction(item:AnnotationRow,lock:Boolean?=null) {
+        if(state.value.busy || penDown || closed || item.bundle.isNotEmpty()) return
+        if(layers.value.none { it.id==item.layer && it.editable }) return
+        enqueue {
+            val s=db.annotation(doc.id,item.id)?.stroke() ?: return@enqueue
+            if(s.item.locked && lock!=false) return@enqueue
+            val next=if(lock==null) emptyList() else listOf(s.copy(id=uid(),meta=s.item.copy(locked=lock)))
+            db.mixed(doc.id,item.page,listOf(s),next,unlock=lock==false)
+        }
+        reloadObjects()
+    }
     fun editAnnotation(item:AnnotationRow,style:MarkStyle?=null,color:Int=item.color) {
         if(pdf==null || penDown || closed || state.value.busy) return
         val id=doc.id
@@ -285,7 +329,7 @@ class Session(
         space=spaces.getOrPut(page) { Space() }
         parts.forEach { (n,s)->dirty(n,s.bounds) }
         enqueue {
-            db.recordPdf(op,parts.map { (n,s)->InkRow(s.id,op.doc,n,s.bounds,InkCodec.encode(s)) })
+            db.recordPdf(op,parts.map { (n,s)->s.row(op.doc,n) })
         }
         state.value=state.value.copy(undo=true,redo=false)
     }
@@ -295,11 +339,12 @@ class Session(
         val e=Edit(token=uid(),doc=doc.id,page=page,draw=true,ids=s.id,layer=currentLayer.id)
         space.add(s)
         onChange?.invoke(s.bounds)
-        enqueue { db.record(e,InkRow(s.id,doc.id,page,s.bounds,InkCodec.encode(s),layer=e.layer)) }
+        enqueue { db.record(e,s.row(doc.id,page,e.layer)) }
         state.value=state.value.copy(undo=true,redo=false)
     }
-    internal fun commitFigure(n:Int,result:Stroke,old:Stroke?=null,raw:Stroke?=null):Boolean {
+    internal fun commitFigure(n:Int,candidate:Stroke,old:Stroke?=null,raw:Stroke?=null):Boolean {
         if(closed || cutting || state.value.error!=null || !currentLayer.editable) return false
+        val result=if(old==null) candidate else candidate.copy(meta=old.meta)
         if(pdf==null && n!=page) return false
         if(old==null && raw==null) {
             if(pdf!=null) drawPdf(listOf(n to result)) else draw(result)
@@ -318,7 +363,7 @@ class Session(
         }
         dirty(n,old?.bounds?.union(result.bounds) ?: result.bounds)
         enqueue {
-            fun row(s:Stroke)=InkRow(s.id,op.doc,n,s.bounds,InkCodec.encode(s),layer=op.layer)
+            fun row(s:Stroke)=s.row(op.doc,n,op.layer)
             db.recordFigure(pdf!=null,op,row(result),raw?.let(::row))
         }
         state.value=state.value.copy(undo=true,redo=false)
@@ -386,7 +431,7 @@ class Session(
                 enqueue {
                     val rows=kept.map { c ->
                         val s=requireNotNull(c.after)
-                        InkRow(s.id,op.doc,c.page,s.bounds,InkCodec.encode(s),layer=layer)
+                        s.row(op.doc,c.page,layer)
                     }
                     if(pdf!=null) db.recordPdf(op,rows)
                     else if(rows.isEmpty()) db.record(op,null)
@@ -429,7 +474,9 @@ class Session(
         val layer=currentLayer.id
         enqueue {
             val op=if (undo) db.undoTop(doc.id,page,layer) else db.redoTop(doc.id,page,layer)
-            if (op!=null) db.step(op,undo)
+            if (op!=null) try { db.step(op,undo) } catch(e:IllegalArgumentException) {
+                withContext(Dispatchers.Main) { onFailure?.invoke(e.message ?: "请检查关联图层") }
+            }
         }
         request(area,true,historyOnly=true)
     }

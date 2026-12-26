@@ -67,7 +67,7 @@ internal class ShapeTool(private val session:Session,private val density:Float) 
         if(!brush.snap) return p
         val r=10*dp(cam)
         val ends=space(page)?.query(Box.between(p,p).expand(r)).orEmpty().asSequence()
-            .filter { it.id!=prior?.id && it.tip.mark==null && it.contours.isEmpty() }
+            .filter { it.id!=prior?.id && it.card==null && it.tip.mark==null && it.contours.isEmpty() }
             .flatMap { s ->
                 val f=s.figure
                 when {
@@ -120,7 +120,7 @@ internal class ShapeTool(private val session:Session,private val density:Float) 
             }
         }
         selected=null
-        tapped=space(page)?.query(Box.between(p,p).expand(r))?.lastOrNull { it.figure!=null && it.hit(p,p,r*.7) }
+        tapped=space(page)?.query(Box.between(p,p).expand(r))?.lastOrNull { !it.item.locked && it.figure!=null && it.hit(p,p,r*.7) }
         action=Action.NEW
         anchor=snapped(p,cam,brush)
         return true

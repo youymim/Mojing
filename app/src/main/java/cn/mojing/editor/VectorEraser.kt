@@ -87,7 +87,7 @@ internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,
         var bytes=0L
         for(s in candidates) {
             currentCoroutineContext().ensureActive()
-            if(s.tip.mark!=null || (tool.markersOnly && s.tip.pen!=Pen.MARKER) || !s.bounds.touches(area)) continue
+            if(s.card!=null || s.item.locked || s.tip.mark!=null || (tool.markersOnly && s.tip.pen!=Pen.MARKER) || !s.bounds.touches(area)) continue
             val ink=outline(s)
             val hit=Path()
             check(hit.op(ink,mask,Path.Op.INTERSECT)) { "笔迹相交计算失败" }
@@ -98,7 +98,7 @@ internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,
                 if(result.isEmpty) null else {
                     val rings=contours(result)
                     check(rings.isNotEmpty()) { "轮廓精度不足，请缩小擦除范围" }
-                    s.copy(id=uid(),contours=rings,figure=null)
+                    s.copy(id=uid(),contours=rings,figure=null,meta=s.item)
                 }
             }
             bytes+=remains?.let(InkCodec::length) ?: 0

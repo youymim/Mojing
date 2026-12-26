@@ -18,6 +18,8 @@ import org.robolectric.annotation.*
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
     @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV8WithExcerpt()=checkUpgrade(8)
+    @Test fun conflictingV8RollsBack()=checkUpgrade(8,true)
     @Test fun openV7WithoutDeletingInk()=checkUpgrade(7)
     @Test fun conflictingV7ColumnRollsBack()=checkUpgrade(7,true)
     @Test fun openV6WithoutDeletingInk()=checkUpgrade(6)
@@ -48,7 +50,13 @@ class MigrationTest {
             raw.execSQL("INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible) VALUES(?,'book',0,40,12,45,20,?,1)",
                 arrayOf(sample.id,InkCodec.encode(sample)))
             raw.execSQL("INSERT INTO cameras VALUES('book',0,1.5,-4.5,2.0)")
-            if(conflict) raw.execSQL(if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
+            if(version==8) {
+                raw.execSQL("""INSERT INTO excerpts(id,pdf,board,title,page,l,t,r,b,x,y,width,created)
+                    VALUES('clip','pdf','book','教材',0,0,0,100,60,200,100,200,1)""")
+                raw.execSQL("""INSERT INTO excerpts(id,pdf,board,title,page,l,t,r,b,x,y,width,created,original,content,coordinates,textHeight)
+                    VALUES('text','pdf','book','教材',0,0,0,100,60,200,300,200,2,'原文','笔记','0,0,100,0,100,60,0,60',80)""")
+            }
+            if(conflict) raw.execSQL(if(version==8) "ALTER TABLE edits ADD COLUMN batch TEXT" else if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
             raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
@@ -61,7 +69,7 @@ class MigrationTest {
                         assertTrue(it.moveToFirst())
                         assertArrayEquals(InkCodec.encode(sample),it.getBlob(0))
                     }
-                    old.rawQuery(if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
+                    old.rawQuery(if(version==8) "SELECT name FROM pragma_table_info('strokes') WHERE name='bundle'" else if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
                         assertFalse(it.moveToFirst())
                     }
                 }
@@ -77,7 +85,13 @@ class MigrationTest {
             dao.putBookmark(mark)
             assertEquals(listOf(mark),dao.bookmarks("book").first())
             assertTrue(lib.relations().pairs().first().isEmpty())
-            assertTrue(lib.relations().excerpts().first().isEmpty())
+            val clips=lib.relations().excerpts().first()
+            if(version==8) {
+                assertEquals(listOf("clip","text"),clips.map { it.id })
+                assertEquals("笔记",clips.last().content)
+                assertEquals("原文",clips.last().original)
+                assertEquals(200.0,clips.first().x,0.0)
+            } else assertTrue(clips.isEmpty())
         } finally { lib.close();ctx.deleteDatabase(dbName) }
     }
 }

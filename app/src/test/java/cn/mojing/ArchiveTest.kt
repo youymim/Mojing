@@ -63,6 +63,7 @@ class ArchiveTest {
             assertEquals(1,archive.restore(snapshot(5).inputStream()))
             assertEquals(1,archive.restore(snapshot(6).inputStream()))
             assertEquals(1,archive.restore(snapshot(7).inputStream()))
+            assertEquals(1,archive.restore(snapshot(8).inputStream()))
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 

@@ -30,9 +30,11 @@ data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
 }
 
 data class Stroke(val id: String, val tip: Tip, val points: List<Dot>,
-                  val contours:List<List<Dot>> = emptyList(),val figure:Figure?=null) {
+                  val contours:List<List<Dot>> = emptyList(),val figure:Figure?=null,val card:Card?=null,val meta:Item?=null) {
+    val item get()=meta ?: Item(figure?.id?.toString() ?: id)
     init { require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
     init {
+        require(card==null || (figure==null && contours.isEmpty() && tip.mark==null))
         require(figure==null || (tip.pen==Pen.BALL && tip.mark==null && !tip.dynamic && contours.isEmpty()))
         require(tip.mark==null || (!tip.dynamic && contours.isEmpty()))
         require(contours.all { it.size>=3 } && InkCodec.length(this)<=InkCodec.MAX_BYTES) { "轮廓过大，请分次擦除" }
@@ -48,7 +50,7 @@ data class Stroke(val id: String, val tip: Tip, val points: List<Dot>,
         for (p in points) {
             l = min(l,p.x); r = max(r,p.x); t = min(t,p.y); b = max(b,p.y)
         }
-        Box(l,t,r,b).expand(tip.width.toDouble())
+        if(card!=null) Box(l,t,r,b) else Box(l,t,r,b).expand(tip.width.toDouble())
     }
     fun hit(a: Dot, b: Dot, radius: Double): Boolean {
         if(tip.mark!=null) return false // Edit anchored marks in the annotations list.
@@ -77,10 +79,18 @@ object InkCodec {
     private const val SAMPLE = 24
     private fun crc(bytes: ByteArray) = CRC32().run { update(bytes,0,bytes.size-4); value.toInt() }
     const val MAX_BYTES=1800000
-    fun length(s:Stroke):Int = if(s.figure!=null) HEADER+64+4 else HEADER + SAMPLE*s.points.size + 4 +
+    fun length(s:Stroke):Int = if(s.card!=null) HEADER+s.card.bytes().size+4 else if(s.figure!=null) HEADER+64+4 else HEADER + SAMPLE*s.points.size + 4 +
         if(!s.tip.dynamic && s.contours.isEmpty()) 0 else 5+s.contours.sumOf { 4+16*it.size }
 
     fun encode(s: Stroke): ByteArray {
+        s.card?.let { card ->
+            val bytes=card.bytes()
+            val out=ByteBuffer.allocate(HEADER+bytes.size+4)
+            out.putInt(MAGIC).put(5).put(card.kind.ordinal.toByte()).putInt(s.tip.argb)
+                .putFloat(1f).putInt(bytes.size).put(bytes)
+            out.putInt(crc(out.array()))
+            return out.array()
+        }
         val out = ByteBuffer.allocate(length(s))
         val style=s.tip.mark
         val f=s.figure
@@ -108,9 +118,15 @@ object InkCodec {
         val buf = ByteBuffer.wrap(bytes)
         require(buf.int==MAGIC)
         val version=buf.get().toInt()
-        require(version in 1..4) { "笔迹版本不受支持" }
+        require(version in 1..5) { "笔迹版本不受支持" }
         require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
         val kind=buf.get().toInt()
+        if(version==5) {
+            val type=requireNotNull(CardKind.entries.getOrNull(kind))
+            val color=buf.int
+            require(buf.float==1f && buf.int==bytes.size-HEADER-4 && bytes.size<=MAX_BYTES)
+            return Card.read(type,bytes.copyOfRange(HEADER,bytes.size-4)).stroke(id,color)
+        }
         if(version==4) {
             val type=requireNotNull(ShapeKind.entries.getOrNull(kind))
             val tip=Tip(Pen.BALL,buf.int,buf.float)

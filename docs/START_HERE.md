@@ -1,5 +1,7 @@
 # 墨境 · 新对话从这里开始
 
+0.12.0（13）混合编辑已进入签名候选阶段，尚未发布。Room v9、归档 v9、InkCodec v5。升级基线仍为 0.11.0。签名验证与发布前保留当前指针，源码版本与已发布版本不同时 tools/next.py 会拒绝推进。见[混合编辑回归](验证记录.md#混合编辑回归)。
+
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
 **[0.11.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.11.0)（12）已发布**。签名源码 [df8524b](https://github.com/youymim/Mojing/commit/df8524bb1043cbae7a3062fdbccda7b28602f3d8)，Room v8、归档 v8、InkCodec v4。见[签名和升级核验](验证记录.md#图形版发布核验)。后续以 0.11.0 为升级基线，按[0.12.0 任务](prompts/0.12.0.md)开发图片、文本、便签与混合编辑，版本码至少 13。保留各版未结项。

@@ -21,7 +21,8 @@ class Camera(val w: Int, val h: Int, val base: Double, var pose: Pose) {
 }
 
 /** Sparse cells. Oversize queries scan populated records, never all empty cells. */
-class Space {
+class Space(ranked:Boolean=true) {
+    private val drawOrder=compareBy<Stroke>({ if(ranked) it.meta?.rank ?: 0L else 0L },{ z[it.id] })
     private data class Cell(val x: Long, val y: Long)
     private val cells = hashMapOf<Cell,MutableSet<String>>()
     private val large = mutableSetOf<String>()
@@ -66,8 +67,8 @@ class Space {
     fun query(area: Box): List<Stroke> {
         val found = large.toMutableSet()
         if (!visit(area) { c -> cells[c]?.let { found.addAll(it) } }) {
-            return data.values.filter { it.bounds.touches(area) }.sortedBy { z[it.id] }
+            return data.values.filter { it.bounds.touches(area) }.sortedWith(drawOrder)
         }
-        return found.mapNotNull(data::get).filter { it.bounds.touches(area) }.sortedBy { z[it.id] }
+        return found.mapNotNull(data::get).filter { it.bounds.touches(area) }.sortedWith(drawOrder)
     }
 }

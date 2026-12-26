@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mojing.Workspace
+import cn.mojing.core.CardKind
+import cn.mojing.core.Stroke
 import cn.mojing.core.ShapeKind
 import cn.mojing.core.Pen
 import cn.mojing.core.Reading
@@ -91,6 +93,19 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
+    var insertMenu by remember { mutableStateOf(false) }
+    var adding by remember(active) { mutableStateOf<CardKind?>(null) }
+    var listObjects by remember(active) { mutableStateOf(false) }
+    fun add(kind:CardKind,text:String="",font:Int=20,color:Int=brush.argb,uri:android.net.Uri?=null) {
+        val area=runCatching { requireNotNull(view).insertionBox() }.getOrElse {
+            vm.message.value="请先移到可见页面";return
+        }
+        selecting=false
+        vm.addCard(active,area,kind,text,font,color,uri)
+    }
+    val photo=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if(it!=null) add(CardKind.IMAGE,uri=it)
+    }
     var shapeDialog by remember { mutableStateOf(false) }
     var eraserDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
@@ -191,6 +206,16 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     else if(controller!=null) LassoBar(vm,controller,!state.busy)
                     TextButton({vm.brush.value=brush.copy(lasso=false)}) { Text("完成") }
                 } else {
+                    Box {
+                        TextButton({insertMenu=true},enabled=canEdit && !state.busy) { Text("＋ 插入") }
+                        DropdownMenu(insertMenu,{insertMenu=false}) {
+                            DropdownMenuItem({Text("本地图片")},{insertMenu=false;photo.launch(arrayOf("image/*"))})
+                            for(k in listOf(CardKind.TEXT,CardKind.NOTE)) {
+                                DropdownMenuItem({Text(k.label)},{insertMenu=false;adding=k})
+                            }
+                        }
+                    }
+                    if(active.pdf==null) TextButton({listObjects=true}) { Text("对象列表") }
                     TextButton({ shapeDialog=true }) {
                         Text(brush.shape?.let { "✓ "+it.label } ?: if(brush.ruler) "图形 · 尺" else "图形")
                     }
@@ -363,6 +388,13 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     if(managing && active.pdf==null) LayerPanel(active){managing=false}
     if(choose) PartnerDialog(vm,s.doc,side?.doc){choose=false;show(0)}
     if(excerpts) ExcerptsDialog(vm,s,side){excerpts=false;show(0)}
+    if(listObjects) Annotations(active,true,{view?.locate(it)}) {listObjects=false}
+    adding?.let { kind ->
+        CardDialog(kind,null,brush.argb,{adding=null}) { text,size,color ->
+            adding=null
+            add(kind,text,size,color)
+        }
+    }
     if(shapeDialog) AlertDialog(onDismissRequest={shapeDialog=false},title={Text("图形与直尺")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             ShapeKind.entries.chunked(3).forEach { kinds ->
@@ -418,16 +450,46 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     val state by controller.state.collectAsStateWithLifecycle()
     val copied by vm.inkClipboard.collectAsStateWithLifecycle()
     val enabled=ready && !state.working
+    var rectangle by remember(controller) { mutableStateOf(controller.rectangle) }
+    var snap by remember(controller) { mutableStateOf(controller.snap) }
+    var edit by remember(controller) { mutableStateOf<Stroke?>(null) }
+    edit?.let { s ->
+        CardDialog(requireNotNull(s.card).kind,s,s.tip.argb,{edit=null}) { value,size,color ->
+            edit=null
+            controller.editText(value,size,color)
+        }
+    }
     Separator()
+    if(state.working) TextButton({controller.cancelWork()}) { Text("取消操作") }
+    TextButton({ rectangle=!rectangle;controller.rectangle=rectangle;controller.clear() },enabled=enabled) {
+        Text(if(rectangle) "框选 ▾" else "自由套索 ▾")
+    }
+    TextButton({snap=!snap;controller.snap=snap}) {Text(if(snap) "✓ 对齐吸附" else "吸附关")}
     Text(when {
         state.working -> "处理中…"
-        state.count>0 -> "选中 ${state.count} 笔"
-        copied!=null -> "已复制 ${copied!!.strokes.size} 笔"
+        state.count>0 -> "选中 ${state.count} 项"
+        copied!=null -> "已复制 ${copied!!.strokes.size} 项"
         else -> "用笔圈选，拖动选区移动，拖右下角旋转缩放"
     },Modifier.padding(horizontal=6.dp),color=colors.onSurfaceVariant,fontSize=13.sp)
     if(state.count>0) TextButton({ controller.copy()?.let { vm.inkClipboard.value=it } },enabled=enabled) { Text("复制") }
     if(copied!=null) TextButton({ copied?.let(controller::paste) },enabled=enabled) { Text("粘贴") }
     if(state.count>0) {
+        if(state.editableText!=null) TextButton({edit=state.editableText},enabled=enabled) { Text("编辑文字") }
+        if(state.count>1) TextButton({controller.combine(true)},enabled=enabled) { Text("组合") }
+        if(state.grouped) TextButton({controller.combine(false)},enabled=enabled) { Text("取消组合") }
+        TextButton({controller.order(true)},enabled=enabled) { Text("置顶") }
+        TextButton({controller.order(false)},enabled=enabled) { Text("置底") }
+        if(state.count>1) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                TextButton({expanded=true},enabled=enabled) { Text("对齐") }
+                DropdownMenu(expanded,{expanded=false}) {
+                    listOf("左对齐","水平居中","右对齐","顶端对齐","垂直居中","底端对齐").forEachIndexed { i,name ->
+                        DropdownMenuItem({Text(name)},{expanded=false;controller.align(i)})
+                    }
+                }
+            }
+        }
         TextButton({controller.adjust(degrees=-15.0)},enabled=enabled) { Text("左转 15°") }
         TextButton({controller.adjust(degrees=15.0)},enabled=enabled) { Text("右转 15°") }
         Tool(Glyph.MINUS,"缩小选区",enabled=enabled){controller.adjust(scale=.8)}
@@ -474,4 +536,22 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,erase=false,hand=false,lasso=false)
         vm.finger(finger);vm.smooth(smooth);vm.gestures(shortcuts);dismiss()
     },enabled=color.length==6){Text("应用")}},dismissButton={TextButton(dismiss){Text("取消")}})
+}
+
+@Composable private fun CardDialog(kind:CardKind,original:Stroke?,initialColor:Int,dismiss:()->Unit,
+                                   apply:(String,Int,Int)->Unit) {
+    var text by rememberSaveable { mutableStateOf(original?.card?.text.orEmpty()) }
+    var color by rememberSaveable { mutableIntStateOf(initialColor) }
+    var size by rememberSaveable { mutableIntStateOf(original?.card?.font ?: 20) }
+    AlertDialog(onDismissRequest=dismiss,title={Text((if(original==null) "插入" else "编辑")+kind.label)},text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(text,{text=it.take(4000)},Modifier.fillMaxWidth(),minLines=3,maxLines=7,
+                placeholder={ Text("输入文字，可换行") })
+            Row(Modifier.horizontalScroll(rememberScrollState())) { ColorChoices(color){color=it} }
+            Text("字号  $size")
+            Slider(size.toFloat(),{size=it.roundToInt()},valueRange=10f..60f)
+            Text("用套索圈选或框选后，可移动、旋转、缩放或再次编辑。",fontSize=13.sp)
+        }
+    },confirmButton={TextButton({apply(text,size,color)},enabled=text.isNotBlank()){Text("确定")}},
+        dismissButton={TextButton(dismiss){Text("取消")}})
 }

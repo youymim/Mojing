@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.*
 import cn.mojing.core.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.UUID
 
 fun uid(): String = UUID.randomUUID().toString()
@@ -45,29 +47,36 @@ data class PdfMark(val doc:String,val page:Int,val name:String,@Embedded val pos
     }
 }
 
-@Entity(tableName="strokes",indices=[Index("doc","page","layer","visible","l"),Index("doc","page","visible","t")])
+@Entity(tableName="strokes",indices=[Index("doc","page","layer","visible","l"),Index("doc","page","visible","t"),Index("doc","bundle")])
 data class InkRow(@PrimaryKey val id: String,val doc: String,val page: Int,
                   @Embedded val bounds: Box,val data: ByteArray,val visible: Boolean = true,
-                  @ColumnInfo(defaultValue="'base'") val layer:String="base")
+                  @ColumnInfo(defaultValue="'base'") val layer:String="base",
+                  @ColumnInfo(defaultValue="''") val objectKey:String="",
+                  @ColumnInfo(defaultValue="''") val bundle:String="",
+                  @ColumnInfo(defaultValue="0") val zIndex:Long=0,
+                  @ColumnInfo(defaultValue="0") val frozen:Boolean=false)
 @Entity(tableName="edits",indices=[Index("doc","page","undone","seq"),Index(value=["token"],unique=true)])
 data class Edit(@PrimaryKey(autoGenerate=true) val seq: Long=0,val token: String,
                 val doc: String,val page: Int,val draw: Boolean,val ids: String,
                 val undone: Boolean=false,val time: Long=System.currentTimeMillis(),
                 @ColumnInfo(defaultValue="''") val priorIds:String="",
                 @ColumnInfo(defaultValue="'base'") val layer:String="base",
-                @ColumnInfo(defaultValue="0") val cut:Boolean=false)
+                @ColumnInfo(defaultValue="0") val cut:Boolean=false,
+                @ColumnInfo(defaultValue="''") val batch:String="")
+
+data class RedoPart(val seq:Long,val layer:String,val batch:String)
 
 data class ExportRow(val ordinal:Long, val id:String, val data:ByteArray)
 
 // Read only the codec tag and RGB bytes for the list, never whole documents of sample data.
-data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val kind:String,val rgb:String) {
+data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val kind:String,val rgb:String,val layer:String,val frozen:Boolean,val bundle:String) {
     val style get()=when(kind) {
         "0200"->MarkStyle.HIGHLIGHT
         "0201"->MarkStyle.UNDERLINE
         "0202"->MarkStyle.STRIKE
         else->null
     }
-    val label get()=style?.label ?: if(kind.startsWith("04")) "图形"
+    val label get()=style?.label ?: if(kind.startsWith("05")) CardKind.entries[kind.takeLast(2).toInt(16)].label else if(kind.startsWith("04")) "图形"
         else if(kind=="0103" || kind=="0303") "荧光笔" else "手写"
     val color get()=rgb.toInt(16) or 0xff000000.toInt()
 }
@@ -91,15 +100,22 @@ abstract class Catalog {
     @Query("SELECT * FROM layers WHERE doc=:doc ORDER BY rank")
     abstract suspend fun layers(doc:String):List<Layer>
     @Upsert abstract suspend fun putLayers(stack:List<Layer>)
-    @Query("""INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible,layer)
-        SELECT lower(hex(randomblob(16))),doc,page,l,t,r,b,data,1,:target FROM strokes
-        WHERE doc=:doc AND layer=:source AND visible=1 ORDER BY rowid""")
-    protected abstract suspend fun copyInk(doc:String,source:String,target:String)
-    @Query("""SELECT * FROM strokes WHERE doc=:doc AND layer=:target AND hex(substr(data,5,1))='04'
-        AND id>:after ORDER BY id LIMIT 128""")
-    protected abstract suspend fun copiedFigures(doc:String,target:String,after:String):List<InkRow>
-    @Query("UPDATE strokes SET data=:data WHERE id=:id")
-    protected abstract suspend fun setData(id:String,data:ByteArray)
+    @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:page AND layer=:layer AND visible=1
+        AND r>=:l AND l<=:r AND b>=:t AND t<=:b ORDER BY zIndex,rowid LIMIT 32 OFFSET :offset""")
+    abstract suspend fun objectBatch(doc:String,page:Int,layer:String,l:Double,t:Double,r:Double,b:Double,offset:Int):List<InkRow>
+    @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:page AND bundle IN (:groups) AND visible=1
+        ORDER BY zIndex,rowid LIMIT 32 OFFSET :offset""")
+    abstract suspend fun members(doc:String,page:Int,groups:List<String>,offset:Int):List<InkRow>
+    @Query("SELECT * FROM strokes WHERE doc=:doc AND objectKey=:key AND visible=1")
+    abstract suspend fun liveObject(doc:String,key:String):InkRow?
+    @Query("SELECT * FROM strokes WHERE doc=:doc AND visible=1 AND hex(substr(data,5,1))='05' LIMIT 32 OFFSET :offset")
+    abstract suspend fun cards(doc:String,offset:Int):List<InkRow>
+    @Query("SELECT coalesce(max(zIndex),0) FROM strokes WHERE doc=:doc")
+    abstract suspend fun highest(doc:String):Long
+    @Query("SELECT coalesce(min(zIndex),0) FROM strokes WHERE doc=:doc")
+    abstract suspend fun lowest(doc:String):Long
+    @Upsert protected abstract suspend fun link(pair:Pairing)
+    @Update abstract suspend fun updateStroke(row:InkRow)
     @Transaction
     open suspend fun changeLayers(doc:String,stack:List<Layer>,source:String?) {
         validateLayers(doc,stack)
@@ -109,16 +125,21 @@ abstract class Catalog {
         if(source!=null) {
             val dest=stack.single { it.active }.id
             require(old.any { it.id==source } && old.none { it.id==dest })
-            copyInk(doc,source,dest)
-            var after=""
+            val groups=hashMapOf<String,String>()
+            var offset=0
             while(true) {
-                val batch=copiedFigures(doc,dest,after)
+                val batch=objectBatch(doc,0,source,-2e12,-2e12,2e12,2e12,offset)
                 if(batch.isEmpty()) break
                 for(row in batch) {
-                    val s=InkCodec.decode(row.id,row.data)
-                    setData(row.id,InkCodec.encode(s.copy(figure=requireNotNull(s.figure).copy(id=UUID.randomUUID()))))
+                    currentCoroutineContext().ensureActive()
+                    val s=row.stroke()
+                    val f=s.figure?.copy(id=UUID.randomUUID())
+                    val key=f?.id?.toString() ?: uid()
+                    val group=if(row.bundle.isEmpty()) "" else groups.getOrPut(row.bundle,::uid)
+                    insertStroke(row.copy(id=uid(),layer=dest,objectKey=key,bundle=group,
+                        data=if(f==null) row.data else InkCodec.encode(s.copy(figure=f))))
                 }
-                after=batch.last().id
+                offset+=batch.size
             }
         }
         putLayers(stack)
@@ -147,24 +168,24 @@ abstract class Catalog {
     @Upsert abstract suspend fun putBookmark(item:Bookmark)
     @Delete abstract suspend fun deleteBookmark(item:Bookmark)
     @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1
-        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY zIndex,rowid""")
     abstract suspend fun region(doc:String,p:Int,left:Double,top:Double,right:Double,bottom:Double): List<InkRow>
     @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:p AND visible=1 AND layer=:layer
-        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid""")
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY zIndex,rowid""")
     abstract suspend fun layerRegion(doc:String,p:Int,layer:String,left:Double,top:Double,right:Double,bottom:Double):List<InkRow>
-    @Query("""SELECT id,page,l,t,r,b,hex(substr(data,5,2)) AS kind,hex(substr(data,8,3)) AS rgb
-        FROM strokes WHERE doc=:doc AND visible=1 ORDER BY page,rowid""")
+    @Query("""SELECT id,page,l,t,r,b,hex(substr(data,5,2)) AS kind,hex(substr(data,8,3)) AS rgb,layer,frozen,bundle
+        FROM strokes WHERE doc=:doc AND visible=1 AND layer NOT IN (SELECT id FROM layers WHERE doc=:doc AND shown=0) ORDER BY page,zIndex,rowid""")
     abstract suspend fun annotations(doc:String):List<AnnotationRow>
     @Query("SELECT * FROM strokes WHERE doc=:doc AND id=:id AND visible=1")
     abstract suspend fun annotation(doc:String,id:String):InkRow?
     @Query("SELECT DISTINCT page FROM strokes WHERE doc=:doc AND visible=1 ORDER BY page")
     abstract suspend fun markedPages(doc:String):List<Int>
     @Query("""SELECT rowid AS ordinal, id, data FROM strokes
-        WHERE doc=:doc AND page=:page AND visible=1 AND rowid>:after ORDER BY rowid LIMIT 16""")
+        WHERE doc=:doc AND page=:page AND visible=1 ORDER BY zIndex,rowid LIMIT 16 OFFSET :after""")
     abstract suspend fun visibleBatch(doc:String,page:Int,after:Long):List<ExportRow>
     @Query("""SELECT rowid AS ordinal, id, data FROM strokes
-        WHERE doc=:doc AND page=0 AND layer=:layer AND visible=1 AND rowid>:after
-        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY rowid LIMIT 16""")
+        WHERE doc=:doc AND page=0 AND layer=:layer AND visible=1
+        AND r>=:left AND l<=:right AND b>=:top AND t<=:bottom ORDER BY zIndex,rowid LIMIT 16 OFFSET :after""")
     abstract suspend fun boardBatch(doc:String,layer:String,after:Long,
         left:Double,top:Double,right:Double,bottom:Double):List<ExportRow>
     @Insert abstract suspend fun insertStroke(row:InkRow)
@@ -181,8 +202,21 @@ abstract class Catalog {
     @Query("SELECT EXISTS (SELECT 1 FROM edits WHERE token=:token)") protected abstract suspend fun logged(token:String): Boolean
     @Query("UPDATE strokes SET visible=:show WHERE id IN (:ids) AND doc=:doc AND page=:p AND layer=:layer AND visible!=:show")
     protected abstract suspend fun visibility(doc:String,p:Int,ids:List<String>,show:Boolean,layer:String): Int
-    @Query("DELETE FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=1")
-    protected abstract suspend fun clearRedo(doc:String,p:Int,layer:String)
+    @Query("SELECT seq,layer,batch FROM edits WHERE doc=:doc AND page=:p AND undone=1 AND batch!='' ORDER BY seq")
+    protected abstract suspend fun redoParts(doc:String,p:Int):List<RedoPart>
+    @Query("DELETE FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=1 AND seq>=:first")
+    protected abstract suspend fun dropRedo(doc:String,p:Int,layer:String,first:Long)
+    // A new branch invalidates each linked transaction and the redo steps that depend on it.
+    // Edits in a batch are consecutive, so earlier, unrelated redo steps remain available.
+    private suspend fun clearRedo(doc:String,p:Int,layer:String) {
+        val affected=linkedMapOf(layer to 0L)
+        for(parts in redoParts(doc,p).groupBy { it.batch }.values) {
+            if(parts.any { it.layer in affected }) {
+                for(part in parts) affected.getOrPut(part.layer) { part.seq }
+            }
+        }
+        for((key,first) in affected) dropRedo(doc,p,key,first)
+    }
     @Query("SELECT * FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=0 ORDER BY seq DESC LIMIT 1")
     abstract suspend fun undoTop(doc:String,p:Int,layer:String="base"): Edit?
     @Query("SELECT * FROM edits WHERE doc=:doc AND page=:p AND layer=:layer AND undone=1 ORDER BY seq LIMIT 1")
@@ -200,7 +234,7 @@ abstract class Catalog {
     @Query("UPDATE strokes SET visible=:show WHERE doc=:doc AND layer='base' AND id IN (:ids) AND visible!=:show")
     protected abstract suspend fun pdfVisibility(doc:String,ids:List<String>,show:Boolean):Int
 
-    // Stroke order is rowid order throughout the viewport, backup and export paths.
+    // Within a zIndex, stroke order is rowid order throughout the viewport, backup and export paths.
     // Exchange positions inside the same transaction as visibility. Never raise a
     // partially erased translucent stroke above its neighbours, even on repeated undo.
     @Query("SELECT rowid FROM strokes WHERE doc=:doc AND layer=:layer AND id=:id")
@@ -211,8 +245,9 @@ abstract class Catalog {
         if(!edit.cut) return
         val ids=edit.ids.split(',')
         val prior=edit.priorIds.split(',')
-        require(edit.draw && edit.priorIds.isNotEmpty() && prior.size in ids.size..2000)
+        require(edit.draw && edit.priorIds.isNotEmpty() && prior.size in ids.size..12000)
         for((i,out) in ids.withIndex()) {
+            currentCoroutineContext().ensureActive()
             val old=prior[i]
             val a=requireNotNull(ordinal(edit.doc,edit.layer,old))
             val b=requireNotNull(ordinal(edit.doc,edit.layer,out))
@@ -284,7 +319,7 @@ abstract class Catalog {
     @Transaction
     open suspend fun recordGroup(e:Edit,rows:List<InkRow>) {
         if(logged(e.token)) return
-        require(e.draw && !e.undone && rows.size in 1..2000)
+        require(e.draw && !e.undone && rows.size in 1..12000)
         require(rows.all { it.doc==e.doc && it.page==e.page && it.layer==e.layer && it.visible && it.id.isNotEmpty() && ',' !in it.id })
         require(e.ids==rows.joinToString(",") { it.id })
         require(e.priorIds.isEmpty() || e.cut || e.priorIds.split(',').size==rows.size)
@@ -299,15 +334,71 @@ abstract class Catalog {
         val top = if (undo) undoTop(e.doc,e.page,e.layer) else redoTop(e.doc,e.page,e.layer)
         require(top?.token==e.token) { "历史记录已经变化，请重新打开" }
         requireNotNull(top)
-        applyVisibility(top,top.draw != undo)
-        if(top.priorIds.isNotEmpty()) applyVisibility(top,undo,top.priorIds)
-        preserveOrder(top)
-        mark(top.seq,undo)
+        val batch=if(top.batch.isEmpty()) listOf(top) else related(e.doc,top.batch)
+        val stack=layers(e.doc).ifEmpty { listOf(Layer(e.doc)) }
+        for(part in batch) {
+            require(stack.any { it.id==part.layer && it.editable }) { "请先解锁并显示相关图层" }
+            val current=if(undo) undoTop(part.doc,part.page,part.layer) else redoTop(part.doc,part.page,part.layer)
+            require(current?.token==part.token) { "请先处理关联图层的后续编辑" }
+        }
+        for(part in batch) {
+            applyVisibility(part,part.draw != undo)
+            if(part.priorIds.isNotEmpty()) applyVisibility(part,undo,part.priorIds)
+            preserveOrder(part)
+            mark(part.seq,undo)
+        }
+    }
+    @Query("SELECT * FROM edits WHERE doc=:doc AND batch=:batch")
+    abstract suspend fun related(doc:String,batch:String):List<Edit>
+
+    /** One transaction for all layers. Encode one row at a time and honour cancellation until commit. */
+    @Transaction
+    open suspend fun mixed(doc:String,page:Int,before:List<Stroke>,after:List<Stroke>,unlock:Boolean=false,
+                           progress:((Int)->Unit)?=null) {
+        val pdf=requireNotNull(find(doc)).kind==Kind.PDF
+        val stack=layers(doc).ifEmpty { listOf(Layer(doc)) }
+        require(before.isNotEmpty() || after.isNotEmpty())
+        require(before.isEmpty() || after.isEmpty() || before.size==after.size)
+        val old=before.groupBy { it.item.layer }
+        val next=after.groupBy { it.item.layer }
+        val affected=old.keys+next.keys
+        val batch=if(affected.size>1) uid() else ""
+        val job=currentCoroutineContext()
+        var written=0
+        for(layer in affected) {
+            require(stack.any { it.editable && it.id==layer }) { "图层已锁定或隐藏" }
+            val from=old[layer].orEmpty()
+            val to=next[layer].orEmpty()
+            require(from.size<=12000 && to.size<=12000 && (from.isEmpty() || to.isEmpty() || from.size==to.size))
+            require(from.none { it.item.locked && !unlock }) { "对象已锁定" }
+            val op=Edit(token=uid(),doc=doc,page=page,layer=layer,batch=batch,draw=to.isNotEmpty(),
+                ids=to.ifEmpty { from }.joinToString(",") { it.id },cut=from.isNotEmpty() && to.isNotEmpty(),
+                priorIds=if(to.isEmpty()) "" else from.joinToString(",") { it.id })
+            if(pdf) clearPdfRedo(doc) else clearRedo(doc,page,layer)
+            if(from.isNotEmpty()) {
+                val ids=from.joinToString(",") { it.id }
+                applyVisibility(op,false,ids)
+            }
+            for(s in to) {
+                job.ensureActive()
+                s.card?.source?.let {
+                    require(!pdf && find(it.pdf)?.kind==Kind.PDF) { "请将摘录粘贴到画布或笔记" }
+                    if(from.isEmpty()) link(Pairing(it.pdf,doc))
+                }
+                insertStroke(s.row(doc,page))
+                if(++written%32==0) progress?.invoke(written)
+            }
+            preserveOrder(op)
+            log(op)
+        }
+        if(!pdf && stack.none { it.active && it.id in affected })
+            putLayers(stack.map { it.copy(active=it.id==affected.first()) })
+        job.ensureActive()
     }
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=8,exportSchema=true,
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class],version=9,exportSchema=true,
     autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
@@ -327,7 +418,7 @@ abstract class Library: RoomDatabase() {
         }
         fun open(context: Context, name: String="mojing.db") =
             Room.databaseBuilder(context.applicationContext,Library::class.java,name)
-                .addMigrations(addLayers)
+                .addMigrations(addLayers,mixedMigration)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build()
     }
 }

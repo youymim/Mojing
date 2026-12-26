@@ -93,6 +93,30 @@ class ActivitySmokeTest {
         settle { vm.session.value?.state?.value?.busy==false }
         ui.runOnIdle { assertEquals(1,vm.session.value?.space?.size) }
         capture("editor")
+        ui.onNodeWithText("＋ 插入").performScrollTo().performClick()
+        ui.onNodeWithText("便签").performClick()
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("第一行\n第二行")
+        ui.onNodeWithText("确定").performClick()
+        settle { vm.session.value!!.space.size==2 && !vm.session.value!!.state.value.busy && !vm.session.value!!.penDown }
+        capture("mixed-editor")
+        ui.onNodeWithContentDescription("套索").performClick()
+        settle { root.sheet()!!.brush.lasso }
+        ui.onNodeWithText("自由套索 ▾").performScrollTo().performClick()
+        gesture(-105 to -60,-65 to -20)
+        assertEquals(1,root.sheet()!!.lasso.state.value.count)
+        capture("mixed-editor")
+        ui.onNodeWithText("编辑文字").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("更新后的便签")
+        ui.onNodeWithText("确定").performClick()
+        settle { !vm.session.value!!.penDown && !vm.session.value!!.state.value.busy }
+        assertEquals("更新后的便签",root.sheet()!!.lasso.state.value.editableText!!.card!!.text)
+        ui.onNodeWithText("框选 ▾").performScrollTo().performClick()
+        ui.onNodeWithText("完成").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("撤销").performClick()
+        settle { !vm.session.value!!.state.value.busy && vm.session.value!!.space.query(Box(-10.0,-10.0,10.0,10.0))
+            .any { it.card?.text=="第一行\n第二行" } }
+        ui.onNodeWithContentDescription("撤销").performClick()
+        settle { vm.session.value!!.space.size==1 && !vm.session.value!!.state.value.busy }
         ui.onNodeWithText("图形").performClick()
         ui.onNodeWithText("停笔识别").assertExists()
         ui.onNodeWithText("椭圆").performClick()
@@ -147,23 +171,23 @@ class ActivitySmokeTest {
         ui.onNodeWithText("复制").performClick()
         settle { vm.inkClipboard.value?.strokes?.size==3 }
         capture("lasso")
-        ui.onNodeWithText("右转 15°").performClick()
+        ui.onNodeWithText("右转 15°").performScrollTo().performClick()
         settle { !session.penDown && !session.state.value.busy }
-        ui.onNodeWithContentDescription("放大选区").performClick()
+        ui.onNodeWithContentDescription("放大选区").performScrollTo().performClick()
         settle { !session.penDown && !session.state.value.busy }
         val transformed=session.space.query(area)
         assertEquals(before.first().tip.width*1.25f,transformed.first().tip.width,.001f)
         assertNotEquals(40.0,transformed.first().points.first().y,.01)
-        ui.onNodeWithText("粘贴").performClick()
+        ui.onNodeWithText("粘贴").performScrollTo().performClick()
         settle { !session.penDown && !session.state.value.busy && session.space.size==6 }
-        ui.onNodeWithText("删除").performClick()
+        ui.onNodeWithText("删除").performScrollTo().performClick()
         settle { !session.state.value.busy && session.space.size==3 }
         assertEquals(transformed,session.space.query(area))
         ui.onNodeWithContentDescription("撤销").performClick()
         settle { !session.state.value.busy && session.space.size==6 }
         ui.onNodeWithContentDescription("重做").performClick()
         settle { !session.state.value.busy && session.space.size==3 }
-        ui.onNodeWithText("完成").performClick()
+        ui.onNodeWithText("完成").performScrollTo().performClick()
         ui.onNodeWithContentDescription("返回资料库").performClick()
         settle { !vm.busy.value && root.sheet()==null }
         ui.onNodeWithText("函数图像").performClick()

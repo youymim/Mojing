@@ -8,12 +8,12 @@ import android.graphics.RectF
 import android.os.Build
 import android.view.MotionEvent
 import cn.mojing.core.*
-import cn.mojing.data.uid
+import cn.mojing.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.*
 
-data class PickState(val count:Int=0,val working:Boolean=false)
+data class PickState(val count:Int=0,val working:Boolean=false,val editableText:Stroke?=null,val grouped:Boolean=false)
 
 /** One controller per pane. Stroke data is immutable and never put on the system clipboard. */
 class InkLasso(
@@ -27,6 +27,13 @@ class InkLasso(
     private val ink=Paint(Paint.ANTI_ALIAS_FLAG)
     private var outline=Path()
     private val contour=ArrayList<Dot>()
+    var rectangle=false
+    var snap=true
+    var previewCard:((Canvas,Camera,Stroke)->Unit)?=null
+    private var targetsX=emptyList<Float>()
+    private var targetsY=emptyList<Float>()
+    private var guideX:Float?=null
+    private var guideY:Float?=null
     private var picked:InkGroup?=null
     private var ribbons=emptyList<Ribbon>()
     private var startX=0f; private var startY=0f
@@ -40,7 +47,10 @@ class InkLasso(
     private fun group(value:InkGroup?,preview:List<Ribbon> = emptyList()) {
         picked=value
         ribbons=preview
-        state.value=PickState(value?.strokes?.size ?: 0)
+        val one=value?.strokes?.singleOrNull()
+        state.value=PickState(value?.strokes?.size ?: 0,editableText=one?.takeIf {
+            it.card?.kind==CardKind.TEXT || it.card?.kind==CardKind.NOTE
+        },grouped=value?.strokes?.any { it.item.bundle.isNotEmpty() }==true)
         repaint()
     }
     private fun finishGesture() {
@@ -48,6 +58,7 @@ class InkLasso(
         if(mode==Mode.TURN || mode==Mode.MOVE) ghost(null)
         mode=Mode.IDLE
         pointer=-1
+        guideX=null;guideY=null
         dx=0f; dy=0f; angle=0f; ratio=1f
         contour.clear()
         outline.rewind()
@@ -56,15 +67,15 @@ class InkLasso(
     }
     fun clear() {
         finishGesture()
-        job?.let { it.cancel(); job=null; session.penDown=false }
+        job?.cancel()
         group(null)
     }
+    fun cancelWork() { job?.cancel() }
     fun cancelGesture()=finishGesture()
     fun copy():InkGroup?=if(idle) picked else null
     fun delete() {
         val target=copy() ?: return
-        group(null)
-        session.erase(target.strokes.mapTo(linkedSetOf()) { it.id })
+        compute(true,target) { null }
     }
     private fun rect(c:Camera,g:InkGroup):RectF {
         val b=g.bounds
@@ -73,7 +84,7 @@ class InkLasso(
     }
 
     /** Capture the camera and visible candidates on Main. Geometry and paths are prepared on a worker. */
-    private fun compute(commit:Boolean,prior:InkGroup?,build:()->InkGroup?) {
+    private fun compute(commit:Boolean,prior:InkGroup?,build:suspend ()->InkGroup?) {
         val c=camera()
         val origin=c.world(0f,0f)
         val scale=c.scale
@@ -87,14 +98,15 @@ class InkLasso(
                         val page=Box(0.0,0.0,session.pageWidth.toDouble(),session.pageHeight.toDouble())
                         require(page.contains(value.bounds)) { "请将整组选区放在 PDF 页面内" }
                     }
-                    val preview=value?.strokes?.map { s ->
+                    val preview=value?.strokes?.takeIf { it.size<=2000 && it.sumOf { s->s.points.size }<=200000 }
+                        ?.filter { it.card==null }?.map { s ->
                         ensureActive()
                         Ribbon(s.tip,origin.x,origin.y,scale).load(s)
                     }.orEmpty()
+                    if(commit) session.saveObjects(prior,value)
                     value to preview
                 }
                 ensureActive()
-                if(commit && result!=null) session.replaceGroup(prior,result)
                 group(result,paths)
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) { error(e.shortReason()) }
@@ -102,6 +114,7 @@ class InkLasso(
                 if(job===coroutineContext.job) {
                     job=null
                     session.penDown=false
+                    if(commit) session.reloadObjects(true)
                     state.value=state.value.copy(working=false)
                 }
             }
@@ -111,9 +124,48 @@ class InkLasso(
     }
     private fun transform(g:InkGroup,x:Double,y:Double,k:Double,degrees:Double,paste:Boolean) {
         compute(true,if(paste) null else g) {
-            val moved=g.transform(x,y,k,degrees,::uid)
+            val job=currentCoroutineContext()
+            val moved=g.transform(x,y,k,degrees) { job.ensureActive();uid() }
+            val groups=mutableMapOf<String,String>()
             if(!paste) moved else InkGroup(moved.strokes.map { s ->
-                s.figure?.let { s.copy(figure=it.copy(id=java.util.UUID.randomUUID())) } ?: s
+                val f=s.figure?.copy(id=java.util.UUID.randomUUID())
+                val name=s.item.bundle
+                val bundle=if(name.isEmpty()) "" else groups.getOrPut(name,::uid)
+                s.copy(figure=f,meta=Item(f?.id?.toString() ?: uid(),session.currentLayer.id,bundle))
+            })
+        }
+    }
+    fun editText(text:String,size:Int,color:Int) {
+        val group=copy() ?: return
+        val s=state.value.editableText ?: return
+        val c=requireNotNull(s.card)
+        compute(true,group) {
+            val card=textCard(c.kind,text,size,c.center,c.width,c.angle)
+            InkGroup(listOf(card.stroke(uid(),color,s.item)))
+        }
+    }
+    fun combine(join:Boolean) {
+        val g=copy() ?: return
+        val key=if(join) uid() else ""
+        compute(true,g) { InkGroup(g.strokes.map { it.copy(id=uid(),meta=it.item.copy(bundle=key)) }) }
+    }
+    fun order(front:Boolean) {
+        val g=copy() ?: return
+        compute(true,g) {
+            val rank=session.edge(front)
+            InkGroup(g.strokes.map { it.copy(id=uid(),meta=it.item.copy(rank=rank)) })
+        }
+    }
+    fun align(mode:Int) {
+        val g=copy() ?: return
+        compute(true,g) {
+            val context=currentCoroutineContext()
+            InkGroup(g.strokes.map { s ->
+                context.ensureActive()
+                val b=s.bounds
+                val dx=when(mode) { 0->g.bounds.l-b.l;1->g.cx-(b.l+b.r)/2;2->g.bounds.r-b.r;else->0.0 }
+                val dy=when(mode) { 3->g.bounds.t-b.t;4->g.cy-(b.t+b.b)/2;5->g.bounds.b-b.b;else->0.0 }
+                InkGroup(listOf(s)).transform(dx,dy,1.0,0.0,::uid).strokes.single()
             })
         }
     }
@@ -137,6 +189,14 @@ class InkLasso(
     private fun trace(x:Float,y:Float) {
         val c=camera()
         val p=c.world(x,y)
+        if(rectangle && contour.isNotEmpty()) {
+            val a=contour.first()
+            contour.clear()
+            contour.addAll(listOf(a,Dot(p.x,a.y),p,Dot(a.x,p.y)))
+            outline.rewind()
+            outline.addRect(min(startX,x),min(startY,y),max(startX,x),max(startY,y),Path.Direction.CW)
+            return
+        }
         if(contour.size>=2048) return
         if(contour.isEmpty()) outline.moveTo(x,y)
         else {
@@ -158,13 +218,39 @@ class InkLasso(
         if(mode==Mode.TRACE) {
             group(null)
             trace(e.x,e.y)
-        } else ghost(picked)
+        } else {
+            val c=camera()
+            val selected=picked!!.strokes.mapTo(hashSetOf()) { it.id }
+            val others=listOf(session.below,session.space,session.above).flatMap { it.query(c.area()) }
+                .asSequence().filterNot { it.id in selected }.take(200).map { it.bounds }.toList()
+            targetsX=listOf(c.w/2f)+others.flatMap { listOf(c.sx(it.l),c.sx(it.r),c.sx((it.l+it.r)/2)) }
+            targetsY=listOf(c.h/2f)+others.flatMap { listOf(c.sy(it.t),c.sy(it.b),c.sy((it.t+it.b)/2)) }
+            ghost(picked)
+        }
         session.penDown=true
     }
     private fun change(x:Float,y:Float) {
         when(mode) {
             Mode.TRACE -> trace(x,y)
-            Mode.MOVE -> { dx=x-startX;dy=y-startY }
+            Mode.MOVE -> {
+                dx=x-startX;dy=y-startY
+                val g=picked ?: return
+                if(snap && hypot(dx,dy)>4*density) {
+                    val c=camera()
+                    fun match(a:List<Float>,b:List<Float>):Pair<Float?,Float> {
+                        var limit=5*density
+                        var guide:Float?=null;var delta=0f
+                        for(p in a) for(q in b) if(abs(q-p)<limit) {
+                            limit=abs(q-p);delta=q-p;guide=q
+                        }
+                        return guide to delta
+                    }
+                    val horizontal=match(listOf(c.sx(g.cx)+dx,c.sx(g.bounds.l)+dx,c.sx(g.bounds.r)+dx),targetsX)
+                    val vertical=match(listOf(c.sy(g.cy)+dy,c.sy(g.bounds.t)+dy,c.sy(g.bounds.b)+dy),targetsY)
+                    guideX=horizontal.first;guideY=vertical.first
+                    dx+=horizontal.second;dy+=vertical.second
+                }
+            }
             Mode.TURN -> {
                 val g=picked ?: return
                 val c=camera()
@@ -181,12 +267,7 @@ class InkLasso(
         if(mode==Mode.TRACE) {
             val polygon=if(contour.size>=3) Lasso(contour.toList()) else null
             finishGesture()
-            if(polygon!=null) {
-                val candidates=session.space.query(polygon.bounds)
-                compute(false,null) {
-                    candidates.filter { it.tip.mark==null && polygon.selects(it) }.takeIf { it.isNotEmpty() }?.let(::InkGroup)
-                }
-            }
+            if(polygon!=null) compute(false,null) { session.selectObjects(polygon) }
         } else {
             val target=picked
             val k=camera().scale
@@ -234,12 +315,17 @@ class InkLasso(
             }
         }
         val g=picked ?: return
+        guideX?.let { canvas.drawLine(it,0f,it,c.h.toFloat(),line) }
+        guideY?.let { canvas.drawLine(0f,it,c.w.toFloat(),it,line) }
         val box=rect(c,g)
         canvas.save()
         canvas.translate(dx,dy)
         canvas.rotate(angle,c.sx(g.cx),c.sy(g.cy))
         canvas.scale(ratio,ratio,c.sx(g.cx),c.sy(g.cy))
-        if(mode==Mode.MOVE || mode==Mode.TURN) ribbons.forEach { it.draw(canvas,ink) }
+        if(mode==Mode.MOVE || mode==Mode.TURN) {
+            ribbons.forEach { it.draw(canvas,ink) }
+            g.strokes.asSequence().filter { it.card!=null }.take(40).forEach { previewCard?.invoke(canvas,c,it) }
+        }
         line.strokeWidth=1.6f*density/ratio
         canvas.drawRect(box,line)
         line.pathEffect=null

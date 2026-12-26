@@ -107,7 +107,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         set(value) { if (field!=value) { field=value; base.invalidate() } }
     var onZoom:(Float)->Unit={}
     var onError:(String)->Unit={}
-    private var excerpts:ExcerptLayer?=null
+    private var cards:CardCache?=null
     var clips:List<Excerpt> = emptyList()
         set(value) { if (value!=field) { field=value; base.invalidate() } }
     var selecting=false
@@ -186,7 +186,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private var highlight:Box?=null
     private val updateTiles:(Box?)->Unit={ region -> refresh(region) }
     private fun refresh(region:Box?) {
-        if (region==null && brush.lasso) lasso.clear()
+        if (region==null && brush.lasso && !session.keepingSelection) lasso.clear()
+        session.keepingSelection=false
         if(region==null) { lower.dirty(null);upper.dirty(null) }
         overlay.invalidate()
         history.dirty(region)
@@ -197,9 +198,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         InkLasso(session,density,{cam},{overlay.invalidate()},{ value ->
             ghosted?.let { old -> old.strokes.forEach { hidden.remove(it.id) }; history.dirty(old.bounds) }
             value?.let { g -> g.strokes.forEach { hidden.add(it.id) }; history.dirty(g.bounds) }
+            lower.dirty(null);upper.dirty(null)
             ghosted=value
             base.invalidate()
-        },{ onError(it) })
+        },{ onError(it) }).also {
+            it.previewCard={ canvas,c,s ->
+                val a=c.area()
+                drawCard(canvas,requireNotNull(s.card),cards?.get(s,c.scale),a.l,a.t,c.scale,true)
+            }
+        }
     }
     private var pendingFocus:Box?=null
     private val clearFocusBox=Runnable { highlight=null;textSelection.source=null;overlay.invalidate() }
@@ -213,6 +220,13 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         overlay.invalidate()
         removeCallbacks(clearFocusBox)
         postDelayed(clearFocusBox,2200)
+    }
+    fun insertionBox():Box {
+        val area=cam.area()
+        if(session.pdf==null) return area
+        val f=visible.firstOrNull { it.page==session.page } ?: error("请先移到目标页面")
+        val b=f.local(area)
+        return Box(max(0.0,b.l),max(0.0,b.t),min(b.r,f.size.width.toDouble()),min(b.b,f.size.height.toDouble()))
     }
     fun place(source:Document,box:Box,x:Float?,y:Float?):Excerpt? {
         if (!::cam.isInitialized || session.pdf!=null || session.state.value.error!=null) return null
@@ -291,7 +305,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                     gesture=1
                 }
             } else if(session.pdf==null && (!pen || brush.hand) && !brush.erase) {
-                val clip=clips.lastOrNull { it.bounds.touches(hit) }
+                val candidate=sequenceOf(session.above,session.space,session.below)
+                    .flatMap { it.query(hit).asReversed().asSequence() }
+                    .firstOrNull { it.card?.source!=null && it.card?.contains(p)==true }
+                val clip=candidate?.excerpt(session.doc.id) ?: if(session.space.size+session.above.size+session.below.size==0)
+                    clips.lastOrNull { it.bounds.touches(hit) } else null
                 if (clip!=null && (brush.hand || !options.finger || p.y>clip.y+clip.height)) {
                     gesture=3
                     dragging=clip
@@ -369,12 +387,19 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 }
             } else {
                 drawPaper(canvas)
-                excerpts?.draw(canvas,cam,clips,moving)
+                moving?.let {
+                    val b=it.bounds
+                    grid.style=Paint.Style.STROKE
+                    grid.strokeWidth=2*density
+                    grid.color=0xff36689c.toInt()
+                    canvas.drawRect(cam.sx(b.l),cam.sy(b.t),cam.sx(b.r),cam.sy(b.b),grid)
+                    grid.style=Paint.Style.FILL
+                }
             }
             if (showInk && session.pdf==null) {
-                if(session.below.size>0) lower.draw(canvas,cam,session.below,emptySet())
+                if(session.below.size>0) lower.draw(canvas,cam,session.below,hidden)
                 history.draw(canvas,cam,session.space,hidden)
-                if(session.above.size>0) upper.draw(canvas,cam,session.above,emptySet())
+                if(session.above.size>0) upper.draw(canvas,cam,session.above,hidden)
             }
             canvas.restore()
         }
@@ -448,10 +473,14 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         super.onAttachedToWindow()
         session.onChange=updateTiles
         session.onRegion=updateRegion
-        if(session.pdf==null) excerpts=ExcerptLayer(java.io.File(context.filesDir,"originals")) { base.postInvalidateOnAnimation() }
+        cards=CardCache(context,{ s ->
+            for(tiles in listOf(lower,history,upper)) tiles.dirty(s.bounds)
+            base.postInvalidateOnAnimation()
+        },{onError(it)})
+        for(tiles in listOf(lower,history,upper)) tiles.cards=cards
+        session.onFailure={ reason -> onError(reason) }
         session.pdf?.let {
             session.onPage=pageChanged
-            session.onFailure={ reason -> onError(reason) }
             pdf=PdfTiles(it,{ base.postInvalidateOnAnimation() },{ reason -> onError("页面渲染失败。$reason") }) { n,size ->
                 session.index[n]=size
                 if(::cam.isInitialized && !session.penDown && n in missing) layoutPages()
@@ -464,11 +493,12 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         endObjectGesture()
         taps.cancel()
         if(session.onRegion===updateRegion) session.onRegion=null
-        if (session.onChange===updateTiles) session.onChange=null
+        if (session.onChange===updateTiles) { session.onChange=null;session.onFailure=null }
         if(session.onPage===pageChanged) { session.onPage=null; session.onFailure=null }
         removeCallbacks(clearFocusBox)
-        excerpts?.close()
-        excerpts=null
+        cards?.close()
+        cards=null
+        for(tiles in listOf(lower,history,upper)) tiles.cards=null
         history.dirty(null)
         lower.dirty(null);upper.dirty(null)
         removeCallbacks(resumePdf)

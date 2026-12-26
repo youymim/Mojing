@@ -3,7 +3,7 @@ package cn.mojing
 import android.app.Application
 import android.net.Uri
 import androidx.room.withTransaction
-import cn.mojing.core.Box
+import cn.mojing.core.*
 import cn.mojing.core.Reading
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -152,7 +152,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     val tags=catalog.tags().observe()
     val links=catalog.memberships().observe()
     val pairs=relations.pairs().observe()
-    val excerpts=relations.excerpts().observe()
+    val excerpts=relations.excerpts().flowOn(Dispatchers.Default).observe()
     private fun alert(e:Throwable) {
         if (e is CancellationException) throw e
         message.value="操作失败。"+e.shortReason()
@@ -247,17 +247,49 @@ class Workspace(app:Application):AndroidViewModel(app) {
         val board=secondary.value ?: return
         val pdf=session.value ?: return
         if (board.doc.id!=clip.board || pdf.doc.id!=clip.pdf || clip.page !in 0 until pdf.doc.pages) return
-        board.enqueue { relations.insert(clip) }
+        if(!board.currentLayer.editable) { message.value="请先切换到可写图层";return }
+        board.draw(clip.asStroke(board.currentLayer.id))
         activeId.value=board.doc.id
     }
-    fun moveClip(board:Session,clip:Excerpt) {
-        if (clip.board==board.doc.id) board.enqueue { relations.move(clip.id,clip.x,clip.y) }
+    private fun changeClip(clip:Excerpt,remove:Boolean=false,text:String?=null)=perform {
+        val board=listOfNotNull(session.value,secondary.value).find { it.doc.id==clip.board }
+        if(board!=null) check(!board.penDown && !board.state.value.busy) { "请等保存完成" }
+        board?.penDown=true
+        try {
+            withContext(Dispatchers.IO) {
+                val s=requireNotNull(catalog.liveObject(clip.board,clip.id)).stroke()
+                require(s.item.bundle.isEmpty()) { "请用套索移动整组，或先取消组合" }
+                val edited=if(text==null) clip else clip.withText(text)
+                val c=requireNotNull(s.card)
+                val next=c.copy(center=Dot(edited.x+c.width/2,edited.y+edited.height/2),
+                    height=edited.height,text=edited.content.orEmpty())
+                catalog.mixed(clip.board,0,listOf(s),if(remove) emptyList() else listOf(next.stroke(uid(),s.tip.argb,s.item)))
+            }
+        } finally { board?.penDown=false;board?.reloadObjects() }
     }
-    fun editClip(clip:Excerpt,value:String)=perform {
-        val edited=withContext(Dispatchers.Default) { clip.withText(value) }
-        check(relations.editText(clip.id,value,requireNotNull(edited.textHeight))==1) { "摘录已移除" }
+    fun moveClip(board:Session,clip:Excerpt) { if(clip.board==board.doc.id) changeClip(clip) }
+    fun editClip(clip:Excerpt,value:String)=changeClip(clip,text=value)
+    fun deleteClip(clip:Excerpt)=changeClip(clip,remove=true)
+    fun addCard(target:Session,area:Box,kind:CardKind,value:String="",font:Int=20,color:Int=0xff213451.toInt(),uri:Uri?=null)=perform {
+        check(target.currentLayer.editable && !target.penDown && !target.state.value.busy) { "请先切换到可写图层并等待保存完成" }
+        target.penDown=true
+        try {
+            val card=withContext(Dispatchers.IO) {
+                val center=Dot((area.l+area.r)/2,(area.t+area.b)/2)
+                val w=(area.r-area.l)*.62;val h=(area.b-area.t)*.68
+                require(w>0 && h>0)
+                if(kind==CardKind.IMAGE) {
+                    val (key,ratio)=Pictures(getApplication()).import(requireNotNull(uri))
+                    val size=minOf(w,h/ratio,600.0)
+                    Card(kind,center,size,size*ratio,image=key)
+                } else {
+                    val c=textCard(kind,value,font,center,minOf(w,400.0))
+                    if(c.height<=h) c else c.copy(width=c.width*h/c.height,height=h)
+                }
+            }
+            target.draw(card.stroke(uid(),color))
+        } finally { target.penDown=false }
     }
-    fun deleteClip(clip:Excerpt)=perform { relations.delete(clip) }
     private suspend fun safeToLeave(s:Session):Boolean {
         s.awaitSeek()
         if (s.penDown || s.cutting) return false

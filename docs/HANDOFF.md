@@ -1,5 +1,11 @@
 # 墨境｜开发交接与下一步
 
+## 0.12.0 混合编辑交接
+
+- 对象模型见 core 的 Card、Ink、Lasso、Space。编辑入口为 ui/Editor、TextPanels 和 Workspace，输入与绘制在 SheetView、InkLasso、InkTiles、CardCache。PDF 原页文字批注仍按原页坐标编辑。
+- 数据路径见 data/Library、Relations、Cards、Selection 和 Archive。不要删除旧 schema 或单独清理 pictures。原版签名、验签、覆盖升级完成前使用 0.11.0 对照。见[实现说明](设计与实施.md#混合对象与历史)、[回归](验证记录.md#混合编辑回归)和[持续清单](ROADMAP_STATUS.md)。
+- 继续核对小米平板大图与笔迹同屏的内存、双栏拖动、对齐、复杂文字换行、图层锁定和来源跳转。各历史版本未结项保留。
+
 **仅维护原版 cn.mojing。0.11.0 增加六类图形、停笔识别与直尺，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
 [下载原版 0.11.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.11.0.apk) · [0.11.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.11.0)

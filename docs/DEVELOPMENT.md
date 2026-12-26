@@ -1,5 +1,13 @@
 # 从新环境开始开发
 
+## 0.12.0 混合编辑回归
+
+**云机资源**　8 GiB 云机可为本次构建设置 `GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx1650m -Dorg.gradle.workers.max=1"`，避免 Kotlin 重编译与软件模拟器同时争用内存。先让隔离模拟器完成启动，确认 adb 能稳定读取属性。PdfEdgeDeviceTest 的整页预取断言需要容纳 27 个 256 × 256 ARGB 块。缓存预算取堆的七分之一与 48 MiB 的较小值，测试设备宜给应用至少 64 MiB 堆。若超时，先看错误中的 heap、tiles、opens 和 inserts，区分容量限制与渲染未完成。
+
+- 用 JDK 17、SDK 35 执行 `./build.sh full`。定向测试可用 `./gradlew :app:testDebugUnitTest --tests '*MixedTest' --tests '*TextLayerTest' --tests '*ActivitySmokeTest' --tests '*MigrationTest'`。完整导出检查依赖全套测试生成的文件。
+- 检查 `app/build/verification/mixed.png`、`mixed.pdf` 和 `mixed-page.pdf`，用 `python3 tools/check-export.py` 从 Poppler 独立栅格核对方向和透明区域。隔离设备执行 `./gradlew :app:connectedDebugAndroidTest`。
+- 保留 Room v8、v9 的 schema 和旧归档样本。迁移与回滚使用合成库。大选区测试在第 64 次插入后抛出取消异常，再检查历史和每个可见 ID。真机压力与原版签名升级见[验收场景](验收场景.md#0120-设备复核)。
+
 ## 0.11.0 图形回归
 
 先跑 `./gradlew :core:test`，再跑 `./gradlew :app:testDebugUnitTest --tests '*GestureTest' --tests '*ActivitySmokeTest' --tests '*ArchiveTest' --tests '*CutTest'`。完整验证用 `./build.sh full`。ActivitySmokeTest 在 app/build/verification 生成 shape.png。tools/check-export.py 独立栅格化四个方向的 PDF 与画布，检查旋转矩形、椭圆和旧内容。另在隔离设备运行 `./gradlew :app:connectedDebugAndroidTest`。见[复测场景](验收场景.md#0110-设备复核)。

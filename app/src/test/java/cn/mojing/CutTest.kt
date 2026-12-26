@@ -39,7 +39,7 @@ class CutTest {
         val result=VectorEraser(Eraser(EraseMode.LOCAL,5f),listOf(point),6.0).apply(0,listOf(s)).single().after!!
         assertNull(result.figure)
         assertTrue(result.contours.isNotEmpty())
-        assertEquals(result,InkCodec.decode(result.id,InkCodec.encode(result)))
+        assertEquals(result.copy(meta=null),InkCodec.decode(result.id,InkCodec.encode(result)))
         assertTrue(VectorEraser(Eraser(EraseMode.LOCAL,5f),listOf(point),2.0).apply(0,listOf(result)).isEmpty())
     }
     @Test fun sweptPressureSamplesAndEdges()=runBlocking {
@@ -50,7 +50,7 @@ class CutTest {
             assertNull(cuts[1].after)
             val out=cuts.first().after!!
             assertEquals(line.points,out.points)
-            assertEquals(out,InkCodec.decode(out.id,InkCodec.encode(out)))
+            assertEquals(out.copy(meta=null),InkCodec.decode(out.id,InkCodec.encode(out)))
             assertEquals(2,out.contours.size)
             assertTrue(VectorEraser(pen,listOf(Dot(50.0,50.0)),2.0).apply(0,listOf(out)).isEmpty())
             for(k in listOf(1,3,8)) {
@@ -78,7 +78,7 @@ class CutTest {
         assertEquals(800,out.points.last().ms)
         assertEquals(k+45,cut.dirty.l,.001)
         assertEquals(k+55,cut.dirty.r,.001)
-        assertEquals(out,InkCodec.decode(out.id,InkCodec.encode(out)))
+        assertEquals(out.copy(meta=null),InkCodec.decode(out.id,InkCodec.encode(out)))
     }
     @Test fun rectangleFreehandCrossingsAndTextSafety()=runBlocking {
         val ring=listOf(Dot(40.0,40.0),Dot(60.0,40.0),Dot(60.0,60.0),Dot(40.0,60.0))

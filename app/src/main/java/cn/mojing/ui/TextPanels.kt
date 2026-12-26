@@ -69,7 +69,7 @@ import kotlinx.coroutines.*
     },confirmButton={TextButton(dismiss){Text("关闭")}})
 }
 
-@Composable private fun ColorChoices(current:Int,choose:(Int)->Unit) {
+@Composable internal fun ColorChoices(current:Int,choose:(Int)->Unit) {
     swatches.forEach { color ->
         Box(Modifier.size(40.dp).semantics { contentDescription="颜色 #%06X".format(color and 0xffffff) }
             .clickable { choose(color) }.padding(4.dp)
@@ -108,7 +108,9 @@ import kotlinx.coroutines.*
     }
 }
 
-@Composable internal fun Annotations(s:Session,shown:Boolean,dismiss:()->Unit) {
+@Composable internal fun Annotations(s:Session,shown:Boolean,locate:((cn.mojing.core.Box)->Unit)?=null,dismiss:()->Unit) {
+    var texts by remember { mutableStateOf(emptyMap<String,String>()) }
+    var query by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<AnnotationRow>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<String?>(null) }
@@ -117,12 +119,13 @@ import kotlinx.coroutines.*
     var editing by remember { mutableStateOf<AnnotationRow?>(null) }
     val state by s.state.collectAsStateWithLifecycle()
     LaunchedEffect(s,state.busy) {
-        if(!state.busy) try { rows=s.annotations() }
+        if(!state.busy) try { rows=s.annotations();texts=s.cardTexts() }
         catch(e:CancellationException) { throw e }
         catch(_:Exception) { failed=true }
     }
     val all=rows.orEmpty()
-    val list=remember(all,page,kind,rgb) { all.filter {
+    val list=remember(all,page,kind,rgb,query,texts) { all.filter {
+        (query.isBlank() || texts[it.id].orEmpty().contains(query,true)) &&
         (page==null || page=="第 ${it.page+1} 页") && (kind==null || kind==it.label) && (rgb==null || rgb=="#"+it.rgb)
     } }
     editing?.let { item ->
@@ -143,6 +146,7 @@ import kotlinx.coroutines.*
     }
     AlertDialog(onDismissRequest=dismiss,title={Text("批注 · ${list.size}")},text={
         Column {
+            OutlinedTextField(query,{query=it},singleLine=true,label={Text("搜索文本、便签或摘录")})
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Filter("全部页",remember(all){all.map { "第 ${it.page+1} 页" }.distinct()},page){page=it}
                 Filter("全部类型",remember(all){all.map { it.label }.distinct()},kind){kind=it}
@@ -160,11 +164,19 @@ import kotlinx.coroutines.*
                         Box(Modifier.size(14.dp).background(Color(item.color),CircleShape))
                         TextButton({
                             val b=item.area
-                            s.seek(item.page,Pose((b.l+b.r)/2,(b.t+b.b)/2,maxOf(s.pose?.zoom ?: 1.0,2.0)))
+                            if(locate!=null) locate(b) else s.seek(item.page,Pose((b.l+b.r)/2,(b.t+b.b)/2,maxOf(s.pose?.zoom ?: 1.0,2.0)))
                             dismiss()
-                        }) { Text("第 ${item.page+1} 页 · ${item.label}") }
+                        }) { Text("第 ${item.page+1} 页 · ${item.label} "+texts[item.id].orEmpty().take(16)) }
                         if(item.style!=null) TextButton({editing=item},enabled=shown && !state.busy) { Text("编辑") }
-                        TextButton({s.editAnnotation(item);dismiss()},enabled=shown && !state.busy) { Text("删除",color=colors.error) }
+                        val writable=shown && !state.busy && item.bundle.isEmpty() &&
+                            s.layers.value.any { it.id==item.layer && it.editable }
+                        if(item.style==null) TextButton({s.annotationAction(item,!item.frozen);dismiss()},enabled=writable) {
+                            Text(if(item.frozen) "解锁" else if(item.bundle.isNotEmpty()) "组合中" else "锁定")
+                        }
+                        TextButton({
+                            if(item.style!=null) s.editAnnotation(item) else s.annotationAction(item)
+                            dismiss()
+                        },enabled=writable && !item.frozen) { Text("删除",color=colors.error) }
                     }
                 }
             }

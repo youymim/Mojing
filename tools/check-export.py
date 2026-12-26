@@ -72,3 +72,21 @@ with tempfile.TemporaryDirectory() as folder:
                 r, g, b = image.getpixel((x, y))[:3]
                 assert 165 <= r <= 172 and r == g and b >= 250, (x, y, r, g, b)
         print("PASS cut marker PNG / PDF: transparent hole, both edges and alpha")
+
+# Compare mixed objects in display coordinates, including a rotated PDF page.
+mixed = copy.parent / "mixed-page.pdf"
+assert text(mixed) == text(source)
+with tempfile.TemporaryDirectory() as folder:
+    run(["pdftoppm", "-r", "144", "-singlefile", "-png", str(copy.parent/"mixed.pdf"), folder+"/board"], check=True)
+    run(["pdftoppm", "-r", "72", "-f", "2", "-l", "2", "-cropbox", "-singlefile", "-png",
+         str(mixed), folder+"/page"], check=True)
+    for path in (copy.parent/"mixed.png", Path(folder)/"board.png", Path(folder)/"page.png"):
+        with Image.open(path) as image:
+            page = path.stem == "page"
+            assert image.size == ((720,540) if page else (1024,682))
+            scale = 1 if page else image.width/300
+            paper = (255,255,255) if page else (253,253,252)
+            for x,y,expected in [(100,130,(255,0,0)),(200,130,paper),(200,60,(255,237,171)),(100,145,paper)]:
+                actual = image.getpixel((int(x*scale),int(y*scale)))[:3]
+                assert actual == expected, (path.name,x,y,actual)
+    print("PASS mixed objects, sampled photo, alpha, note and rotated PDF source text")
