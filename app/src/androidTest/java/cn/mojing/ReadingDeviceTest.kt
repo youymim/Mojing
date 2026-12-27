@@ -29,7 +29,9 @@ class ReadingDeviceTest {
         var tiles:PdfTiles?=null
         try {
             runner.context.assets.open("reading.pdf").use { input -> file.outputStream().use { input.copyTo(it) } }
-            val pages=listOf(0,1000,1,999,2,998,3,499,0)
+            val pages=listOf(0,1000,1,999,2,998,3,499,0)+
+                (0..16).toList()+(16 downTo 0).toList()+
+                kotlin.random.Random(1001).let { rng->List(32) { rng.nextInt(1001) } }
             val index=PageIndex("reading",1001)
             file.openPdf().use { pdf ->
                 assertEquals(1001,pdf.pageCount)

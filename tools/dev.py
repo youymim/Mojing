@@ -119,6 +119,8 @@ def extras():
     absent = [s for s in ("pdftoppm", "pdftotext") if not shutil.which(s)]
     if not importlib.util.find_spec("PIL"):
         absent.append("Pillow")
+    if not importlib.util.find_spec("pypdf"):
+        absent.append("pypdf")
     return absent
 
 
@@ -215,9 +217,10 @@ def main():
         run(*gradle, "--version")
         return
     if args.mode == "full":
-        run(sys.executable, "tools/test_dev.py")
+        for suite in ("test_dev", "test_performance", "test_delivery"):
+            run(sys.executable, "tools/" + suite + ".py")
     if args.mode == "full" and extras():
-        sys.exit("扩展检查缺少 Poppler 或 Pillow，见 docs/DEVELOPMENT.md")
+        sys.exit("扩展检查缺少 Poppler、Pillow 或 pypdf，见 docs/DEVELOPMENT.md")
     if OFFLINE:
         gradle += ["--offline"]
     robo = os.getenv("MOJING_ROBOLECTRIC")
@@ -236,7 +239,8 @@ def main():
         tasks += [":app:recoveryClasspath"]
     run(*gradle, "--console=plain", *tasks)
     if args.mode == "full":
-        for name in ("process", "export", "reading"):
+        run(sys.executable, "tools/performance.py")
+        for name in ("process", "export", "reading", "editable", "notebook"):
             run(sys.executable, f"tools/check-{name}.py")
 
 

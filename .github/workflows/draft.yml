@@ -1,0 +1,64 @@
+name: Mojing Release Draft
+on:
+  workflow_dispatch:
+    inputs:
+      signed_run:
+        description: Mojing Original 已获本人审批且成功的运行编号
+        required: true
+        type: string
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository_id == '1500096683' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check run, certificate, upgrade path and source
+        id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
+        run: |
+          python3 tools/delivery.py --run "$SIGNED_RUN" --output "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: save
+        with:
+          name: checked-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pack
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
+  draft:
+    needs: inspect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.artifact }}
+          merge-multiple: true
+          path: candidate
+      - name: Create draft only, never replace an existing release
+        working-directory: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.inspect.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --strict --check SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "v$VERSION" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "墨境 $VERSION 测试版" --notes-file notes.md \
+            "Mojing-$VERSION.apk" "Mojing-$VERSION-src.zip" SHA256SUMS

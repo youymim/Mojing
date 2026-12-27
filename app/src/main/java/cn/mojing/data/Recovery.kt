@@ -58,38 +58,51 @@ internal class StrokeJournal(context:Context) {
             return ready
         } finally { temp.delete() }
     }
-    suspend fun replay(db:Catalog):Int=withContext(Dispatchers.IO) {
+    suspend fun replay(db:Catalog,rejected:(()->Unit)?=null):Int=withContext(Dispatchers.IO) {
         var count=0
         for(file in dir.listFiles().orEmpty().filter { it.extension=="stroke" }.sortedBy { it.name }) {
             ensureActive()
-            val digest=MessageDigest.getInstance("SHA-256")
-            DataInputStream(DigestInputStream(file.inputStream().buffered(),digest)).use { input->
-                require(input.readUTF()=="MJ-STROKE-1")
-                val doc=input.readUTF();val token=input.readUTF();val layer=input.readUTF()
-                val at=input.readLong()
-                val rows=List(input.readInt().also { require(it in 1..56000) }) {
-                    val id=input.readUTF()
-                    val n=input.readInt()
-                    val size=input.readInt().also { require(it in 1..InkCodec.MAX_BYTES) }
-                    val bytes=ByteArray(size).also { input.readFully(it) }
-                    InkCodec.decode(id,bytes).row(doc,n,layer)
-                }
-                val expected=digest.digest()
-                val actual=ByteArray(32).also { input.readFully(it) }
-                check(input.read()==-1 && MessageDigest.isEqual(expected,actual)) { "待保存笔迹校验失败，已保留文件" }
-                val d=requireNotNull(db.find(doc)) { "待保存笔迹的文档不存在" }
-                val op=Edit(token=token,doc=doc,page=rows.first().page,draw=true,ids=rows.joinToString(","){it.id},layer=layer,time=at)
-                if(d.kind==Kind.PDF) db.recordPdf(op,rows)
-                else {
-                    val layers=db.layers(doc)
-                    require(layer=="base" || layers.any { it.id==layer }) { "待恢复图层尚未提交" }
-                    db.record(op,rows.single())
-                }
+            try {
+                restoreStroke(db,file)
+            } catch(e:Exception) {
+                // Skip malformed records only. Storage and Room errors must stop replay.
+                if(rejected==null || e is CancellationException ||
+                    (e !is EOFException && e !is UTFDataFormatException && e !is IllegalArgumentException &&
+                        e !is InvalidStroke)) throw e
+                rejected()
+                continue
             }
             file.delete()
             count++
         }
         count
+    }
+    private class InvalidStroke:IOException("待保存笔迹校验失败，已保留文件")
+    private suspend fun restoreStroke(db:Catalog,file:File) {
+        val digest=MessageDigest.getInstance("SHA-256")
+        DataInputStream(DigestInputStream(file.inputStream().buffered(),digest)).use { input->
+            require(input.readUTF()=="MJ-STROKE-1")
+            val doc=input.readUTF();val token=input.readUTF();val layer=input.readUTF()
+            val at=input.readLong()
+            val rows=List(input.readInt().also { require(it in 1..56000) }) {
+                val id=input.readUTF()
+                val n=input.readInt()
+                val size=input.readInt().also { require(it in 1..InkCodec.MAX_BYTES) }
+                val bytes=ByteArray(size).also { input.readFully(it) }
+                InkCodec.decode(id,bytes).row(doc,n,layer)
+            }
+            val expected=digest.digest()
+            val actual=ByteArray(32).also { input.readFully(it) }
+            if(input.read()!=-1 || !MessageDigest.isEqual(expected,actual)) throw InvalidStroke()
+            val d=requireNotNull(db.find(doc)) { "待保存笔迹的文档不存在" }
+            val op=Edit(token=token,doc=doc,page=rows.first().page,draw=true,ids=rows.joinToString(","){it.id},layer=layer,time=at)
+            if(d.kind==Kind.PDF) db.recordPdf(op,rows)
+            else {
+                val layers=db.layers(doc)
+                require(layer=="base" || layers.any { it.id==layer }) { "待恢复图层尚未提交" }
+                db.record(op,rows.single())
+            }
+        }
     }
 }
 

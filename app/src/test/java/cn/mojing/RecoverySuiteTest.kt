@@ -61,6 +61,15 @@ class RecoverySuiteTest {
         saved.writeBytes(previous.dropLast(2).toByteArray())
         assertTrue(runCatching { journal.replay(dao) }.isFailure)
         assertTrue(saved.exists())
+        val next=line()
+        journal.stage(edit.copy(token=uid(),ids=next.id),listOf(next.row(d.id,0)))
+        var rejected=0
+        assertEquals(1,journal.replay(dao) { rejected++ })
+        assertEquals(1,rejected)
+        assertTrue(saved.exists())
+        assertEquals(2,dao.historyBatch(d.id,0).size)
+        assertEquals(0,journal.replay(dao) { rejected++ })
+        assertEquals(2,rejected)
         saved.delete()
     }
 

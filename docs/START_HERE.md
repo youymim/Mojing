@@ -1,6 +1,8 @@
 # 墨境 · 新对话从这里开始
 
-**本地开发 0.19.0（20）** · 小米平板书写性能与资源管理。见[当前进度](PROJECT_STATUS.md)、[验证记录](验证记录.md)、[持续清单](ROADMAP_STATUS.md)。原版仍为 0.14.0，调试 APK 不能覆盖原版。
+**本地开发 1.0.0（21）** · 核心版验收与兼容性候选。见[当前进度](PROJECT_STATUS.md)、[验证记录](验证记录.md)、[持续清单](ROADMAP_STATUS.md)。原版仍为 0.14.0，调试 APK 不能覆盖原版。
+
+**历史开发 0.19.0（20）** · 小米平板书写性能与资源管理。见[当前进度](PROJECT_STATUS.md)、[验证记录](验证记录.md)、[持续清单](ROADMAP_STATUS.md)。原版仍为 0.14.0，调试 APK 不能覆盖原版。
 
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 

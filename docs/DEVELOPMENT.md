@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.0.0 本地验证
+
+完整检查增加 `python tools/test_performance.py`、`python tools/test_delivery.py`、`python tools/performance.py` 和两项独立 PDF 检查。Linux 的 `./build.sh full` 也需要 pypdf。使用 `python tools/delivery.py` 可在本地预览发布说明。参阅[兼容矩阵](兼容矩阵.md)。
+
 ## 0.19.0 本地验证
 
 用 `./gradlew :core:test --rerun` 后运行 `python tools/performance.py`，核对十万条矢量笔迹共 503064 次命中。脚本默认仅解析本地 XML，见[性能基线](性能基线.md)。

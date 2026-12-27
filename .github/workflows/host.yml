@@ -1,0 +1,27 @@
+name: Mojing Host
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run application tests and independent PDF checks
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sudo apt-get update -q
+          sudo apt-get install -y poppler-utils
+          python3 -m venv "$RUNNER_TEMP/verification"
+          source "$RUNNER_TEMP/verification/bin/activate"
+          python -m pip install Pillow pypdf
+          ./build.sh full
+          python tools/next.py

@@ -276,10 +276,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.IO) { catalog.find("") }
                 viewModelScope.launch { try { covers.observe() } catch(e:Exception) { alert(e) } }
-                val pending=journal.replay(catalog)
-                if(pending>0) message.value="已检查并重放 "+pending+" 份未清理的笔迹记录。"
+                var rejected=0
+                val pending=journal.replay(catalog) { rejected++ }
+                val warnings=mutableListOf<String>()
+                if(pending>0) warnings.add("已检查并重放 "+pending+" 份未清理的笔迹记录。")
+                if(rejected>0) warnings.add("有 "+rejected+" 份待保存笔迹无法恢复，已保留原文件。请另存救援 ZIP。")
                 if(withContext(Dispatchers.IO) { lowStorage(app.filesDir.usableSpace) })
-                    message.value="本机剩余空间不足 64 MiB，请释放空间或将资料另存至其他设备。"
+                    warnings.add("本机剩余空间不足 64 MiB，请释放空间或将资料另存至其他设备。")
+                if(warnings.isNotEmpty()) message.value=warnings.joinToString(" ")
                 val prefs=preferences.options.first()
                 if (prefs.last.isNotEmpty()) catalog.find(prefs.last)?.takeUnless { it.trash }?.let { main ->
                     val other=if (prefs.companionId.isBlank()) null
