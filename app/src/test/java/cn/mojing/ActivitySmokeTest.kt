@@ -256,5 +256,37 @@ class ActivitySmokeTest {
         click("删除")
         waitForText("收藏画布的中心位置和缩放比例，之后轻点书签即可返回。")
         assertEquals(saved,vm.session.value?.pose)
+        click("完成")
+        fun bottom(label:String) {
+            ui.onNodeWithText(label).performScrollTo()
+            click(label)
+        }
+        bottom("缩略地图")
+        waitForText("关闭地图")
+        capture("board-map")
+        bottom("关闭地图")
+        bottom("命名区域")
+        click("框选新区域")
+        gesture(-150 to -80,150 to 80)
+        click("命名区域")
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("边界检查")
+        click("保存")
+        settle { vm.selection.value==null && vm.session.value?.state?.value?.busy==false }
+        bottom("思维导图")
+        click("添加中心")
+        waitForText("子节点")
+        click("子节点")
+        waitForText("新分支")
+        click("关闭")
+        bottom("对象互链")
+        click("新建引用")
+        click("中心主题")
+        click("边界检查")
+        click("箭头")
+        click("保存引用")
+        waitForText("解除")
+        click("关闭")
+        settle { root.sheet()?.diagram?.paths?.size==2 }
+        capture("board-diagram")
     }
 }

@@ -19,6 +19,7 @@ class LassoTest {
         val source=InkGroup(listOf(line(Dot(x-7,7.0,.2f,13),Dot(x+7,7.0,.9f,120))))
         val moved=source.transform(5.0,20.0,2.0,90.0) { "new" }.strokes.single()
         assertEquals("new",moved.id)
+        assertEquals(source.strokes.single().item.key,moved.item.key)
         assertEquals(tip.copy(width=4f),moved.tip)
         assertEquals(Dot(x+5,13.0,.2f,13),moved.points.first())
         assertEquals(Dot(x+5,41.0,.9f,120),moved.points.last())

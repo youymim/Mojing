@@ -1,0 +1,154 @@
+package cn.mojing
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.test.core.app.ApplicationProvider
+import cn.mojing.core.*
+import cn.mojing.data.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.*
+import java.io.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class NetworkTest {
+    private val ctx=ApplicationProvider.getApplicationContext<Context>()
+    private val db=Library.open(ctx,uid())
+    private val d=db.catalog()
+    private val board=Document("a","导图",Kind.BOARD,paper=Paper.PLAIN)
+    private val note=Document("b","笔记",Kind.NOTE)
+    private val root=Topic("a","中心",100.0,100.0,id="same")
+    private val leaf=Topic("a","推导",400.0,100.0,root.id)
+    private val area=NamedArea("a","范围",Box(400.0,300.0,500.0,350.0),"same")
+    private fun pen(id:String)=Stroke(id,Tip(Pen.BALL,-1,3f),listOf(Dot(20.0,40.0),Dot(30.0,60.0)))
+
+    @Before fun start()=runBlocking {
+        d.create(board);d.create(note)
+        d.replaceTopics("a",listOf(root,leaf))
+        d.saveRegion(area)
+    }
+    @After fun close()=db.close()
+
+    @Test fun affectedAnchorsAndUndo()=runBlocking {
+        val s=pen("abc")
+        d.mixed("a",0,emptyList(),listOf(s))
+        val ref=Ref("a",s.item.key)
+        val edge=Reference(ref,area.target().ref,"说明",Wire.ARROW,55.0,30.0)
+        d.insertReference(edge)
+        val path=d.diagram("a").paths.last()
+        assertTrue(path.line.size>32)
+        val group=InkGroup(listOf(s)).transform(89.0,70.0,1.7,30.0,::uid)
+        val moved=group.strokes.single()
+        d.mixed("a",0,listOf(s),group.strokes)
+        assertEquals(ref.key,moved.item.key)
+        assertEquals(2,d.diagram("a").paths.size)
+        assertNotEquals(path,d.diagram("a").paths.last())
+        d.mixed("a",0,group.strokes,emptyList())
+        assertNull(d.resolve(listOf(ref))[ref])
+        d.step(d.undoTop("a",0)!!,true)
+        assertEquals(moved.bounds,d.resolve(listOf(ref))[ref]?.box)
+        d.putLayers(listOf(Layer("a",shown=false)))
+        assertEquals(false,d.resolve(listOf(ref))[ref]?.shown)
+        assertEquals(1,d.diagram("a").paths.size)
+        d.putLayers(listOf(Layer("a")))
+        d.trash("a")
+        assertNull(d.resolve(listOf(ref))[ref])
+        d.trash("a")
+        assertEquals(moved.bounds,d.resolve(listOf(ref))[ref]?.box)
+        d.changeLayers("a",listOf(Layer("a",active=false),Layer("a","copy","副本",1)),"base")
+        val copy=d.candidates("a",0).first()
+        assertNotEquals(ref.key,copy.identity)
+        assertTrue(d.adjacent("a",copy.identity).isEmpty())
+        d.unlink(edge)
+        assertNotNull(d.resolve(listOf(ref))[ref])
+    }
+
+    @Test fun cycleProjectAndMissingIds()=runBlocking {
+        val a=root.ref
+        val b=area.target().ref
+        val c=Ref("b","same")
+        d.create(Document("alone","孤立",Kind.BOARD))
+        d.mixed("b",0,emptyList(),listOf(pen("same")))
+        val edge=Reference(a,b,"指向",Wire.CURVE,0.0,50.0)
+        d.insertReference(edge)
+        assertTrue(runCatching { d.insertReference(edge.copy(id=uid())) }.isFailure)
+        d.insertReference(Reference(b,c))
+        d.insertReference(Reference(c,a))
+        d.insertReference(Reference(a,c))
+        d.insertReference(Reference(c,Ref("a","missing")))
+        val data=ByteArrayOutputStream()
+        assertEquals(2,Archive(ctx,db).save(data,"a"))
+        val other=Library.open(ctx,uid())
+        try {
+            val dao=other.catalog()
+            dao.create(board)
+            dao.mixed("a",0,emptyList(),listOf(pen("missing")))
+            val archive=Archive(ctx,other)
+            val raw=data.toByteArray()
+            val bad=raw.clone().apply { this[lastIndex]=0x55.toByte();this[lastIndex-1]=(raw[lastIndex-1].toInt() xor 1).toByte() }
+            assertTrue(runCatching { archive.restore(bad.inputStream()) }.isFailure)
+            assertTrue(dao.references().first().isEmpty())
+            assertEquals(1,dao.documents().first().size)
+            assertEquals(2,archive.restore(raw.inputStream()))
+            val edges=dao.references().first()
+            assertEquals(5,edges.size)
+            val refs=edges.flatMap { listOf(it.start,it.end) }.distinct()
+            assertEquals(4,refs.map { it.key }.distinct().size)
+            assertTrue(refs.all { it.doc !in setOf("a","b") && it.key !in setOf("same","missing") })
+            val resolved=dao.resolve(refs)
+            assertEquals(3,refs.count { resolved[it]!=null })
+            val named=edges.single { it.label=="指向" }
+            assertEquals(root.title,resolved[named.start]?.label)
+            assertEquals(area.area,resolved[named.end]?.box)
+            assertEquals(50.0,named.dy,0.0)
+        } finally { other.close() }
+    }
+
+    @Test fun treeRollbackLayoutAndExport()=runBlocking {
+        val peer=Topic("a","同级",400.0,100.0,root.id)
+        val layout=Mind(listOf(root,leaf,peer)).layout()
+        assertNotEquals(layout[1].y,layout[2].y,0.0)
+        assertNull(Mind(layout).remove(layout[0]).first().parent)
+        assertTrue(runCatching { d.replaceTopics("a",listOf(root.copy(parent=leaf.id),leaf)) }.isFailure)
+        assertEquals(listOf(root,leaf),d.topics("a").first())
+        val h=GraphHistory(d,this)
+        h.tree("a",listOf(root,leaf),listOf(root.copy(folded=true),leaf))
+        h.busy.first { !it }
+        assertFalse(d.resolve(listOf(leaf.ref)).getValue(leaf.ref).shown)
+        h.step(true);h.busy.first { !it }
+        assertTrue(d.resolve(listOf(leaf.ref)).getValue(leaf.ref).shown)
+        val file=File("build/verification").apply { mkdirs() }
+        for(format in BoardFormat.entries) {
+            val out=File(file,"diagram."+format.name.lowercase())
+            BoardExport(ctx,db).writeVerified("a",Box(0.0,0.0,500.0,200.0),format,{}) { out.outputStream() }
+            assertTrue(out.length()>0)
+        }
+        val image=BitmapFactory.decodeFile(File(file,"diagram.png").path)
+        assertNotEquals(image.getPixel(0,0),image.getPixel(image.width/2,image.height/2))
+        image.recycle()
+    }
+
+    @Test fun legacyFigureAndPdfTargets()=runBlocking {
+        val figure=Figure(ShapeKind.ELLIPSE,Dot(100.0,20.0),20.0,10.0,.4)
+        val stroke=figure.stroke(uid(),pen("tip").tip)
+        d.insertStroke(stroke.row("a",0).copy(objectKey=""))
+        val f=Ref("a",figure.id.toString())
+        assertEquals(f,d.candidates("a",0).single().target("a").ref)
+        val pdf=Document(name="教材",kind=Kind.PDF,pages=9)
+        d.create(pdf)
+        val mark=pen("pdf")
+        d.insertStroke(mark.row(pdf.id,8))
+        val p=Ref(pdf.id,mark.item.key)
+        d.insertReference(Reference(f,p))
+        assertEquals(8,d.resolve(listOf(f,p))[p]?.page)
+        assertEquals(stroke.bounds,d.resolve(listOf(f,p))[f]?.box)
+        assertEquals(f,d.adjacent(pdf.id,p.key).single().start)
+    }
+}

@@ -105,7 +105,8 @@ class InkGroup(val strokes:List<Stroke>) {
             } ?: stroke.figure?.let { it.transformed(move(it.center),scale,rad).stroke(key,tip) }
                 ?: Stroke(key,tip,stroke.points.map(::move),
                 stroke.contours.map { it.map(::move) })
-            result.copy(meta=stroke.meta)
+            // Revisions get fresh row IDs. Even a legacy stroke with implicit metadata keeps its logical key.
+            result.copy(meta=stroke.item.takeUnless { it==result.item })
         })
     }
 }

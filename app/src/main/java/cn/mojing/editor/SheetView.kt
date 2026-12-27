@@ -103,6 +103,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             base.invalidate()
         }
     var options=Options()
+    var diagram=Diagram()
+        set(value) { if(field!==value) { field=value; base.invalidate() } }
     var style:BoardStyle?=null
         set(value) { if(field!=value) { field=value; base.invalidate() } }
     var paper=session.doc.paper
@@ -381,14 +383,17 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 pdf?.draw(canvas,cam,visible,neighbors,missing)
                 if(showInk) for(frame in visible) {
                     val ink=session.ink(frame.page) ?: continue
-                    if(ink.size==0) continue
+                    if(ink.size==0 && diagram.paths.isEmpty()) continue
                     canvas.save()
                     clipPaper(canvas,frame)
-                    history.draw(canvas,frame.camera(cam),ink,hidden,frame.page)
+                    val local=frame.camera(cam)
+                    diagram.draw(canvas,frame.page,local.area(),local.scale)
+                    history.draw(canvas,local,ink,hidden,frame.page)
                     canvas.restore()
                 }
             } else {
                 drawPaper(canvas,paper,cam.area(),BoardSize(width,height,cam.scale),style)
+                diagram.draw(canvas,0,cam.area(),cam.scale)
                 moving?.let {
                     val b=it.bounds
                     grid.style=Paint.Style.STROKE

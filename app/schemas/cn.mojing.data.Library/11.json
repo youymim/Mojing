@@ -1,0 +1,1184 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 11,
+    "identityHash": "c916f5d889daab64c2497261ea5b4bb4",
+    "entities": [
+      {
+        "tableName": "documents",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `folder` TEXT, `pages` INTEGER NOT NULL, `page` INTEGER NOT NULL, `sha256` TEXT, `access` INTEGER NOT NULL, `favorite` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `trash` INTEGER NOT NULL, `paper` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folder",
+            "columnName": "folder",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "pages",
+            "columnName": "pages",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "access",
+            "columnName": "access",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favorite",
+            "columnName": "favorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pinned",
+            "columnName": "pinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trash",
+            "columnName": "trash",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paper",
+            "columnName": "paper",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_documents_folder",
+            "unique": false,
+            "columnNames": [
+              "folder"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_documents_folder` ON `${TABLE_NAME}` (`folder`)"
+          },
+          {
+            "name": "index_documents_access",
+            "unique": false,
+            "columnNames": [
+              "access"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_documents_access` ON `${TABLE_NAME}` (`access`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "folders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `parent` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parent",
+            "columnName": "parent",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "tags",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tags_name",
+            "unique": true,
+            "columnNames": [
+              "name"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `${TABLE_NAME}` (`name`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "document_tags",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `tag` TEXT NOT NULL, PRIMARY KEY(`doc`, `tag`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tag",
+            "columnName": "tag",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc",
+            "tag"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "cameras",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `page` INTEGER NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `zoom` REAL NOT NULL, PRIMARY KEY(`doc`, `page`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.zoom",
+            "columnName": "zoom",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc",
+            "page"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "strokes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `doc` TEXT NOT NULL, `page` INTEGER NOT NULL, `data` BLOB NOT NULL, `visible` INTEGER NOT NULL, `layer` TEXT NOT NULL DEFAULT 'base', `objectKey` TEXT NOT NULL DEFAULT '', `bundle` TEXT NOT NULL DEFAULT '', `zIndex` INTEGER NOT NULL DEFAULT 0, `frozen` INTEGER NOT NULL DEFAULT 0, `l` REAL NOT NULL, `t` REAL NOT NULL, `r` REAL NOT NULL, `b` REAL NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "data",
+            "columnName": "data",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "visible",
+            "columnName": "visible",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "layer",
+            "columnName": "layer",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'base'"
+          },
+          {
+            "fieldPath": "objectKey",
+            "columnName": "objectKey",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "bundle",
+            "columnName": "bundle",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "zIndex",
+            "columnName": "zIndex",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "frozen",
+            "columnName": "frozen",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "bounds.l",
+            "columnName": "l",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bounds.t",
+            "columnName": "t",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bounds.r",
+            "columnName": "r",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bounds.b",
+            "columnName": "b",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_strokes_doc_page_layer_visible_l",
+            "unique": false,
+            "columnNames": [
+              "doc",
+              "page",
+              "layer",
+              "visible",
+              "l"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_strokes_doc_page_layer_visible_l` ON `${TABLE_NAME}` (`doc`, `page`, `layer`, `visible`, `l`)"
+          },
+          {
+            "name": "index_strokes_doc_page_visible_t",
+            "unique": false,
+            "columnNames": [
+              "doc",
+              "page",
+              "visible",
+              "t"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_strokes_doc_page_visible_t` ON `${TABLE_NAME}` (`doc`, `page`, `visible`, `t`)"
+          },
+          {
+            "name": "index_strokes_doc_bundle",
+            "unique": false,
+            "columnNames": [
+              "doc",
+              "bundle"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_strokes_doc_bundle` ON `${TABLE_NAME}` (`doc`, `bundle`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "edits",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `token` TEXT NOT NULL, `doc` TEXT NOT NULL, `page` INTEGER NOT NULL, `draw` INTEGER NOT NULL, `ids` TEXT NOT NULL, `undone` INTEGER NOT NULL, `time` INTEGER NOT NULL, `priorIds` TEXT NOT NULL DEFAULT '', `layer` TEXT NOT NULL DEFAULT 'base', `cut` INTEGER NOT NULL DEFAULT 0, `batch` TEXT NOT NULL DEFAULT '')",
+        "fields": [
+          {
+            "fieldPath": "seq",
+            "columnName": "seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "token",
+            "columnName": "token",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "draw",
+            "columnName": "draw",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ids",
+            "columnName": "ids",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "undone",
+            "columnName": "undone",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "time",
+            "columnName": "time",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorIds",
+            "columnName": "priorIds",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "layer",
+            "columnName": "layer",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'base'"
+          },
+          {
+            "fieldPath": "cut",
+            "columnName": "cut",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "batch",
+            "columnName": "batch",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "seq"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_edits_doc_page_undone_seq",
+            "unique": false,
+            "columnNames": [
+              "doc",
+              "page",
+              "undone",
+              "seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_edits_doc_page_undone_seq` ON `${TABLE_NAME}` (`doc`, `page`, `undone`, `seq`)"
+          },
+          {
+            "name": "index_edits_token",
+            "unique": true,
+            "columnNames": [
+              "token"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_edits_token` ON `${TABLE_NAME}` (`token`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "pairs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`pdf` TEXT NOT NULL, `board` TEXT NOT NULL, `used` INTEGER NOT NULL, PRIMARY KEY(`pdf`, `board`))",
+        "fields": [
+          {
+            "fieldPath": "pdf",
+            "columnName": "pdf",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "board",
+            "columnName": "board",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "used",
+            "columnName": "used",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "pdf",
+            "board"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pairs_board",
+            "unique": false,
+            "columnNames": [
+              "board"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pairs_board` ON `${TABLE_NAME}` (`board`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "excerpts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `pdf` TEXT NOT NULL, `board` TEXT NOT NULL, `title` TEXT NOT NULL, `page` INTEGER NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `width` REAL NOT NULL, `created` INTEGER NOT NULL, `original` TEXT, `content` TEXT, `coordinates` TEXT, `textHeight` REAL, `l` REAL NOT NULL, `t` REAL NOT NULL, `r` REAL NOT NULL, `b` REAL NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pdf",
+            "columnName": "pdf",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "board",
+            "columnName": "board",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "created",
+            "columnName": "created",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "original",
+            "columnName": "original",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "content",
+            "columnName": "content",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "coordinates",
+            "columnName": "coordinates",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "textHeight",
+            "columnName": "textHeight",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "crop.l",
+            "columnName": "l",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "crop.t",
+            "columnName": "t",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "crop.r",
+            "columnName": "r",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "crop.b",
+            "columnName": "b",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_excerpts_pdf_page",
+            "unique": false,
+            "columnNames": [
+              "pdf",
+              "page"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_excerpts_pdf_page` ON `${TABLE_NAME}` (`pdf`, `page`)"
+          },
+          {
+            "name": "index_excerpts_board",
+            "unique": false,
+            "columnNames": [
+              "board"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_excerpts_board` ON `${TABLE_NAME}` (`board`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "layers",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `rank` INTEGER NOT NULL, `shown` INTEGER NOT NULL, `locked` INTEGER NOT NULL, `active` INTEGER NOT NULL, PRIMARY KEY(`doc`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rank",
+            "columnName": "rank",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "shown",
+            "columnName": "shown",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "locked",
+            "columnName": "locked",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "active",
+            "columnName": "active",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc",
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "bookmarks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `name` TEXT NOT NULL, `id` TEXT NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `zoom` REAL NOT NULL, PRIMARY KEY(`doc`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.zoom",
+            "columnName": "zoom",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc",
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "reading",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `mode` TEXT NOT NULL, PRIMARY KEY(`doc`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mode",
+            "columnName": "mode",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "pdf_marks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `page` INTEGER NOT NULL, `name` TEXT NOT NULL, `archived` INTEGER NOT NULL, `id` TEXT NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `zoom` REAL NOT NULL, PRIMARY KEY(`doc`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "archived",
+            "columnName": "archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pose.zoom",
+            "columnName": "zoom",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc",
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "BoardStyle",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `tint` INTEGER NOT NULL, `spacing` INTEGER NOT NULL, `opacity` INTEGER NOT NULL, PRIMARY KEY(`doc`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tint",
+            "columnName": "tint",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "spacing",
+            "columnName": "spacing",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "opacity",
+            "columnName": "opacity",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "doc"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "NamedArea",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `name` TEXT NOT NULL, `id` TEXT NOT NULL, `l` REAL NOT NULL, `t` REAL NOT NULL, `r` REAL NOT NULL, `b` REAL NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "area.l",
+            "columnName": "l",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "area.t",
+            "columnName": "t",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "area.r",
+            "columnName": "r",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "area.b",
+            "columnName": "b",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_NamedArea_doc",
+            "unique": false,
+            "columnNames": [
+              "doc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_NamedArea_doc` ON `${TABLE_NAME}` (`doc`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "Reference",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`label` TEXT NOT NULL, `wire` TEXT NOT NULL, `dx` REAL NOT NULL, `dy` REAL NOT NULL, `id` TEXT NOT NULL, `a_doc` TEXT NOT NULL, `a_key` TEXT NOT NULL, `a_type` TEXT NOT NULL, `a_x` REAL NOT NULL, `a_y` REAL NOT NULL, `b_doc` TEXT NOT NULL, `b_key` TEXT NOT NULL, `b_type` TEXT NOT NULL, `b_x` REAL NOT NULL, `b_y` REAL NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wire",
+            "columnName": "wire",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dx",
+            "columnName": "dx",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dy",
+            "columnName": "dy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start.doc",
+            "columnName": "a_doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start.key",
+            "columnName": "a_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start.type",
+            "columnName": "a_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start.x",
+            "columnName": "a_x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start.y",
+            "columnName": "a_y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end.doc",
+            "columnName": "b_doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end.key",
+            "columnName": "b_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end.type",
+            "columnName": "b_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end.x",
+            "columnName": "b_x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end.y",
+            "columnName": "b_y",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_Reference_a_doc_a_type_a_key_b_doc_b_type_b_key",
+            "unique": true,
+            "columnNames": [
+              "a_doc",
+              "a_type",
+              "a_key",
+              "b_doc",
+              "b_type",
+              "b_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Reference_a_doc_a_type_a_key_b_doc_b_type_b_key` ON `${TABLE_NAME}` (`a_doc`, `a_type`, `a_key`, `b_doc`, `b_type`, `b_key`)"
+          },
+          {
+            "name": "index_Reference_b_doc",
+            "unique": false,
+            "columnNames": [
+              "b_doc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_Reference_b_doc` ON `${TABLE_NAME}` (`b_doc`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "Topic",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`doc` TEXT NOT NULL, `title` TEXT NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `parent` TEXT, `folded` INTEGER NOT NULL, `id` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "doc",
+            "columnName": "doc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parent",
+            "columnName": "parent",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "folded",
+            "columnName": "folded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_Topic_doc",
+            "unique": false,
+            "columnNames": [
+              "doc"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_Topic_doc` ON `${TABLE_NAME}` (`doc`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c916f5d889daab64c2497261ea5b4bb4')"
+    ]
+  }
+}

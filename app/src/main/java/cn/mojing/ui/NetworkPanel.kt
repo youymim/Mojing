@@ -1,0 +1,284 @@
+package cn.mojing.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.mojing.Workspace
+import cn.mojing.core.Box as Bounds
+import cn.mojing.core.Camera
+import cn.mojing.core.Pose
+import cn.mojing.data.*
+import cn.mojing.editor.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlin.math.*
+
+@Composable private fun GraphFrame(vm:Workspace,title:String,close:()->Unit,body:@Composable ColumnScope.()->Unit) {
+    val changes=vm.graphHistory
+    val available by changes.available.collectAsStateWithLifecycle()
+    val error by changes.error.collectAsStateWithLifecycle()
+    val busy by changes.busy.collectAsStateWithLifecycle()
+    Dialog(close,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxWidth(.96f).widthIn(max=860.dp).fillMaxHeight(.94f),shape=MaterialTheme.shapes.large) {
+            Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                    TextButton({changes.step(true)},enabled=available.first && !busy) { Text("撤销") }
+                    TextButton({changes.step(false)},enabled=available.second && !busy) { Text("重做") }
+                    TextButton(close) { Text("关闭") }
+                }
+                error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                HorizontalDivider()
+                body()
+            }
+        }
+    }
+}
+
+@Composable internal fun NetworkPanel(vm:Workspace,s:Session,viewport:Bounds,close:()->Unit) {
+    val db=vm.graph
+    val docs by vm.documents.collectAsStateWithLifecycle()
+    val links by remember { db.references() }.collectAsStateWithLifecycle(emptyList())
+    var source by remember { mutableStateOf<LinkTarget?>(null) }
+    var target by remember { mutableStateOf<LinkTarget?>(null) }
+    var doc by remember { mutableStateOf(s.doc) }
+    var offset by remember { mutableIntStateOf(0) }
+    var list by remember { mutableStateOf(true) }
+    var filterMode by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Reference?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val names=remember(docs) { docs.associate { it.id to it.name } }
+    val resolved by produceState(emptyMap<Ref,LinkTarget>(),links,docs,list) {
+        if(list) value=db.resolve(links.flatMap { listOf(it.start,it.end) })
+    }
+    fun describe(ref:Ref):String {
+        val t=resolved[ref]
+        return names[ref.doc].orEmpty()+" · "+(t?.label ?: "已删除或在回收站")+
+            (if(t?.shown==false) "（隐藏或折叠）" else "")
+    }
+    fun choose(item:LinkTarget) {
+        if(source==null) source=item else if(source?.ref!=item.ref) target=item
+    }
+    fun reset() { source=null;target=null;editing=null;list=true;query="" }
+    GraphFrame(vm,"对象互链",close) {
+        val a=source
+        val b=target
+        val old=editing
+        when {
+            old!=null || (a!=null && b!=null)->{
+                val first=old?.start ?: requireNotNull(a).ref
+                val last=old?.end ?: requireNotNull(b).ref
+                val same=first.doc==last.doc && (a?.page ?: resolved[first]?.page)==(b?.page ?: resolved[last]?.page)
+                var label by remember { mutableStateOf(old?.label.orEmpty()) }
+                val free=first.type==ObjectType.POINT || last.type==ObjectType.POINT
+                var wire by remember { mutableStateOf(old?.wire ?: if(free && same) Wire.LINE else Wire.NONE) }
+                var dx by remember { mutableStateOf((old?.dx ?: 0.0).toString()) }
+                var dy by remember { mutableStateOf((old?.dy ?: 0.0).toString()) }
+                val bend=wire==Wire.CURVE || wire==Wire.ARROW
+                val x=if(bend) dx.toDoubleOrNull() else 0.0
+                val y=if(bend) dy.toDoubleOrNull() else 0.0
+                val duplicate=links.any { it.id!=old?.id && it.start==first && it.end==last }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text((a?.label ?: describe(first))+" → "+(b?.label ?: describe(last)))
+                    OutlinedTextField(label,{label=it.take(120)},label={Text("关系说明")},singleLine=true)
+                    if(same) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        Wire.entries.filterNot { free && it==Wire.NONE }.forEach { w->FilterChip(wire==w,{
+                            wire=w
+                            if(w==Wire.CURVE && x==0.0 && y==0.0) dy="-80"
+                        },{Text(w.label)}) }
+                    } else Text("跨文档或跨页只保存引用")
+                    if(bend) Row {
+                        OutlinedTextField(dx,{dx=it},Modifier.weight(1f),label={Text("控制点距中点 X")},singleLine=true)
+                        OutlinedTextField(dy,{dy=it},Modifier.weight(1f),label={Text("控制点距中点 Y")},singleLine=true)
+                    }
+                    if(duplicate) Text("已存在同向引用",color=MaterialTheme.colorScheme.error)
+                    Row {
+                        TextButton(::reset) { Text("取消") }
+                        Button({
+                            vm.graphHistory.edge(old,Reference(first,last,label,wire,x!!,y!!,old?.id ?: uid()))
+                            reset()
+                        },enabled=!duplicate && x!=null && y!=null && x in -1e10..1e10 && y in -1e10..1e10) { Text("保存引用") }
+                    }
+                }
+            }
+            list->{
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    Button({list=false;filterMode=false;source=null;doc=s.doc;offset=0;query=""}) { Text("新建引用") }
+                    if(a!=null) TextButton(::reset) { Text("查看全部") }
+                    TextButton({list=false;source=null;doc=s.doc;offset=0;query="";menu=false;filterMode=true}) { Text("按对象查找") }
+                }
+                if(a!=null) Text("引用与反向引用 · "+a.label)
+                OutlinedTextField(query,{query=it},label={Text("搜索说明、文档或对象")},singleLine=true)
+                val matches=links.filter {
+                    (a==null || it.start==a.ref || it.end==a.ref) &&
+                        (it.label+describe(it.start)+describe(it.end)).contains(query,true)
+                }
+                LazyColumn {
+                    if(matches.isEmpty()) item { Text("暂无引用。可连接笔迹、摘录、区域和知识点。",Modifier.padding(12.dp)) }
+                    items(matches,key={it.id}) { edge->
+                        Text((if(a?.ref==edge.end) "反向引用 · " else "")+edge.label.ifBlank { edge.wire.label },
+                            color=MaterialTheme.colorScheme.primary)
+                        for(ref in listOf(edge.start,edge.end)) {
+                            Text((if(ref==edge.start) "从  " else "到  ")+describe(ref),Modifier.fillMaxWidth().clickable(
+                                enabled=resolved[ref]?.shown==true) {
+                                vm.follow(ref,if(ref==edge.start) edge.end else edge.start);close()
+                            }.padding(vertical=9.dp))
+                        }
+                        Row {
+                            TextButton({editing=edge}) { Text("编辑") }
+                            TextButton({vm.graphHistory.edge(edge,null)}) { Text("解除") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+            else->{
+                val candidates by produceState(emptyList<LinkTarget>(),doc,offset) {
+                    value=emptyList()
+                    value=withContext(Dispatchers.IO) {
+                        val rows=db.candidates(doc.id,offset).map { it.target(doc.id) }
+                        if(offset!=0) rows else db.regions(doc.id).first().map { it.target() }+
+                            Mind(db.topics(doc.id).first()).visible.map { it.target() }+rows
+                    }
+                }
+                Text(if(filterMode) "查找对象" else if(a==null) "选择起点" else "从 ${a.label} 连接到…")
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton({menu=true}) { Text("切换文档 · "+doc.name) }
+                    DropdownMenu(menu,{menu=false}) {
+                        docs.filterNot { it.trash }.forEach { d->
+                            DropdownMenuItem({Text(d.name+" · "+d.kind.name)},onClick={doc=d;offset=0;menu=false})
+                        }
+                    }
+                    TextButton({offset-=50},enabled=offset>0) { Text("上一批") }
+                    TextButton({offset+=50},enabled=candidates.count { it.ref.type==ObjectType.INK }==50) { Text("下一批") }
+                    TextButton(::reset) { Text("取消") }
+                }
+                LazyColumn {
+                    if(!filterMode && s.pdf==null && doc.id==s.doc.id) item {
+                        Text("在下方视口中轻点，放置自由端点")
+                        Canvas(Modifier.fillMaxWidth().height(106.dp).background(Color(0xffe9eef6)).pointerInput(a) {
+                            detectTapGestures { p->
+                                val x=(viewport.l+p.x/size.width*(viewport.r-viewport.l)).coerceIn(-1e10,1e10)
+                                val y=(viewport.t+p.y/size.height*(viewport.b-viewport.t)).coerceIn(-1e10,1e10)
+                                choose(LinkTarget(Ref(doc.id,uid(),ObjectType.POINT,x,y),"自由端点",0,Bounds(x,y,x,y)))
+                            }
+                        }) {
+                            drawLine(Color.Gray,Offset(0f,center.y),Offset(size.width,center.y))
+                            drawLine(Color.Gray,Offset(center.x,0f),Offset(center.x,size.height))
+                        }
+                    }
+                    items(candidates) { item->
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            TextButton({
+                                if(filterMode) { source=item;list=true } else choose(item)
+                            },Modifier.weight(1f),enabled=item.shown && item.ref!=a?.ref) {
+                                Text(item.label+if(item.shown) "" else "（隐藏）")
+                            }
+                            TextButton({vm.follow(item.ref);close()},enabled=item.shown) { Text("定位") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun MindPanel(vm:Workspace,s:Session,viewport:Bounds,close:()->Unit) {
+    val loaded by s.topics.collectAsStateWithLifecycle(null)
+    val nodes=loaded ?: return
+    val tree=remember(nodes) { Mind(nodes) }
+    var key by remember { mutableStateOf<String?>(null) }
+    val selected=tree.visible.find { it.id==key } ?: tree.visible.firstOrNull()
+    var name by remember(selected?.id,selected?.title) { mutableStateOf(selected?.title.orEmpty()) }
+    val area=remember(tree) { tree.visible.map { it.box }.reduceOrNull(Bounds::union)?.expand(32.0) ?: viewport }
+    val doc=s.doc.id
+    fun save(items:List<Topic>)=vm.graphHistory.tree(doc,nodes,items)
+    fun change(t:Topic)=save(nodes.map { if(it.id==t.id) t else it })
+    fun add(parent:String?) {
+        val label=name.trim().takeUnless { it.isEmpty() || it==selected?.title } ?: if(parent==null) "中心主题" else "新分支"
+        val row=nodes.filter { it.parent==parent }.maxOfOrNull { it.y }?.plus(84)
+        val anchor=nodes.find { it.id==parent }
+        val x=anchor?.x?.plus(230) ?: (viewport.l+viewport.r)/2
+        val y=row ?: anchor?.y ?: (viewport.t+viewport.b)/2
+        val t=Topic(doc,label,x.coerceIn(-1e10,1e10),y.coerceIn(-1e10,1e10),parent)
+        save(nodes.map { if(it.id==parent) it.copy(folded=false) else it }+t)
+        key=t.id
+    }
+    GraphFrame(vm,"思维导图",close) {
+        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(name,{name=it.take(120)},Modifier.width(190.dp),singleLine=true,label={Text("知识点名称")})
+            if(selected==null) Button({add(null)}) { Text("添加中心") }
+            else {
+                TextButton({change(selected.copy(title=name.trim()))},enabled=name.isNotBlank()) { Text("改名") }
+                Button({add(selected.id)}) { Text("子节点") }
+                TextButton({add(selected.parent)}) { Text("同级节点") }
+                TextButton({change(selected.copy(folded=!selected.folded))}) { Text(if(selected.folded) "展开" else "折叠") }
+                TextButton({change(selected.copy(parent=null))},enabled=selected.parent!=null) { Text("移为中心") }
+                TextButton({save(tree.remove(selected))}) { Text("删除节点") }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+            TextButton({save(tree.layout())},enabled=selected!=null) { Text("自动布局") }
+            TextButton({vm.selection.value=Workspace.Selection(doc,area);close()},enabled=selected!=null) { Text("导出所在区域") }
+            Text("拖动自由布局，拖到另一节点上重挂")
+        }
+        if(selected==null) Text("先添加一个中心，再展开你的想法。",Modifier.padding(12.dp))
+        else {
+            var drag by remember(nodes) { mutableStateOf<Topic?>(null) }
+            fun camera(w:Int,h:Int)=Camera(w,h,1.0,Pose((area.l+area.r)/2,(area.t+area.b)/2,
+                min(2.5,min(w/(area.r-area.l),h/(area.b-area.t)))))
+            fun hit(x:Double,y:Double,except:String?=null)=tree.visible.lastOrNull {
+                it.id!=except && x in it.box.l..it.box.r && y in it.box.t..it.box.b
+            }
+            Canvas(Modifier.fillMaxWidth().weight(1f).background(Color(0xfff3f6fa)).pointerInput(tree) {
+                awaitEachGesture {
+                    val down=awaitFirstDown()
+                    val c=camera(size.width,size.height)
+                    val p=c.world(down.position.x,down.position.y)
+                    val t=hit(p.x,p.y) ?: return@awaitEachGesture
+                    key=t.id
+                    down.consume()
+                    val end=drag(down.id) { event->
+                        event.consume()
+                        val q=c.world(event.position.x,event.position.y)
+                        drag=t.copy(x=(t.x+q.x-p.x).coerceIn(-1e10,1e10),y=(t.y+q.y-p.y).coerceIn(-1e10,1e10))
+                    }
+                    val moved=drag
+                    drag=null
+                    if(end && moved!=null) {
+                        val parent=hit(moved.x,moved.y,t.id)
+                        if(parent==null) change(moved)
+                        else {
+                            val y=nodes.filter { it.parent==parent.id }.maxOfOrNull { it.y }?.plus(84) ?: parent.y
+                            save(nodes.map { when(it.id) {
+                                parent.id->parent.copy(folded=false)
+                                t.id->t.copy(x=(parent.x+230).coerceAtMost(1e10),y=y.coerceAtMost(1e10),parent=parent.id)
+                                else->it
+                            } })
+                        }
+                    }
+                }
+            }) {
+                val c=camera(size.width.toInt(),size.height.toInt())
+                val moving=drag
+                val scene=if(moving==null) tree else Mind(nodes.map { if(it.id==moving.id) moving else it })
+                scene.diagram().draw(drawContext.canvas.nativeCanvas,0,c.area(),c.scale)
+                val b=(moving ?: selected).box.expand(3.0)
+                drawRect(Color(0xffd49029),Offset(c.sx(b.l),c.sy(b.t)),
+                    androidx.compose.ui.geometry.Size(c.sx(b.r)-c.sx(b.l),c.sy(b.b)-c.sy(b.t)),
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+    }
+}

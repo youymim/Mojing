@@ -82,7 +82,7 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
 }
 
 @Dao
-abstract class Catalog : Boards {
+abstract class Catalog : Boards, Network {
     @Query("SELECT * FROM reading WHERE doc=:doc")
     abstract suspend fun reader(doc:String):ReaderSettings?
     @Upsert abstract suspend fun putReader(settings:ReaderSettings)
@@ -398,8 +398,9 @@ abstract class Catalog : Boards {
 }
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
-    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class],version=10,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10)])
+    InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
+    Reference::class,Topic::class],version=11,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

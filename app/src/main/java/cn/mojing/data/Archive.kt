@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=10
+    private val version=11
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -47,6 +47,7 @@ class Archive(private val ctx:Context,private val lib:Library,
         val sink=BufferedOutputStream(output,128*1024)
         val data=DataOutputStream(DigestOutputStream(sink,digest))
         val total=lib.withTransaction {
+            val graph=dao.references().first()
             val pairs=rel.pairs().first()
             val all=dao.documents().first()
             val include=if (root==null) all.mapTo(hashSetOf()){it.id} else hashSetOf(root)
@@ -56,6 +57,10 @@ class Archive(private val ctx:Context,private val lib:Library,
                 pairs.forEach {
                     neighbors.getOrPut(it.pdf){mutableListOf()}.add(it.board)
                     neighbors.getOrPut(it.board){mutableListOf()}.add(it.pdf)
+                }
+                for(e in graph) {
+                    neighbors.getOrPut(e.start.doc){mutableListOf()}.add(e.end.doc)
+                    neighbors.getOrPut(e.end.doc){mutableListOf()}.add(e.start.doc)
                 }
                 val queue=ArrayDeque<String>()
                 queue.add(root)
@@ -183,6 +188,26 @@ class Archive(private val ctx:Context,private val lib:Library,
                 writeInt(connections.size)
                 connections.forEach {writeUTF(it.pdf);writeUTF(it.board);writeLong(it.used)}
                 writeInt(0) // Legacy excerpts have moved into the versioned object stream.
+                val edges=graph.filter { it.start.doc in include && it.end.doc in include }
+                for(d in docs.filter { it.kind!=Kind.PDF }) {
+                    val topics=dao.topics(d.id).first()
+                    require(topics.size<=200000)
+                    writeInt(topics.size)
+                    for(t in topics) {
+                        writeUTF(t.id);writeUTF(t.title);writeDouble(t.x);writeDouble(t.y)
+                        key(t.parent);writeBoolean(t.folded)
+                    }
+                }
+                require(edges.size<=200000)
+                writeInt(edges.size)
+                for(edge in edges.asReversed()) {
+                    currentCoroutineContext().ensureActive()
+                    for(ref in listOf(edge.start,edge.end)) {
+                        writeUTF(ref.doc);writeUTF(ref.key);writeUTF(ref.type.name)
+                        writeDouble(ref.x);writeDouble(ref.y)
+                    }
+                    writeUTF(edge.label);writeUTF(edge.wire.name);writeDouble(edge.dx);writeDouble(edge.dy)
+                }
                 writeInt(photos.size)
                 for(key in photos) {
                     currentCoroutineContext().ensureActive()
@@ -271,7 +296,10 @@ class Archive(private val ctx:Context,private val lib:Library,
             dao.tag(Tag(name=name))
             tags[old]=requireNotNull(dao.tagId(name))
         }
-        val docs=mutableMapOf<String,Document>()
+        val docs=linkedMapOf<String,Document>()
+        // Include kind and old document in the namespace. Even a dangling reference gets a fresh ID.
+        val identities=mutableMapOf<Pair<String,ObjectType>,MutableMap<String,String>>()
+        fun ids(doc:String,type:ObjectType)=identities.getOrPut(doc to type) { hashMapOf() }
         val docKeys=hashMapOf<String,String>()
         val photos=linkedSetOf<String>()
         val requiredLinks=mutableSetOf<Triple<String,String,Int>>()
@@ -294,10 +322,11 @@ class Archive(private val ctx:Context,private val lib:Library,
             docs[old]=d;dao.create(d)
             if(format>=10 && kind!=Kind.PDF) {
                 dao.saveStyle(BoardStyle(id,readInt(),readInt(),readInt()))
-                val areas=hashSetOf<String>()
+                val areas=ids(old,ObjectType.AREA)
                 repeat(count()) {
-                    require(areas.add(key()))
-                    dao.saveRegion(NamedArea(id,label(),Box(readDouble(),readDouble(),readDouble(),readDouble())))
+                    val region=uid()
+                    require(areas.put(key(),region)==null)
+                    dao.saveRegion(NamedArea(id,label(),Box(readDouble(),readDouble(),readDouble(),readDouble()),region))
                 }
             }
             val layers=if(format<3) listOf(Layer(id)) else List(count(32)) { rank ->
@@ -327,7 +356,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     dao.putMark(PdfMark(id,source,name,Pose(readDouble(),readDouble(),readDouble()),archived))
                 }
             }
-            val objects=hashMapOf<String,String>()
+            val objects=ids(old,ObjectType.INK)
             val bundles=hashMapOf<String,String>()
             val batches=hashMapOf<String,String>()
             fun remapped(map:MutableMap<String,String>):String {
@@ -429,6 +458,32 @@ class Archive(private val ctx:Context,private val lib:Library,
         val byId=docs.values.associateBy { it.id }
         for((pdf,board,page) in requiredLinks) {
             require((pdf to board) in pairs && page in 0 until byId.getValue(pdf).pages) { "摘录来源不完整" }
+        }
+        if(format>=11) {
+            for((old,doc) in docs) if(doc.kind!=Kind.PDF) {
+                val names=ids(old,ObjectType.TOPIC)
+                val nodes=List(count()) {
+                    job.ensureActive()
+                    val ident=names.getOrPut(key(),::uid)
+                    val title=label()
+                    val x=readDouble();val y=readDouble()
+                    val parent=readUTF().takeIf { it.isNotEmpty() }?.let { names.getOrPut(it,::uid) }
+                    Topic(doc.id,title,x,y,parent,readBoolean(),ident)
+                }
+                dao.replaceTopics(doc.id,nodes)
+            }
+            fun endpoint():Ref {
+                val old=key()
+                val doc=docs.getValue(old)
+                val objectKey=key()
+                val type=ObjectType.valueOf(readUTF())
+                require(doc.kind!=Kind.PDF || type==ObjectType.INK)
+                return Ref(doc.id,ids(old,type).getOrPut(objectKey,::uid),type,readDouble(),readDouble())
+            }
+            repeat(count()) {
+                job.ensureActive()
+                dao.insertReference(Reference(endpoint(),endpoint(),readUTF(),Wire.valueOf(readUTF()),readDouble(),readDouble()))
+            }
         }
         if(format>=9) repeat(count()) {
             job.ensureActive()

@@ -18,6 +18,8 @@ import org.robolectric.annotation.*
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
     @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV10()=checkUpgrade(10)
+    @Test fun conflictingV10RollsBack()=checkUpgrade(10,true)
     @Test fun openV9()=checkUpgrade(9)
     @Test fun conflictingV9RollsBack()=checkUpgrade(9,true)
     @Test fun openV8WithExcerpt()=checkUpgrade(8)
@@ -58,7 +60,7 @@ class MigrationTest {
                 raw.execSQL("""INSERT INTO excerpts(id,pdf,board,title,page,l,t,r,b,x,y,width,created,original,content,coordinates,textHeight)
                     VALUES('text','pdf','book','教材',0,0,0,100,60,200,300,200,2,'原文','笔记','0,0,100,0,100,60,0,60',80)""")
             }
-            if(conflict) raw.execSQL(if(version==9) "CREATE TABLE BoardStyle (invalid TEXT)" else if(version==8) "ALTER TABLE edits ADD COLUMN batch TEXT" else if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
+            if(conflict) raw.execSQL(if(version==10) "CREATE TABLE Topic (invalid TEXT)" else if(version==9) "CREATE TABLE BoardStyle (invalid TEXT)" else if(version==8) "ALTER TABLE edits ADD COLUMN batch TEXT" else if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
             raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
@@ -71,7 +73,7 @@ class MigrationTest {
                         assertTrue(it.moveToFirst())
                         assertArrayEquals(InkCodec.encode(sample),it.getBlob(0))
                     }
-                    old.rawQuery(if(version==9) "SELECT name FROM sqlite_master WHERE name='NamedArea'" else if(version==8) "SELECT name FROM pragma_table_info('strokes') WHERE name='bundle'" else if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
+                    old.rawQuery(if(version==10) "SELECT name FROM sqlite_master WHERE name='Reference'" else if(version==9) "SELECT name FROM sqlite_master WHERE name='NamedArea'" else if(version==8) "SELECT name FROM pragma_table_info('strokes') WHERE name='bundle'" else if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
                         assertFalse(it.moveToFirst())
                     }
                 }

@@ -161,6 +161,7 @@ import cn.mojing.editor.*
                     if(item.pdf!=null) emptyList() else all.filter { it.board==item.doc.id }
                 }
                 val save by item.state.collectAsStateWithLifecycle()
+                val diagram by item.diagram.collectAsStateWithLifecycle(Diagram())
                 val style by item.style.collectAsStateWithLifecycle(null)
                 var surface by remember(item) { mutableStateOf<SheetView?>(null) }
                 Box(frame) {
@@ -181,6 +182,7 @@ import cn.mojing.editor.*
                         v.options=o
                         v.paper=paper
                         v.style=style
+                        v.diagram=diagram
                         v.clips=clips
                         v.selecting=item.pdf!=null && selecting && activeSide
                         v.exporting=selection!=null

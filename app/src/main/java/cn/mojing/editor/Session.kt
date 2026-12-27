@@ -315,7 +315,7 @@ class Session(
                 val alpha=if(style==MarkStyle.HIGHLIGHT) 88 else 255
                 val next=old.copy(id=uid(),tip=old.tip.copy(mark=style,argb=(color and 0xffffff) or (alpha shl 24)))
                 db.recordPdf(edit.copy(ids=next.id,priorIds=item.id),
-                    listOf(row.copy(id=next.id,data=InkCodec.encode(next))))
+                    listOf(row.copy(id=next.id,data=InkCodec.encode(next),objectKey=row.objectKey.ifEmpty { row.id })))
             }
         }
         requestPdf(requested,true)
@@ -380,7 +380,7 @@ class Session(
         previous?.let { onChange?.invoke(it.bounds) }
         onChange?.invoke(result.bounds)
         enqueue {
-            val rows=result.strokes.map { InkRow(it.id,op.doc,op.page,it.bounds,InkCodec.encode(it),layer=op.layer) }
+            val rows=result.strokes.map { it.row(op.doc,op.page,op.layer) }
             if(pdf!=null) db.recordPdf(op,rows) else db.recordGroup(op,rows)
         }
         state.value=state.value.copy(undo=true,redo=false)
@@ -480,19 +480,25 @@ class Session(
         }
         request(area,true,historyOnly=true)
     }
+    val topics=db.topics(doc.id)
+    val diagram=combine(topics,db.wires(doc.id),db.regions(doc.id),db.boardChanges(doc.id)) { nodes,wires,_,_->
+        if(wires.isEmpty()) Mind(nodes).diagram() else db.diagram(doc.id)
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
     val style=db.style(doc.id)
     val regions=db.regions(doc.id)
     val viewport=MutableStateFlow<Box?>(null)
     val mini=MutableStateFlow(false)
     val wide=MutableStateFlow(false)
-    val overview=db.boardChanges(doc.id).conflate().map {
+    private val summary=db.boardChanges(doc.id).conflate().map {
         delay(150)
         db.overview(doc.id)
     }
+    val overview=summary.combine(diagram) { boxes,scene->boxes+scene.boxes }
     fun save(style:BoardStyle)=enqueue { db.saveStyle(style) }
     fun save(region:NamedArea)=enqueue { db.saveRegion(region) }
     fun remove(region:NamedArea)=enqueue { db.removeRegion(region) }
-    suspend fun extent()=db.extent(doc.id)
+    suspend fun extent()=(listOfNotNull(db.extent(doc.id))+db.diagram(doc.id).boxes).reduceOrNull(Box::union)
 
     val bookmarks=db.bookmarks(doc.id)
     fun saveBookmark(name:String,previous:Bookmark?=null) {

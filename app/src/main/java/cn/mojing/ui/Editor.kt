@@ -70,6 +70,19 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var firstView by remember { mutableStateOf<SheetView?>(null) }
     var otherView by remember { mutableStateOf<SheetView?>(null) }
     val view=if (active===s) firstView else otherView
+    var network by remember(active) { mutableStateOf(false) }
+    var mind by remember(active) { mutableStateOf(false) }
+    val route by vm.route.collectAsStateWithLifecycle()
+    if(network || mind) {
+        val viewport=remember(view) { runCatching { view?.insertionBox() }.getOrNull() }
+        if(viewport!=null) {
+            if(network) NetworkPanel(vm,active,viewport) { network=false }
+            if(mind) MindPanel(vm,active,viewport) { mind=false }
+        } else LaunchedEffect(view) {
+            network=false;mind=false
+            vm.message.value="请先移到可见页面"
+        }
+    }
     var firstZoom by remember { mutableFloatStateOf(1f) }
     var otherZoom by remember { mutableFloatStateOf(1f) }
     val zoom=if(active===s) firstZoom else otherZoom
@@ -392,6 +405,11 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     TextButton({active.mini.value=!mini}) { Text(if(mini) "关闭地图" else "缩略地图") }
                     TextButton({scope.launch { view?.fitBoard(active.extent()) }}) { Text("全部内容") }
                     TextButton({regions=true}) { Text("命名区域") }
+                }
+                TextButton({network=true},enabled=view!=null && !state.busy) { Text("对象互链") }
+                if(active.pdf==null) TextButton({mind=true},enabled=view!=null) { Text("思维导图") }
+                route.lastOrNull()?.let { ref->
+                    TextButton({vm.follow(ref,back=true)}) { Text("返回引用") }
                 }
                 TextButton({vm.finger(!o.finger)}){Text(if(o.finger) "手指书写 · 开" else "手指书写 · 关")}
             }

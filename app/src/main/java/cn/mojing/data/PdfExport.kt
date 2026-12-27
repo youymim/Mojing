@@ -98,6 +98,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
             require(pdf.numberOfPages==doc.pages) { "PDF 页数与资料库记录不一致" }
             if(pdf.version<1.4f) pdf.version=1.4f
             val opacity=mutableMapOf<Int,PDExtendedGraphicsState>()
+            val diagram=catalog.diagram(doc.id)
             for((n,index) in pages.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 require(index in 0 until doc.pages)
@@ -121,6 +122,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                 PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { out ->
                     out.saveGraphicsState()
                     out.transform(matrix)
+                    diagram.pdf(out,index)
                     var cursor=0L
                     var alpha=-1
                     do {

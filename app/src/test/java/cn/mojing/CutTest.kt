@@ -49,6 +49,7 @@ class CutTest {
             assertEquals(2,cuts.size)
             assertNull(cuts[1].after)
             val out=cuts.first().after!!
+            assertEquals(line.item.key,out.item.key)
             assertEquals(line.points,out.points)
             assertEquals(out.copy(meta=null),InkCodec.decode(out.id,InkCodec.encode(out)))
             assertEquals(2,out.contours.size)

@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 0.14.0 合并回归
+
+按 0.12.0 → 0.14.0 跳版验证，保留 Room 9、10、11 的 schema。定向运行 `./gradlew :app:testDebugUnitTest --tests '*NetworkTest' --tests '*ActivitySmokeTest' --tests '*ProcessRecoveryTest' --tests '*MigrationTest' --tests '*ArchiveTest'`。再跑 `./build.sh full`。检查 app/build/verification 下的 board-map.png、board-diagram.png、diagram.png 与 diagram.pdf。设备回归只用隔离空白模拟器。
+
 ## 画布导航回归
 
 用 `./gradlew :app:testDebugUnitTest --tests '*BoardMapTest' --tests '*BoardExportTest' --tests '*MigrationTest' --tests '*ArchiveTest'` 检查边界、隐藏层、导出和迁移，再运行完整构建。保留 Room 10 schema 以验证后续跳版升级。

@@ -221,8 +221,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
         session.value?.flush()
         secondary.value?.flush()
     }
-    private suspend fun ready():Boolean =
-        listOfNotNull(session.value,secondary.value).all { safeToLeave(it) }
+    private suspend fun ready():Boolean {
+        graphHistory.busy.first { !it }
+        return listOfNotNull(session.value,secondary.value).all { safeToLeave(it) }
+    }
     fun link(pdf:Document,board:Document)=transition {
         if (ready()) load(pdf,board)
     }
@@ -309,6 +311,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
         secondary.value?.close()
         secondary.value=null
         locate.value=null
+        route.value=emptyList()
         session.value=null
         hiddenPdf.value=null
         dailyBackup(false)
@@ -316,6 +319,24 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun page(index:Int) {
         if(!busy.value && selection.value==null) session.value?.seek(index)
     }
+    internal val graph get()=catalog
+    val graphHistory=GraphHistory(catalog,editingScope)
+    val route=MutableStateFlow<List<Ref>>(emptyList())
+    fun follow(ref:Ref,from:Ref?=null,back:Boolean=false)=transition {
+        if(!ready()) return@transition
+        val t=catalog.resolve(listOf(ref))[ref]
+        if(t==null || !t.shown) {
+            message.value="对象已隐藏、折叠或删除，请恢复后再试"
+            if(back) route.value=route.value.dropLast(1)
+            return@transition
+        }
+        val doc=requireNotNull(catalog.find(ref.doc))
+        hiddenPdf.value=null
+        load(doc.copy(page=t.page),target=Locate(doc.id,t.box))
+        if(back) route.value=route.value.dropLast(1)
+        else if(from!=null) route.value=(route.value+from).takeLast(32)
+    }
+
     fun open(d:Document)=transition { load(d) }
     fun create(name:String,k:Kind,parent:String?)=transition {
         val d=Document(name=name,kind=k,folder=parent)

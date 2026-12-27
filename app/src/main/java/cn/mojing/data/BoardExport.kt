@@ -62,6 +62,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 progress("正在绘制纸张与摘录")
                 val canvas=Canvas(image)
                 drawPaper(canvas,doc.paper,area,size,catalog.style(id).first())
+                catalog.diagram(id).draw(canvas,0,area,size.scale)
                 progress("正在导出可见图层")
                 if(format==BoardFormat.PNG) {
                     val paint=Paint(Paint.ANTI_ALIAS_FLAG)

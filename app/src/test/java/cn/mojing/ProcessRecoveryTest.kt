@@ -24,6 +24,8 @@ class ProcessRecoveryTest {
     private val pose=Pose(-7300.25,404.75,2.5)
     private val paper=BoardStyle("b",-256,44,37)
     private val region=NamedArea("b","范围",Box(-9999.0,1.0,9999.0,10.0),"named")
+    private val topic=Topic("b","中心",-7600.0,0.0,id="topic")
+    private val edge=Reference(topic.ref,region.target().ref,"注解",Wire.ARROW,id="edge")
     private val mark=Bookmark("b","步骤",Pose(931.0,202.5,.75),"step")
     private val clip=Excerpt("clip","p","b","教材",1000,Box(50.0,20.0,100.0,80.0),-7500.0,300.0,200.0,123L,"原文","改写","50,20,100,20,100,80,50,80",60.0)
     private fun ink(id:String,x:Double)=Stroke(id,Tip(Pen.BALL,0xff174580.toInt(),2f),
@@ -57,12 +59,14 @@ class ProcessRecoveryTest {
                 dao.camera(CameraRow("b",0,pose))
                 dao.putBookmark(mark)
                 dao.saveStyle(paper);dao.saveRegion(region)
+                dao.replaceTopics("b",listOf(topic));dao.insertReference(edge)
                 try {
                     db.withTransaction {
                         dao.step(dao.undoTop("b",0,"work")!!,true)
                         dao.rename("b","未提交")
                         dao.deleteBookmark(mark)
                         dao.saveStyle(BoardStyle("b"));dao.removeRegion(region)
+                        dao.clearTopics("b");dao.unlink(edge)
                         db.relations().editText(clip.id,"未提交",80.0)
                         assertEquals("first",dao.undoTop("b",0,"work")!!.ids)
                         assertEquals("未提交",dao.find("b")!!.name)
@@ -86,6 +90,8 @@ class ProcessRecoveryTest {
             assertEquals(Pairing("p","b",123L),db.relations().pairs().first().single())
             assertEquals(stack,dao.layers("b"))
             assertEquals(pose,dao.camera("b",0)!!.pose)
+            assertEquals(listOf(topic),dao.topics("b").first())
+            assertEquals(listOf(edge),dao.references().first())
             assertEquals(paper,dao.style("b").first())
             assertEquals(region,dao.regions("b").first().single())
             assertEquals(listOf(mark),dao.bookmarks("b").first())
