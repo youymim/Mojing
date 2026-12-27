@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 0.19.0 本地验证
+
+用 `./gradlew :core:test --rerun` 后运行 `python tools/performance.py`，核对十万条矢量笔迹共 503064 次命中。脚本默认仅解析本地 XML，见[性能基线](性能基线.md)。
+
 ## 0.15.0 至 0.18.0 本地构建与测试
 
 保留 SDK 34 时可并行安装 SDK Platform 35 与 Build Tools 35.0.0。使用 JDK 17、Gradle 8.10.2，设置 JAVA_HOME、ANDROID_HOME 和 GRADLE_USER_HOME。Windows 在仓库根目录执行以下命令。独立检查需要 Poppler、Pillow、pypdf，离线框架目录按下文指定并给 Gradle 加上 `-I tools/robo.gradle`。

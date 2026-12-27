@@ -216,6 +216,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     Box {
                         Tool(Glyph.SETTINGS,"主题与备份"){themes=true}
                         DropdownMenu(themes,{themes=false}) {
+                            Entry("书写与性能"){themes=false;dialog="书写与性能"}
                             Entry("加密文件夹"){themes=false;dialog="加密文件夹"}
                             Entry("口令加密备份"){themes=false;dialog="口令加密备份"}
                             Entry("恢复口令备份"){themes=false;dialog="恢复口令备份"}
@@ -293,6 +294,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 select={ dismiss(); backupTree.launch(null) },
                 backup={ dismiss(); vm.backupNow() },
                 disable={ dismiss(); vm.setBackupFolder(null) })
+            "书写与性能" -> PerformanceDialog(vm,options.fastInk,dismiss)
             "加密文件夹" -> PrivatePanel(vm,documents,folders,dismiss)
             "口令加密备份","恢复口令备份" -> PortableDialog(vm,dialog=="恢复口令备份",dismiss)
             "历史版本" -> current?.let { HistoryDialog(vm,it,dismiss) }
@@ -422,4 +424,27 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
             }
         }
     }
+}
+
+@Composable private fun PerformanceDialog(vm:Workspace,fast:Boolean,dismiss:()->Unit) {
+    val stats=vm.performance
+    var enabled by remember { mutableStateOf(stats.enabled) }
+    var report by remember { mutableStateOf(stats.report()) }
+    AlertDialog(onDismissRequest=dismiss,title={ Text("书写与性能") },text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("交互时请求高刷",Modifier.weight(1f))
+                Switch(fast,vm::fastInk)
+            }
+            Text("同分辨率最高请求 144 Hz，静止后交回系统。实际刷新取决于设备和省电设置。")
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("本次运行采样",Modifier.weight(1f))
+                Switch(enabled,{ enabled=it;stats.enabled=it })
+            }
+            Text("开启后进入文档试写，再返回查看。仅在内存统计。绘制计时取最近输入事件至应用开始绘制，不含屏幕显示时间。")
+            Spacer(Modifier.height(10.dp))
+            Text(report,style=MaterialTheme.typography.bodySmall)
+            TextButton({ stats.clear();report=stats.report() }) { Text("清空统计") }
+        }
+    },confirmButton={TextButton(dismiss) {Text("完成")}})
 }

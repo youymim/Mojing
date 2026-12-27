@@ -31,6 +31,9 @@ private const val SIDE_KEYS=MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUT
 
 /** Hardware recorded content and live input have separate display lists. */
 class SheetView(context:Context,private val session:Session) : FrameLayout(context) {
+    internal var performance:cn.mojing.Performance?=null
+    private var pendingTime=-1L
+    private var pendingAction=0
     private val density=resources.displayMetrics.density
     private lateinit var cam:Camera
     private val history=InkTiles()
@@ -429,6 +432,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private val overlay:View=object:View(context) {
         override fun onDraw(canvas:Canvas) {
             if (!::cam.isInitialized) return
+            if(pendingTime>=0L) {
+                performance?.draw(pendingAction,SystemClock.uptimeMillis()-pendingTime)
+                pendingTime=-1
+            }
             if(exporting) {
                 if(session.pdf==null) (exportDraft ?: exportArea)?.let { drawExportArea(canvas,it) }
                 return
@@ -506,6 +513,21 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if(::cam.isInitialized && !session.penDown && n in missing) layoutPages()
             },session.plan,session.access)
             if(::cam.isInitialized) pageChanged()
+        }
+    }
+    override fun onWindowVisibilityChanged(visibility:Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if(!::cam.isInitialized) return
+        if(visibility==VISIBLE) {
+            base.invalidate()
+            overlay.invalidate()
+        } else {
+            pendingTime=-1L
+            removeCallbacks(resumePdf)
+            resumeAt=0L
+            pdf?.trim()
+            cards?.trim()
+            history.dirty(null);lower.dirty(null);upper.dirty(null)
         }
     }
     override fun onDetachedFromWindow() {
@@ -761,6 +783,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         last=dot
     }
     private fun sample(e:MotionEvent,i:Int,final:Boolean=false) {
+        if(performance?.enabled==true && isPen) {
+            pendingTime=e.eventTime
+            pendingAction=e.actionMasked
+        }
         if(shapes.active) {
             shapes.update(cam,Dot(e.getX(i).toDouble(),e.getY(i).toDouble()),brush)
             overlay.invalidate()
@@ -854,6 +880,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             session.seek(session.plan.next(session.page,if(delta>0) 1 else -1))
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
+        performance?.event(e)
         if (!::cam.isInitialized) return true
         if(session.cutting) { taps.cancel();return true }
         if(exporting) { taps.cancel();textSelection.cancelPointer(); exportTouch(e); return true }

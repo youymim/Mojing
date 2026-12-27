@@ -31,14 +31,17 @@ class Covers(private val context:Context,private val lib:Library,bytes:Int=8*102
         lib.invalidationTracker.addObserver(observer)
         try { awaitCancellation() } finally { lib.invalidationTracker.removeObserver(observer) }
     }
+    private var epoch=0L
+    internal fun trim()=synchronized(cache) { epoch++;cache.evictAll() }
     internal val used get()=cache.size()
 
     suspend fun load(d:Document,page:Int?=d.cover,revision:Long=generation.value,opened:cn.mojing.core.PagePlan?=null):Bitmap=withContext(Dispatchers.IO) {
         val key=Key(d.id,d.access,d.paper,page,revision)
+        val started=synchronized(cache) { epoch }
         lock.withLock {
             cache.get(key) ?: (if(d.kind==Kind.PDF) pdf(d,page,opened) else board(d)).also {
                 ensureActive()
-                cache.put(key,it)
+                synchronized(cache) { if(started==epoch) cache.put(key,it) }
             }
         }
     }

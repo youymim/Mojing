@@ -497,6 +497,8 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun pin(d:Document)=perform { catalog.pin(d.id) }
     fun trash(d:Document)=perform { operations.apply(d.id,if(d.trash) BatchAction.RESTORE else BatchAction.TRASH,null) }
     fun paper(p:Paper)=perform { (secondary.value ?: session.value)?.let { catalog.paper(it.doc.id,p) } }
+    internal val performance=Performance()
+    fun fastInk(value:Boolean)=perform { preferences.fastInk(value) }
     fun theme(t:Theme)=perform { preferences.theme(t) }
     fun grid(value:Boolean)=perform { preferences.grid(value) }
     fun finger(value:Boolean)=perform { preferences.finger(value) }

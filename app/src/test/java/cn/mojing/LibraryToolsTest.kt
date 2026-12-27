@@ -131,6 +131,8 @@ class LibraryToolsTest {
             assertTrue(cache.load(note).width<=256)
         }
         assertTrue(cache.used in 1..512*1024)
+        cache.trim()
+        assertEquals(0,cache.used)
         assertNotSame(drawn,cache.load(board,revision=1))
         val copy=Notebooks(ctx,db).create("另存",null,SheetSize.A4,false,Paper.LINES,1,board)
         assertEquals(1,copy.template)

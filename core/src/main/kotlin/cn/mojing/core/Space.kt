@@ -22,15 +22,18 @@ class Camera(val w: Int, val h: Int, val base: Double, var pose: Pose) {
 
 /** Sparse cells. Oversize queries scan populated records, never all empty cells. */
 class Space(ranked:Boolean=true) {
-    private val drawOrder=compareBy<Stroke>({ if(ranked) it.meta?.rank ?: 0L else 0L },{ z[it.id] })
+    private class Item(val stroke:Stroke,var order:Long)
+    private val drawOrder=Comparator<Item> { a,b->
+        val rank=if(ranked) (a.stroke.meta?.rank ?: 0L).compareTo(b.stroke.meta?.rank ?: 0L) else 0
+        if(rank==0) a.order.compareTo(b.order) else rank
+    }
     private data class Cell(val x: Long, val y: Long)
-    private val cells = hashMapOf<Cell,MutableSet<String>>()
-    private val large = mutableSetOf<String>()
-    private val data = linkedMapOf<String,Stroke>()
-    private val z = hashMapOf<String,Long>()
+    private val cells = hashMapOf<Cell,MutableSet<Item>>()
+    private val large = mutableSetOf<Item>()
+    private val data = linkedMapOf<String,Item>()
     private var next = 0L
     val size get() = data.size
-    operator fun get(id:String)=data[id]
+    operator fun get(id:String)=data[id]?.stroke
     private inline fun visit(box: Box, block: (Cell)->Unit): Boolean {
         val l = floor(box.l/256).toLong(); val t = floor(box.t/256).toLong()
         val r = floor(box.r/256).toLong(); val b = floor(box.b/256).toLong()
@@ -40,35 +43,48 @@ class Space(ranked:Boolean=true) {
     }
     fun add(s: Stroke) {
         if (s.id in data) return
-        data[s.id] = s
-        z[s.id] = next++
-        if (!visit(s.bounds) { cells.getOrPut(it){mutableSetOf()}.add(s.id) }) large.add(s.id)
+        val item=Item(s,next++)
+        data[s.id]=item
+        if (!visit(s.bounds) { cells.getOrPut(it){mutableSetOf()}.add(item) }) large.add(item)
     }
     /** IDs are immutable. A history reload changes only removed/introduced IDs. */
     fun changed(other:Space,dirty:(Box)->Unit) {
-        for((id,s) in data) if(id !in other.data) dirty(s.bounds)
-        for((id,s) in other.data) if(id !in data) dirty(s.bounds)
+        for((id,s) in data) if(id !in other.data) dirty(s.stroke.bounds)
+        for((id,s) in other.data) if(id !in data) dirty(s.stroke.bounds)
     }
     fun replace(id:String,stroke:Stroke) {
-        val order=requireNotNull(z[id])
+        val order=data.getValue(id).order
         remove(id)
         add(stroke)
-        z[stroke.id]=order
+        data.getValue(stroke.id).order=order
     }
     fun remove(id: String): Stroke? {
-        val s = data.remove(id) ?: return null
-        z.remove(id)
-        large.remove(id)
+        val item=data.remove(id) ?: return null
+        val s=item.stroke
+        large.remove(item)
         visit(s.bounds) { c ->
-            cells[c]?.let { it.remove(id); if (it.isEmpty()) cells.remove(c) }
+            cells[c]?.let { it.remove(item); if (it.isEmpty()) cells.remove(c) }
         }
         return s
     }
     fun query(area: Box): List<Stroke> {
-        val found = large.toMutableSet()
-        if (!visit(area) { c -> cells[c]?.let { found.addAll(it) } }) {
-            return data.values.filter { it.bounds.touches(area) }.sortedWith(drawOrder)
+        val found=ArrayList<Item>()
+        // Only emit at the top-left cell of the intersection. Strokes on
+        // cell boundaries can belong to several buckets, including at x=0.
+        if(visit(area) { cell->
+            cells[cell]?.let { bucket->
+                for(item in bucket) {
+                    val b=item.stroke.bounds
+                    if(b.touches(area) && floor(max(area.l,b.l)/256).toLong()==cell.x &&
+                        floor(max(area.t,b.t)/256).toLong()==cell.y) found.add(item)
+                }
+            }
+        }) {
+            for(item in large) if(item.stroke.bounds.touches(area)) found.add(item)
+        } else {
+            for(item in data.values) if(item.stroke.bounds.touches(area)) found.add(item)
         }
-        return found.mapNotNull(data::get).filter { it.bounds.touches(area) }.sortedWith(drawOrder)
+        found.sortWith(drawOrder)
+        return found.map { it.stroke }
     }
 }

@@ -62,10 +62,15 @@ class InkTiles(capacity:Int=96) {
             oldValue.discardDisplayList()
         }
     }
+    // Empty hardware tiles are common on a sparse board. Do not repeat
+    // spatial queries until a change intersects this exact page and tile.
+    private val empty=LruCache<Key,Boolean>(capacity*2)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     fun dirty(b:Box?,page:Int?=null) {
-        if (b==null) cache.evictAll()
-        else cache.snapshot().keys.filter { (page==null || it.page==page) && it.area().touches(b) }.forEach { cache.remove(it) }
+        if(b==null) { cache.evictAll();empty.evictAll();return }
+        fun hit(key:Key)=(page==null || key.page==page) && key.area().touches(b)
+        for(key in cache.snapshot().keys) if(hit(key)) cache.remove(key)
+        for(key in empty.snapshot().keys) if(hit(key)) empty.remove(key)
     }
     private fun record(canvas:Canvas,area:Box,scale:Double,strokes:List<Stroke>,hidden:Set<String>) {
         for (s in strokes) if (s.id !in hidden) {
@@ -105,11 +110,12 @@ class InkTiles(capacity:Int=96) {
         for (y in floor(area.t/step).toLong()..floor(area.b/step).toLong()) {
             for (x in floor(area.l/step).toLong()..floor(area.r/step).toLong()) {
                 val key=Key(page,level,x,y)
+                if(empty.get(key)==true) continue
                 val box=key.area()
                 var node=cache.get(key)
                 if (node==null || !node.hasDisplayList()) {
                     val strokes=space.query(box)
-                    if (strokes.isEmpty()) continue
+                    if (strokes.isEmpty()) { empty.put(key,true);continue }
                     node=RenderNode("ink").apply {
                         setPosition(0,0,512,512)
                         setClipToBounds(true)

@@ -47,6 +47,10 @@ class ReadingDeviceTest {
             for((i,n) in pages.withIndex()) {
                 // Reverse the queue before the last page finishes and wait only for real invalidations.
                 draw(pages[pages.lastIndex-i])
+                if(i==4) withContext(Dispatchers.Main) {
+                    renderer.trim()
+                    assertEquals(0,renderer.usedBytes)
+                }
                 withTimeout(60000) {
                     var color=draw(n)
                     while(color==Color.WHITE) {

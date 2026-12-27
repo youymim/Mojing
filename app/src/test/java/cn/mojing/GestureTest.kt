@@ -72,6 +72,26 @@ class GestureTest {
         drain()
     }
     private fun all()=s.space.query(Box(-2000.0,-2000.0,2000.0,2000.0))
+    @Test fun measuredStylusDoesNotConsumeFingerOrCancelledStroke() {
+        val perf=Performance()
+        view.performance=perf
+        send(ACTION_DOWN,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_CANCEL,tool=TOOL_TYPE_STYLUS)
+        assertTrue(perf.report().contains("触笔样本 0"))
+        perf.enabled=true
+        send(ACTION_DOWN,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_MOVE,n=2,x=333f,tool=TOOL_TYPE_STYLUS)
+        send(ACTION_UP,x=355f,tool=TOOL_TYPE_STYLUS,flags=FLAG_CANCELED)
+        assertTrue(all().isEmpty())
+        send(ACTION_DOWN,tool=TOOL_TYPE_ERASER,buttons=BUTTON_STYLUS_PRIMARY)
+        send(ACTION_CANCEL,tool=TOOL_TYPE_ERASER)
+        assertTrue(perf.report(),perf.report().contains("触笔样本 5"))
+        assertTrue(perf.report().contains("主键") && perf.report().contains("笔尾"))
+        repeat(2050) { perf.draw(ACTION_DOWN,if(it<2) 999 else 6) }
+        assertTrue(perf.report().contains("6.0 / 6.0 / 6.0"))
+        perf.clear()
+        assertFalse(perf.report().contains("笔尾"))
+    }
     @Test fun holdPreviewUndoRawRedoAndDisable() {
         view.options=view.options.copy(recognize=true)
         fun drag(cancel:Boolean=false) {

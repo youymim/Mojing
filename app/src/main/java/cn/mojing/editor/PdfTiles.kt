@@ -84,7 +84,7 @@ class PdfTiles(
                             if(request!==current) break
                             try {
                                 val size=locked?.getPage(n)?.geometry()?.size ?: requireNotNull(renderer).measure(plan?.byId?.getValue(n) ?: Leaf(n))
-                                withContext(Dispatchers.Main) { measured(n,size) }
+                                withContext(Dispatchers.Main) { if(current===request) measured(n,size) }
                             } catch(e:CancellationException) { throw e }
                             catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
                         }
@@ -102,7 +102,7 @@ class PdfTiles(
                                     continue
                                 }
                                 val source=plan?.byId?.getValue(key.page)?.source ?: key.page
-                                if(source<0) { images.put(key,paper);continue }
+                                if(source<0) { publish(key,paper);continue }
                                 if(renderer!=null && opened?.index!=source) {
                                     opened?.close()
                                     opened=null
@@ -121,7 +121,10 @@ class PdfTiles(
                                         if(block.trimmed) block.bitmap?.recycle()
                                         continue
                                     }
-                                    images.put(key,block)
+                                    if(!publish(key,block)) {
+                                        if(block.trimmed) block.bitmap?.recycle()
+                                        continue
+                                    }
                                     published=block.bitmap===bitmap
                                     // During a pan, publish visible pixels without reading
                                     // them back. The idle pass compacts any blank rasters.
@@ -144,7 +147,7 @@ class PdfTiles(
                             if(block.checked) continue
                             val replacement=compact(requireNotNull(block.bitmap),white)
                             if(replacement.bitmap===block.bitmap) block.checked=true
-                            else images.put(key,replacement)
+                            else if(!publish(key,replacement) && replacement.trimmed) replacement.bitmap?.recycle()
                         }
                     }
                 }
@@ -275,7 +278,20 @@ class PdfTiles(
             canvas.restore()
         }
     }
-    fun close() { current=null;worker.cancel();requests.close() }
+    private fun publish(key:Tile,value:Block)=synchronized(images) {
+        if(current?.keys?.contains(key)!=true) false
+        else { images.put(key,value);true }
+    }
+    internal val usedBytes get()=images.size()
+    internal fun trim() {
+        synchronized(images) {
+            current=null
+            images.evictAll()
+        }
+        moving=false
+        redrawPending.set(false)
+    }
+    fun close() { trim();worker.cancel();requests.close() }
     companion object {
         // Allow four screens of ARGB pixels for reversals, with the existing hard limit.
         internal fun viewportBudget(width:Int,height:Int,ceiling:Int):Int =

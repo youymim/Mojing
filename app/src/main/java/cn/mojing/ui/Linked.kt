@@ -171,6 +171,7 @@ import cn.mojing.editor.*
                             onView(item,v)
                             if(item===board) destination=v
                             v.onZoom={onZoom(item,it)}
+                            v.performance=vm.performance
                             v.onActive={vm.activeId.value=item.doc.id}
                             v.onPalette={x,y->vm.palette.tryEmit(x to y)}
                             v.onError={vm.message.value=it}

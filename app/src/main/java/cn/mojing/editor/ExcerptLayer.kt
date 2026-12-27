@@ -22,11 +22,14 @@ internal class CardCache(context:android.content.Context,private val refresh:(St
     private val pending=mutableSetOf<String>()
     private val failed=mutableSetOf<String>()
     private val queue=Channel<Pair<Stroke,Int>>(64)
+    private var epoch=0L
     private val worker=CoroutineScope(Dispatchers.Main.immediate).launch {
         for((s,edge) in queue) {
+            val started=epoch
             val image=try { withContext(Dispatchers.IO) { renderCard(ctx,resolve(s),edge) } }
             catch(e:CancellationException) { throw e }
-            catch(e:Exception) { failed.add(s.id);failure(e.message ?: "无法读取图片");null }
+            catch(e:Exception) { if(started==epoch) { failed.add(s.id);failure(e.message ?: "无法读取图片") };null }
+            if(started!=epoch) { image?.recycle();continue }
             pending.remove(s.id)
             if(image!=null) cache.put(s.id,Preview(edge,image))
             refresh(s)
@@ -45,6 +48,13 @@ internal class CardCache(context:android.content.Context,private val refresh:(St
         if((preview==null || preview.edge<edge) && s.id !in failed && s.id !in pending &&
             queue.trySend(s to edge).isSuccess) pending.add(s.id)
         return preview?.image
+    }
+    fun trim() {
+        epoch++
+        while(queue.tryReceive().isSuccess) { }
+        pending.clear()
+        failed.clear()
+        cache.evictAll()
     }
     fun close() { worker.cancel();queue.close();cache.evictAll() }
 }
