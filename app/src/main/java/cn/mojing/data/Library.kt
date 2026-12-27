@@ -466,6 +466,7 @@ abstract class Library: RoomDatabase() {
         }
         fun open(context: Context, name: String="mojing.db") =
             Room.databaseBuilder(context.applicationContext,Library::class.java,name)
+                .openHelperFactory(PreserveDatabase)
                 .addMigrations(addLayers,mixedMigration)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build()
     }

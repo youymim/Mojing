@@ -235,7 +235,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     }
 
     /** Copy all payloads into new internal files. A failed import cannot delete an existing note. */
-    internal suspend fun restore(input:InputStream):Int=withContext(Dispatchers.IO) {
+    internal suspend fun restore(input:InputStream,replace:String?=null):Int=withContext(Dispatchers.IO) {
         val staged=mutableListOf<Pair<File,File>>()
         var committed=false
         try {
@@ -249,7 +249,7 @@ class Archive(private val ctx:Context,private val lib:Library,
             val parentJob=currentCoroutineContext().job
             withContext(NonCancellable) {
                 val result=lib.withTransaction {
-                    val restored=with(data) { readLibrary(staged,parentJob,format) }
+                    val restored=with(data) { readLibrary(staged,parentJob,format,replace) }
                     val expected=ByteArray(32)
                     DataInputStream(source).readFully(expected)
                     require(MessageDigest.isEqual(expected,hash.digest()) && source.read()==-1) { "备份校验失败，原资料库未改动" }
@@ -271,7 +271,7 @@ class Archive(private val ctx:Context,private val lib:Library,
         }
     }
 
-    private suspend fun DataInputStream.readLibrary(staged:MutableList<Pair<File,File>>,job:Job,format:Int):Int {
+    private suspend fun DataInputStream.readLibrary(staged:MutableList<Pair<File,File>>,job:Job,format:Int,replace:String?):Int {
         val wrapper=Folder(name="恢复 · "+SimpleDateFormat("yyyy-MM-dd HHmmss",Locale.CHINA).format(Date()))
         dao.folder(wrapper)
         val folders=mutableMapOf("" to wrapper.id)
@@ -524,6 +524,15 @@ class Archive(private val ctx:Context,private val lib:Library,
             } finally { if(!keep) tmp.delete() }
         }
         require(photos.isEmpty()) { "缺少图片资源" }
+        if(replace!=null) {
+            val original=requireNotNull(dao.find(replace))
+            val restored=requireNotNull(docs[replace])
+            require(!original.trash && original.kind==restored.kind)
+            dao.setTrash(original.id,true)
+            dao.move(restored.id,original.folder)
+            dao.rename(restored.id,original.name)
+            dao.setTrash(restored.id,false)
+        }
         return docs.size
     }
 

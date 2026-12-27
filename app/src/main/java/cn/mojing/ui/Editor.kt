@@ -355,6 +355,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 verticalAlignment=Alignment.CenterVertically) {
                 Text(editor.doc.name+" · "+message,Modifier.weight(1f),color=colors.onErrorContainer,fontSize=14.sp)
                 TextButton({editor.tryAgain()}) {Text("重试")}
+                RescueButton(vm)
                 if (editor.state.value.pending==0) TextButton({vm.leave()}){Text("返回")}
             }
         }

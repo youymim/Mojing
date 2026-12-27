@@ -45,11 +45,18 @@ class ProcessRecoveryTest {
         require(mode in setOf("unit","seed","verify"))
         val dir=if(mode=="unit") null else File(requireNotNull(System.getProperty("mojing.recovery.path")))
         val name=if(dir==null) uid()+".db" else File(dir,"ledger.db").absolutePath
+        val journal=StrokeJournal(if(dir==null) context else object:android.content.ContextWrapper(context) {
+            override fun getFilesDir():File=dir
+        })
+        val pending=ink("pending",120.0)
         if(mode!="verify") {
             val db=Library.open(context,name)
             try {
                 val dao=db.catalog()
                 dao.create(Document("b","题解",Kind.BOARD))
+                dao.create(Document("journal","落笔中断",Kind.NOTE))
+                journal.stage(Edit(token="pending-op",doc="journal",page=0,draw=true,ids=pending.id),
+                    listOf(pending.row("journal",0)))
                 dao.create(Document("p","教材",Kind.PDF,pages=1001,page=1000))
                 db.relations().connect(Pairing("p","b",123L))
                 db.relations().insert(clip)
@@ -84,6 +91,9 @@ class ProcessRecoveryTest {
         val db=Library.open(context,name)
         try {
             val dao=db.catalog()
+            assertEquals(1,journal.replay(dao))
+            assertEquals(0,journal.replay(dao))
+            assertArrayEquals(InkCodec.encode(pending),dao.inkBatch("journal",0).single().data)
             assertEquals("题解",dao.find("b")!!.name)
             assertEquals(1000,dao.find("p")!!.page)
             assertEquals(clip,db.relations().excerpts().first().single())

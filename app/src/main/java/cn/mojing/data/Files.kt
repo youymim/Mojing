@@ -32,17 +32,25 @@ class PreferencesStore(private val context:Context) {
     private val partner = stringPreferencesKey("partner")
     private val smooth = floatPreferencesKey("smooth")
     private val tree = stringPreferencesKey("backup_tree")
+    private val hours=intPreferencesKey("backup_hours")
+    private val keep=intPreferencesKey("backup_keep")
+    private val increments=booleanPreferencesKey("backup_increments")
+    private val owner=stringPreferencesKey("backup_owner")
     private val verified = longPreferencesKey("backup_verified")
     suspend fun backup(folder:BackupLocation) {
         context.preferences.edit {
             it[tree]=folder.tree
             it[verified]=folder.verifiedAt
+            it[hours]=folder.hours
+            it[keep]=folder.keep
+            it[increments]=folder.incremental
+            it[owner]=folder.owner
         }
     }
     val options = context.preferences.data.map { p ->
         Options(Theme.entries.find { it.name==p[theme] } ?: Theme.LIGHT,
             p[finger] ?: false,p[grid] ?: true,p[last].orEmpty(),p[smooth] ?: .32f,p[partner].orEmpty(),
-            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L),p[gestures] ?: true,p[recognize] ?: false,ToolKit.decode(p[tools]))
+            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L,p[hours] ?: 24,p[keep] ?: 0,p[increments] ?: false,p[owner].orEmpty()),p[gestures] ?: true,p[recognize] ?: false,ToolKit.decode(p[tools]))
     }
     suspend fun theme(t:Theme) { context.preferences.edit { it[theme]=t.name } }
     suspend fun finger(on:Boolean) { context.preferences.edit { it[finger]=on } }

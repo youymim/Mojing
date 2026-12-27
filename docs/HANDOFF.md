@@ -1,5 +1,9 @@
 # 墨境｜开发交接与下一步
 
+## 0.18.0 本地交接
+
+承接 d61d165。Room 和普通归档仍为 13。Versions 写入本机快照，RollingBackup 在系统自选目录内轮换独立全量与单级增量，SealedFiles 和 PrivateFolder 管理独立口令包及本机密钥。Recovery 的 PreserveDatabase 阻止默认损坏清理，StrokeJournal 仅持久化已完成的新笔迹。严禁要求用户提供真实口令、密钥或个人资料测试。请用合成资料和独立设备覆盖密钥失效、熄屏及系统文件提供方故障。
+
 ## 0.17.0 本地交接
 
 纸本为独立文档，内部走 PDF 编辑路径。Document.template 非空表示纸本底纸在原件里的索引，cover 是逻辑页 ID。PagePlan.insert 按模板添加干净页，复制才复制可见笔迹。Notebooks 写入新原件，Covers 为资料库和页栏生成内容图，LibraryBatch 按文档提交，Archive.saveSelected 递归包含相连组件。Room 与归档同步为 13，旧文件新增列为空。上一本地版本 0.16.0 的提交为 242b561。

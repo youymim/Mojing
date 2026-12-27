@@ -102,6 +102,22 @@ class Session(
     private var window: Box? = null
     private var wanted: Box? = null
     private val retry = Channel<Unit>(Channel.CONFLATED)
+    internal var journal:StrokeJournal?=null
+    private fun queueDraw(op:Edit,paged:Boolean,encode:()->List<InkRow>) {
+        val store=journal
+        val staged=store?.let {
+            scope.async(it.writer) {
+                runCatching { val rows=encode(); rows to it.stage(op,rows) }
+            }
+        }
+        enqueue {
+            val first=staged?.await()?.getOrNull()
+            val rows=first?.first ?: encode()
+            val file=first?.second?.takeIf { it.isFile } ?: store?.stage(op,rows)
+            if(paged) db.recordPdf(op,rows) else db.record(op,rows.single())
+            file?.delete()
+        }
+    }
     private val queue = ArrayDeque<suspend ()->Unit>()
     private var writer:Job?=null
     private var cameraSave:Job?=null
@@ -336,9 +352,7 @@ class Session(
         for((n,stroke) in parts) spaces.getOrPut(n) { Space() }.add(stroke)
         space=spaces.getOrPut(page) { Space() }
         parts.forEach { (n,s)->dirty(n,s.bounds) }
-        enqueue {
-            db.recordPdf(op,parts.map { (n,s)->s.row(op.doc,n) })
-        }
+        queueDraw(op,true) { parts.map { (n,s)->s.row(op.doc,n) } }
         state.value=state.value.copy(undo=true,redo=false)
     }
     fun draw(s:Stroke) {
@@ -347,7 +361,7 @@ class Session(
         val e=Edit(token=uid(),doc=doc.id,page=page,draw=true,ids=s.id,layer=currentLayer.id)
         space.add(s)
         onChange?.invoke(s.bounds)
-        enqueue { db.record(e,s.row(doc.id,page,e.layer)) }
+        queueDraw(e,false) { listOf(s.row(e.doc,e.page,e.layer)) }
         state.value=state.value.copy(undo=true,redo=false)
     }
     internal fun commitFigure(n:Int,candidate:Stroke,old:Stroke?=null,raw:Stroke?=null):Boolean {

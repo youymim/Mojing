@@ -60,9 +60,11 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
         super.createIntent(context,input).putExtra(Intent.EXTRA_LOCAL_ONLY,true)
 }
 
-@Composable private fun BackupDialog(settings:BackupLocation,dismiss:()->Unit,select:()->Unit,
+@Composable private fun BackupDialog(vm:Workspace,settings:BackupLocation,dismiss:()->Unit,select:()->Unit,
                                      backup:()->Unit,disable:()->Unit) {
     val enabled=settings.tree.isNotBlank()
+    var points by remember { mutableStateOf(false) }
+    if(points) { RestorePoints(vm) { points=false };return }
     AlertDialog(onDismissRequest=dismiss,title={Text("本地自动备份")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(enabled) {
@@ -72,8 +74,25 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 Text(if(settings.verifiedAt==0L) "此目录还没有已校验的备份" else
                     "上次校验通过  "+SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.CHINA).format(Date(settings.verifiedAt)))
             }
-            Text("每天首次从编辑器返回资料库时，备份全部笔记、原始 PDF、回收站和编辑历史。备份期间请保持应用打开。")
-            Text("文件未经加密，旧备份会保留。请选择安全的本地文件夹，并定期清理旧副本。",color=colors.onSurfaceVariant)
+            Text("从编辑器返回资料库时检查是否到期。普通库备份含原件、回收站和历史，不含加密文件夹。文件未经加密，请选择安全目录。")
+            if(enabled) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    for((n,label) in listOf(1 to "每小时",6 to "6 小时",24 to "每日",168 to "每周"))
+                        FilterChip(settings.hours==n,{vm.retention(n,settings.keep,settings.incremental)},{Text(label)})
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf(0,3,7,14,30).forEach { n->
+                        FilterChip(settings.keep==n,{vm.retention(settings.hours,n,settings.incremental)},
+                            {Text(if(n==0) "全部保留" else "留 "+n+" 份")})
+                    }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("全量之间使用增量",Modifier.weight(1f))
+                    Switch(settings.incremental,{vm.retention(settings.hours,settings.keep,it)})
+                }
+                Text("仅轮换本机在当前目录新建的备份。校验通过后清理超出份数的旧文件，仍需依赖的全量包继续保留。迁移时请复制整组文件。",style=MaterialTheme.typography.bodySmall)
+                TextButton({points=true}) { Text("按恢复点校验并恢复") }
+            }
             if(enabled) {
                 TextButton(select) { Text("更换文件夹") }
                 TextButton(disable) { Text("关闭自动备份",color=colors.error) }
@@ -197,6 +216,9 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     Box {
                         Tool(Glyph.SETTINGS,"主题与备份"){themes=true}
                         DropdownMenu(themes,{themes=false}) {
+                            Entry("加密文件夹"){themes=false;dialog="加密文件夹"}
+                            Entry("口令加密备份"){themes=false;dialog="口令加密备份"}
+                            Entry("恢复口令备份"){themes=false;dialog="恢复口令备份"}
                             Entry("备份资料库"){themes=false; dialog="备份资料库"}
                             Entry("本地自动备份"+if(options.backup.tree.isNotBlank()) " · 已开启" else "") {
                                 themes=false; dialog="本地自动备份"
@@ -267,10 +289,13 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
         val dismiss={dialog=""}
         when(dialog) {
             ""->Unit
-            "本地自动备份" -> BackupDialog(options.backup,dismiss,
+            "本地自动备份" -> BackupDialog(vm,options.backup,dismiss,
                 select={ dismiss(); backupTree.launch(null) },
                 backup={ dismiss(); vm.backupNow() },
                 disable={ dismiss(); vm.setBackupFolder(null) })
+            "加密文件夹" -> PrivatePanel(vm,documents,folders,dismiss)
+            "口令加密备份","恢复口令备份" -> PortableDialog(vm,dialog=="恢复口令备份",dismiss)
+            "历史版本" -> current?.let { HistoryDialog(vm,it,dismiss) }
             "新建纸本" -> NewNotebook(vm,folder?.id,null,dismiss)
             "另存为纸本" -> current?.let { NewNotebook(vm,it.folder,it,dismiss) }
             "设置封面页" -> current?.let { CoverPicker(vm,it,dismiss) }
@@ -375,6 +400,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     Tool(Glyph.MORE,"文件操作"){more=true}
                     DropdownMenu(more,{more=false}) {
                         Entry("多选"){more=false;toggle()}
+                        Entry("历史版本"){more=false;action("历史版本")}
                         if(!d.trash) {
                             Entry(if(d.favorite) "取消收藏" else "收藏"){vm.star(d);more=false}
                             Entry(if(d.pinned) "取消置顶" else "置顶"){vm.pin(d);more=false}

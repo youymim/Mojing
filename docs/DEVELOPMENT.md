@@ -1,6 +1,6 @@
 # 从新环境开始开发
 
-## 0.15.0 至 0.17.0 本地构建与测试
+## 0.15.0 至 0.18.0 本地构建与测试
 
 保留 SDK 34 时可并行安装 SDK Platform 35 与 Build Tools 35.0.0。使用 JDK 17、Gradle 8.10.2，设置 JAVA_HOME、ANDROID_HOME 和 GRADLE_USER_HOME。Windows 在仓库根目录执行以下命令。独立检查需要 Poppler、Pillow、pypdf，离线框架目录按下文指定并给 Gradle 加上 `-I tools/robo.gradle`。
 
@@ -17,6 +17,8 @@ python tools/check-reading.py
 ```
 
 Windows 如遇 Robolectric 的原生 SQLite 释放异常，可用本机 Gradle 初始化脚本为 app 的 Test 任务设置 `forkEvery = 3`、`maxParallelForks = 2`，通过 `-I` 加载后重跑全部测试。Linux 运行 `./build.sh full` 后另执行 `python3 tools/check-editable.py` 和 `python3 tools/check-notebook.py`。
+
+0.18.0 恢复测试可定向运行 `./gradlew :app:testDebugUnitTest --tests "*BackupFlowTest" --tests "*RecoverySuiteTest" --tests "*ProcessRecoveryTest"`。用模拟的密钥提供方做主机测试，Android Keystore 实机验证使用独立测试安装。
 
 0.16.0 的工具栏定向回归可用 `./gradlew :app:testDebugUnitTest --tests "*ToolKitTest" --tests "*ActivitySmokeTest"`。这会替换应用主机测试报告，完成后应重新运行全套任务。
 

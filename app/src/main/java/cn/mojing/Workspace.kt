@@ -14,6 +14,17 @@ import kotlinx.coroutines.flow.*
 
 class Workspace(app:Application):AndroidViewModel(app) {
     private val database=Library.open(app)
+    private val journal=StrokeJournal(app)
+    val rescueMode=MutableStateFlow(false)
+    fun rescueTo(uri:Uri)=transition {
+        withContext(Dispatchers.IO) {
+            require(uri.scheme=="content")
+            val app=getApplication<Application>()
+            val output=requireNotNull(app.contentResolver.openOutputStream(uri,"wt"))
+            output.use { rescue(app,it) }
+        }
+        message.value="已导出救援 ZIP，包含普通库原始文件。仅供离线修复，请妥善保管。"
+    }
     private val uiLifetime=viewModelScope.coroutineContext.job
     // The final Activity may go away before Room has finished a stroke. Complete queued
     // edits on an independent scope and close Room only after all observers have stopped.
@@ -38,9 +49,64 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val catalog=database.catalog()
     private val preferences=PreferencesStore(app)
     private val files=Originals(app,catalog)
-    private val archive=Archive(app,database)
+    internal val archive=Archive(app,database)
+    internal val privateFolder=PrivateFolder(app)
+    internal suspend fun exportPrivate(key:javax.crypto.SecretKey,entry:PrivateEntry,uri:Uri,chars:CharArray)=withContext(Dispatchers.IO) {
+        val ctx=getApplication<Application>()
+        try {
+            privateFolder.open(key,entry) { input->
+                require(uri.scheme=="content")
+                requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).use { raw->
+                    SealedFiles.write(raw,{SealedFiles.password(chars,it)}) { output->
+                        if(!entry.note) SealedFiles.transfer(input,output) else {
+                            val text=java.io.DataInputStream(input).readUTF()
+                            val db=androidx.room.Room.inMemoryDatabaseBuilder(ctx,Library::class.java).build()
+                            try {
+                                val d=Document(name=entry.label,kind=Kind.NOTE)
+                                db.catalog().create(d)
+                                val s=textCard(CardKind.TEXT,text,20,Dot(0.0,0.0),420.0).stroke(uid(),0xff213451.toInt())
+                                db.catalog().record(Edit(token=uid(),doc=d.id,page=0,draw=true,ids=s.id),s.row(d.id,0))
+                                Archive(ctx,db).save(output)
+                            } finally { db.close() }
+                        }
+                    }
+                }
+            }
+        } finally { chars.fill('\u0000') }
+    }
+    fun portable(uri:Uri,chars:CharArray,restore:Boolean)=transition {
+        val context=getApplication<Application>()
+        try {
+            require(uri.scheme=="content")
+            val n=withContext(Dispatchers.IO) {
+                if(restore) {
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { raw->
+                        SealedFiles.read(raw) { SealedFiles.password(chars,it) }.use { archive.restore(it) }
+                    }
+                } else {
+                    var total=0
+                    requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use { raw->
+                        SealedFiles.write(raw,{SealedFiles.password(chars,it)}) { total=archive.save(it) }
+                    }
+                    total
+                }
+            }
+            message.value=if(restore) "已恢复到普通库，共 "+n+" 份文档。" else "已加密导出普通库 "+n+" 份文档。请在其他设备试恢复并另行保管口令。"
+        } catch(e:CancellationException) { throw e }
+        catch(_:Exception) { message.value="操作失败。请检查口令、文件完整性与可用空间，勿使用不完整的输出。" }
+        finally { chars.fill('\u0000') }
+    }
     val covers=Covers(app,database)
-    init { viewModelScope.launch { covers.observe() } }
+    internal val versions=Versions(app,database,covers)
+    fun snapshot(d:Document,label:String)=transition {
+        versions.capture(d,label)
+        message.value="已保存历史版本。"
+    }
+    fun restoreVersion(d:Document,id:String,rollback:Boolean)=transition {
+        val total=versions.restore(d,id,rollback)
+        message.value=if(rollback) "回滚前已保存保护快照，旧文档保留在回收站，关联资料随版本恢复为副本。"
+            else "已从历史版本恢复 "+total+" 份文档，原件保留。"
+    }
     suspend fun order(d:Document)=withContext(Dispatchers.IO) { catalog.plan(d).order }
     fun cover(d:Document,page:Int?)=perform {
         val order=order(d)
@@ -111,7 +177,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
             val folder=uri?.let { LocalTree(getApplication(),it) }
             folder?.grant()
             try {
-                preferences.backup(if(next==old.tree) old else BackupLocation(next))
+                preferences.backup(if(next==old.tree) old else old.copy(tree=next,verifiedAt=0,owner=""))
             } catch(e:Exception) {
                 if(old.tree!=next && e !is CancellationException) folder?.release()
                 throw e
@@ -119,7 +185,20 @@ class Workspace(app:Application):AndroidViewModel(app) {
             if(old.tree.isNotEmpty() && old.tree!=next) LocalTree(getApplication(),Uri.parse(old.tree)).release()
         }
         message.value=if(uri==null) "已关闭自动备份，原有备份文件保留。"
-            else "已设置备份目录。每天首次从编辑器返回资料库时自动备份，也可在设置中立即备份。"
+            else "已设置备份目录。从编辑器返回资料库时按频率自动备份，也可在设置中立即备份。"
+    }
+    fun retention(hours:Int,keep:Int,incremental:Boolean)=perform {
+        val old=preferences.options.first().backup
+        preferences.backup(old.copy(hours=hours,keep=keep,incremental=incremental))
+    }
+    private fun rolling(settings:BackupLocation):RollingBackup {
+        val app=getApplication<Application>()
+        return RollingBackup(app.cacheDir,archive,LocalTree(app,Uri.parse(settings.tree)))
+    }
+    suspend fun recoveryPoints()=rolling(preferences.options.first().backup).points()
+    fun restorePoint(name:String)=transition {
+        val n=rolling(preferences.options.first().backup).restore(name)
+        message.value="恢复链已校验，已恢复 "+n+" 份文档副本。"
     }
     fun backupNow()=transition { dailyBackup(true) }
     private suspend fun dailyBackup(force:Boolean) {
@@ -127,10 +206,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
         if(target.tree.isEmpty() || (!force && !target.due())) return
         transfer.value="正在自动备份资料库，请保持应用打开"
         try {
-            val n=DailyBackup(archive).save(LocalTree(getApplication(),Uri.parse(target.tree))) {
-                transfer.value="正在回读并校验备份"
-            }
-            preferences.backup(target.copy(verifiedAt=System.currentTimeMillis()))
+            val active=if(target.owner.isEmpty()) target.copy(owner=uid().replace("-","")) else target
+            if(active!=target) preferences.backup(active)
+            val n=rolling(active).save(active) { transfer.value="正在回读并校验备份链" }
+            preferences.backup(active.copy(verifiedAt=System.currentTimeMillis()))
             if(force) message.value="已备份并校验 $n 份文档。"
         } catch(e:Exception) {
             if(e is CancellationException) throw e
@@ -167,13 +246,20 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private fun <T> Flow<List<T>>.observe()=catch { alert(it) }
         .stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
     val documents=catalog.documents().observe()
-    val pageTotals=catalog.pageTotals().map { list -> list.associate { it.doc to it.total } }.stateIn(viewModelScope,SharingStarted.Eagerly,emptyMap())
+    val pageTotals=catalog.pageTotals().catch { alert(it) }.map { list -> list.associate { it.doc to it.total } }.stateIn(viewModelScope,SharingStarted.Eagerly,emptyMap())
     val folders=catalog.folders().observe()
     val tags=catalog.tags().observe()
     val links=catalog.memberships().observe()
     val pairs=relations.pairs().observe()
     val excerpts=relations.excerpts().flowOn(Dispatchers.Default).observe()
     private fun alert(e:Throwable) {
+        if(generateSequence<Throwable>(e) { it.cause }.take(8).any {
+            it is android.database.sqlite.SQLiteDatabaseCorruptException ||
+                it.message?.contains("not a database",ignoreCase=true)==true
+        }) {
+            rescueMode.value=true
+            return
+        }
         if (e is CancellationException) throw e
         message.value="操作失败。"+e.shortReason()
     }
@@ -188,6 +274,12 @@ class Workspace(app:Application):AndroidViewModel(app) {
     init {
         perform {
             try {
+                withContext(Dispatchers.IO) { catalog.find("") }
+                viewModelScope.launch { try { covers.observe() } catch(e:Exception) { alert(e) } }
+                val pending=journal.replay(catalog)
+                if(pending>0) message.value="已检查并重放 "+pending+" 份未清理的笔迹记录。"
+                if(withContext(Dispatchers.IO) { lowStorage(app.filesDir.usableSpace) })
+                    message.value="本机剩余空间不足 64 MiB，请释放空间或将资料另存至其他设备。"
                 val prefs=preferences.options.first()
                 if (prefs.last.isNotEmpty()) catalog.find(prefs.last)?.takeUnless { it.trash }?.let { main ->
                     val other=if (prefs.companionId.isBlank()) null
@@ -222,7 +314,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
         val saved=if(reset) null else catalog.camera(d.id,d.page)?.pose
         val pose=if(saved==null || size==null) saved else plan.byId.getValue(d.page).transform(size).display(saved)
         return Session(d,pdf,catalog,editingScope,size?.width ?: 0,size?.height ?: 0,pose,
-            catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL,plan,sizes.entries.firstOrNull { it.key!=d.page }?.toPair(),access)
+            catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL,plan,sizes.entries.firstOrNull { it.key!=d.page }?.toPair(),access).also { it.journal=journal }
     }
     fun pages(s:Session,plan:PagePlan,focus:Int)=transition {
         if(session.value!==s || s.penDown || !ready()) return@transition

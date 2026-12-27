@@ -27,6 +27,7 @@ val shape=RoundedCornerShape(9.dp)
 
 @Composable fun Mojing(vm:Workspace) {
     val options by vm.options.collectAsStateWithLifecycle()
+    val rescue by vm.rescueMode.collectAsStateWithLifecycle()
     val restoring by vm.restoring.collectAsStateWithLifecycle()
     val editor by vm.session.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -77,6 +78,7 @@ val shape=RoundedCornerShape(9.dp)
                 // spinner over it) only to replace it with a restored editor.
                 val s=editor
                 when {
+                    rescue -> Rescue(vm)
                     restoring -> Text("正在打开资料库…",Modifier.align(Alignment.Center),
                         color=colors.onSurfaceVariant)
                     s==null -> Home(vm,options)
