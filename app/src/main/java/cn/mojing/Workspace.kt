@@ -473,6 +473,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
         else if(from!=null) route.value=(route.value+from).takeLast(32)
     }
 
+    internal val studyStore get()=catalog
+    internal fun showSource(item:StudyItem)=transition {
+        if(!ready()) return@transition
+        val d=catalog.find(item.doc)
+        require(d!=null && !d.trash) { "来源在回收站或已丢失，题目快照仍保留" }
+        if(d.kind==Kind.PDF) require(catalog.plan(d).position(item.page)>=0) { "来源页已移除，请先恢复页面" }
+        load(d.copy(page=item.page),target=Locate(d.id,item.area))
+    }
     fun open(d:Document)=transition { load(d) }
     fun create(name:String,k:Kind,parent:String?)=transition {
         val d=Document(name=name,kind=k,folder=parent)

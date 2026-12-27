@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.1.0 本地验证
+
+定向运行 `./gradlew :app:testDebugUnitTest --tests '*StudyTest' --tests '*GestureTest' --tests '*MigrationTest' --tests '*ArchiveTest' --tests '*PagePlanIntegrationTest'`，确认 schemas 中保留 v13 与 v14。
+
 ## 1.0.0 本地验证
 
 完整检查增加 `python tools/test_performance.py`、`python tools/test_delivery.py`、`python tools/performance.py` 和两项独立 PDF 检查。Linux 的 `./build.sh full` 也需要 pypdf。使用 `python tools/delivery.py` 可在本地预览发布说明。参阅[兼容矩阵](兼容矩阵.md)。

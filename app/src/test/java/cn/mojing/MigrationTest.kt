@@ -18,6 +18,8 @@ import org.robolectric.annotation.*
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class MigrationTest {
     @Test fun openV1WithoutDeletingInk()=checkUpgrade(1)
+    @Test fun openV13()=checkUpgrade(13)
+    @Test fun conflictingV13RollsBack()=checkUpgrade(13,true)
     @Test fun openV12()=checkUpgrade(12)
     @Test fun conflictingV12RollsBack()=checkUpgrade(12,true)
     @Test fun openV11()=checkUpgrade(11)
@@ -54,7 +56,7 @@ class MigrationTest {
                 val indices=item.optJSONArray("indices")
                 if (indices!=null) repeat(indices.length()) { sql(indices.getJSONObject(it)) }
             }
-            raw.execSQL("INSERT INTO documents VALUES('book','代数','BOARD',null,1,0,null,1,0,0,0,'DOTS')")
+            raw.execSQL("INSERT INTO documents(id,name,kind,folder,pages,page,sha256,access,favorite,pinned,trash,paper) VALUES('book','代数','BOARD',null,1,0,null,1,0,0,0,'DOTS')")
             raw.execSQL("INSERT INTO strokes(id,doc,page,l,t,r,b,data,visible) VALUES(?,'book',0,40,12,45,20,?,1)",
                 arrayOf(sample.id,InkCodec.encode(sample)))
             raw.execSQL("INSERT INTO cameras VALUES('book',0,1.5,-4.5,2.0)")
@@ -64,7 +66,7 @@ class MigrationTest {
                 raw.execSQL("""INSERT INTO excerpts(id,pdf,board,title,page,l,t,r,b,x,y,width,created,original,content,coordinates,textHeight)
                     VALUES('text','pdf','book','教材',0,0,0,100,60,200,300,200,2,'原文','笔记','0,0,100,0,100,60,0,60',80)""")
             }
-            if(conflict) raw.execSQL(if(version==12) "ALTER TABLE documents ADD COLUMN template TEXT" else if(version==11) "CREATE TABLE pdf_pages (invalid TEXT)" else if(version==10) "CREATE TABLE Topic (invalid TEXT)" else if(version==9) "CREATE TABLE BoardStyle (invalid TEXT)" else if(version==8) "ALTER TABLE edits ADD COLUMN batch TEXT" else if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
+            if(conflict) raw.execSQL(if(version==13) "CREATE TABLE StudyItem (invalid TEXT)" else if(version==12) "ALTER TABLE documents ADD COLUMN template TEXT" else if(version==11) "CREATE TABLE pdf_pages (invalid TEXT)" else if(version==10) "CREATE TABLE Topic (invalid TEXT)" else if(version==9) "CREATE TABLE BoardStyle (invalid TEXT)" else if(version==8) "ALTER TABLE edits ADD COLUMN batch TEXT" else if(version==7) "ALTER TABLE edits ADD COLUMN cut TEXT" else if(version==6) "ALTER TABLE excerpts ADD COLUMN content TEXT" else "CREATE TABLE reading (invalid TEXT)")
             raw.version=version
         } finally { raw.close() }
         val lib=Library.open(ctx,dbName)
@@ -77,7 +79,7 @@ class MigrationTest {
                         assertTrue(it.moveToFirst())
                         assertArrayEquals(InkCodec.encode(sample),it.getBlob(0))
                     }
-                    old.rawQuery(if(version==12) "SELECT name FROM pragma_table_info('documents') WHERE name='cover'" else if(version==11) "SELECT name FROM pragma_table_info('pdf_pages') WHERE name='rank'" else if(version==10) "SELECT name FROM sqlite_master WHERE name='Reference'" else if(version==9) "SELECT name FROM sqlite_master WHERE name='NamedArea'" else if(version==8) "SELECT name FROM pragma_table_info('strokes') WHERE name='bundle'" else if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
+                    old.rawQuery(if(version==13) "SELECT name FROM pragma_table_info('StudyItem') WHERE name='doc'" else if(version==12) "SELECT name FROM pragma_table_info('documents') WHERE name='cover'" else if(version==11) "SELECT name FROM pragma_table_info('pdf_pages') WHERE name='rank'" else if(version==10) "SELECT name FROM sqlite_master WHERE name='Reference'" else if(version==9) "SELECT name FROM sqlite_master WHERE name='NamedArea'" else if(version==8) "SELECT name FROM pragma_table_info('strokes') WHERE name='bundle'" else if(version==7) "SELECT name FROM pragma_table_info('edits') WHERE name='cut' AND type='INTEGER'" else if(version==6) "SELECT name FROM pragma_table_info('excerpts') WHERE name='original'" else "SELECT name FROM sqlite_master WHERE name='pdf_marks'",null).use {
                         assertFalse(it.moveToFirst())
                     }
                 }

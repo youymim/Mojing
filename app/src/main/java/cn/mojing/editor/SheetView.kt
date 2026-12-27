@@ -428,6 +428,17 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         history.dirty(b,page)
         base.invalidate()
     }
+    internal val study:StudyLayer by lazy { StudyLayer(session,{ overlay.invalidate() },{ onError(it) }) }
+    private fun snapshot(area:Box):Bitmap {
+        val k=min(1.0,960.0/max(area.r-area.l,area.b-area.t))
+        val image=Bitmap.createBitmap(ceil((area.r-area.l)*k).toInt().coerceIn(1,960),
+            ceil((area.b-area.t)*k).toInt().coerceIn(1,960),Bitmap.Config.ARGB_8888)
+        val target=Canvas(image)
+        target.scale(k.toFloat(),k.toFloat())
+        target.translate(-area.l.toFloat(),-area.t.toFloat())
+        base.draw(target)
+        return image
+    }
     val textSelection by lazy { TextSelection(this,session) { overlay.invalidate() } }
     private val overlay:View=object:View(context) {
         override fun onDraw(canvas:Canvas) {
@@ -440,6 +451,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if(session.pdf==null) (exportDraft ?: exportArea)?.let { drawExportArea(canvas,it) }
                 return
             }
+            study.draw(canvas,cam,visible,brush)
             if(session.pdf!=null) textSelection.draw(canvas,cam,visible)
             highlight?.let { outline(canvas,it,true) }
             selection?.let { outline(canvas,it,false) }
@@ -531,6 +543,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
     }
     override fun onDetachedFromWindow() {
+        if(session.studyHistory===study) study.select(StudyMode.OFF)
         cancelStroke()
         endObjectGesture()
         taps.cancel()
@@ -884,6 +897,12 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if (!::cam.isInitialized) return true
         if(session.cutting) { taps.cancel();return true }
         if(exporting) { taps.cancel();textSelection.cancelPointer(); exportTouch(e); return true }
+        if(study.mode!=StudyMode.OFF) {
+            if(e.actionMasked==MotionEvent.ACTION_DOWN) { onActive();parent?.requestDisallowInterceptTouchEvent(true) }
+            if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)
+                parent?.requestDisallowInterceptTouchEvent(false)
+            return study.touch(e,cam,visible,brush,::snapshot)
+        }
         if(e.actionMasked==MotionEvent.ACTION_DOWN) {
             session.interruptSeek()
             if(active>=0) cancelStroke()

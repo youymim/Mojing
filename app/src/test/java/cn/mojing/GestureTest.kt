@@ -72,6 +72,49 @@ class GestureTest {
         drain()
     }
     private fun all()=s.space.query(Box(-2000.0,-2000.0,2000.0,2000.0))
+    @Test fun draftAndQuestionFollowTouchWithoutWritingToFormalLayer() {
+        val study=view.study
+        val watching=scope.launch { study.observe() }
+        fun waitFor(done:()->Boolean) {
+            repeat(600) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if(done()) return
+                assertNull(s.state.value.error)
+                Thread.sleep(8)
+            }
+            fail("等待学习记录超时")
+        }
+        try {
+            fun draw() {
+                send(ACTION_DOWN,x=100f,y0=130f,tool=TOOL_TYPE_STYLUS)
+                send(ACTION_MOVE,x=200f,y0=210f,tool=TOOL_TYPE_STYLUS)
+                send(ACTION_UP,x=380f,y0=300f,tool=TOOL_TYPE_STYLUS)
+                drain()
+            }
+            study.select(StudyMode.SKETCH);draw()
+            waitFor { study.drafts.size==1 }
+            assertTrue(all().isEmpty())
+            study.select(StudyMode.RECT);draw()
+            waitFor { study.masks.size==1 }
+            assertEquals(StudyMode.RECALL,study.mode)
+            study.change(study.drafts,emptyList())
+            waitFor { study.drafts.isEmpty() }
+            drain()
+            s.history(true)
+            waitFor { study.drafts.size==1 }
+            drain()
+            s.history(false)
+            waitFor { study.drafts.isEmpty() }
+            drain()
+            s.history(true)
+            waitFor { study.drafts.size==1 }
+            study.select(StudyMode.COLLECT);draw()
+            waitFor { study.editing!=null }
+            assertTrue(requireNotNull(study.editing).payload.isNotEmpty())
+            assertTrue(all().isEmpty())
+        } finally { watching.cancel() }
+    }
+
     @Test fun measuredStylusDoesNotConsumeFingerOrCancelledStroke() {
         val perf=Performance()
         view.performance=perf

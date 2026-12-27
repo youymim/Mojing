@@ -52,6 +52,7 @@ class PagePlanIntegrationTest {
             val p=dao.plan(d)
             val mark=PdfMark(d.id,0,"开头",Pose(60.0,90.0))
             dao.putMark(mark)
+            dao.insertStudy(StudyItem(doc=d.id,page=1,kind=QUESTION,title="移动前收题",area=Box(20.0,60.0,120.0,140.0)))
             val s=Stroke(uid(),Tip(Pen.BALL,-1,3f),listOf(Dot(50.0,60.0),Dot(100.0,100.0)))
             dao.recordPdf(Edit(token=uid(),doc=d.id,page=0,draw=true,ids=s.id),listOf(s.row(d.id,0)))
             val next=p.insert(0,true).insert(4,false).move(4,0).change(0) { it.copy(removed=true) }
@@ -78,6 +79,10 @@ class PagePlanIntegrationTest {
             assertEquals(2,archive.restore(data.toByteArray().inputStream()))
             val restored=dao.documents().first().single { it.kind==Kind.PDF && it.id!=d.id }
             assertEquals(next,dao.plan(restored))
+            val question=dao.questions().first().single { it.doc==restored.id }
+            assertEquals(1,question.page)
+            assertEquals(next.position(1),dao.plan(restored).position(question.page))
+            assertEquals(Box(20.0,60.0,120.0,140.0),question.area)
             assertEquals(0,dao.pdfMarks(restored.id).first().single().page)
             assertEquals(4,db.relations().excerpts().first().single { it.pdf==restored.id }.page)
             assertEquals(0,dao.originalPage(restored.id,4))

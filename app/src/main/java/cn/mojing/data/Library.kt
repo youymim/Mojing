@@ -83,7 +83,31 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
 }
 
 @Dao
-abstract class Catalog : Boards, Network {
+abstract class Catalog : Boards, Network, StudyAccess {
+    @Transaction
+    open suspend fun replaceStudy(remove:List<StudyItem>,add:List<StudyItem>) {
+        for(item in remove) check(deleteStudy(item.id,item.doc)==1)
+        for(item in add) insertStudy(item)
+    }
+
+    @Transaction
+    open suspend fun promote(doc:String,layer:String,ids:List<String>) {
+        require(ids.size in 1..12000)
+        val d=requireNotNull(find(doc))
+        val pdf=d.kind==Kind.PDF
+        val plan=if(pdf) plan(d) else null
+        if(!pdf) require(layers(doc).ifEmpty { listOf(Layer(doc)) }.any { it.id==layer && it.editable })
+        val rows=ids.map { key->
+            val draft=requireNotNull(studyItem(key))
+            require(draft.kind==DRAFT && draft.doc==doc && (plan==null || plan.position(draft.page)>=0))
+            val row=InkCodec.decode(uid(),draft.payload).row(doc,draft.page,layer)
+            check(deleteStudy(key,doc)==1)
+            row
+        }
+        val edit=Edit(token=uid(),doc=doc,page=rows.first().page,draw=true,ids=rows.joinToString(","){it.id},layer=layer)
+        if(pdf) recordPdf(edit,rows) else recordGroup(edit,rows)
+    }
+
     @Query("SELECT doc, count(*) AS total FROM pdf_pages WHERE removed=0 GROUP BY doc")
     abstract fun pageTotals():Flow<List<PageTotal>>
     @Query("SELECT * FROM pdf_pages WHERE doc=:doc ORDER BY rank")
@@ -446,8 +470,8 @@ abstract class Catalog : Boards, Network {
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
     InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
-    Reference::class,Topic::class,PageRow::class],version=13,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13)])
+    Reference::class,Topic::class,PageRow::class,StudyItem::class],version=14,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13),AutoMigration(from=13,to=14)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

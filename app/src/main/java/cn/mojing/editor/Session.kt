@@ -18,6 +18,7 @@ class Session(
     pageWidth:Int, pageHeight:Int, var pose:Pose?, initialMode:Reading=Reading.HORIZONTAL,
     val plan:PagePlan=PagePlan(doc.pages),partner:Pair<Int,PageSize>?=null,val access:PdfAccess?=null
 ) {
+    internal val catalog get()=db
     var doc=doc
         private set
     val page get()=doc.page
@@ -483,7 +484,12 @@ class Session(
         enqueue { db.record(e,null) }
         state.value=state.value.copy(undo=true,redo=false)
     }
+    internal var studyHistory:StudyLayer?=null
     fun history(undo:Boolean) {
+        studyHistory?.let {
+            if(!state.value.busy) { if(undo) it.back() else it.forward() }
+            return
+        }
         if (state.value.busy || penDown || !currentLayer.editable) return
         if(pdf!=null) {
             revision++

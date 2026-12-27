@@ -32,6 +32,7 @@ class ArchiveTest {
                     writeInt(1);writeInt(0);writeLong(1)
                     repeat(3) { writeBoolean(false) }
                     writeUTF("LINES")
+                    if(format>=13) { writeInt(-1);writeInt(-1) }
                     if(format>=10) { writeInt(0);writeInt(0);writeInt(100);writeInt(0) }
                     if(format>=3) {
                         writeInt(1);writeUTF("base");writeUTF("底稿")
@@ -67,7 +68,7 @@ class ArchiveTest {
             assertEquals(1,archive.restore(snapshot(8).inputStream()))
             assertEquals(1,archive.restore(snapshot(9).inputStream()))
             assertEquals(1,archive.restore(snapshot(10).inputStream()))
-            for(format in 11..12) assertEquals(1,archive.restore(snapshot(format).inputStream()))
+            for(format in 11..13) assertEquals(1,archive.restore(snapshot(format).inputStream()))
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 

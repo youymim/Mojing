@@ -73,6 +73,30 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var firstView by remember { mutableStateOf<SheetView?>(null) }
     var otherView by remember { mutableStateOf<SheetView?>(null) }
     val view=if (active===s) firstView else otherView
+    val study=view?.study
+    val learning=study!=null && study.mode!=StudyMode.OFF
+    val canUndo=!state.busy && if(learning) study?.canUndo==true else canEdit && state.undo
+    val canRedo=!state.busy && if(learning) study?.canRedo==true else canEdit && state.redo
+    LaunchedEffect(firstView) { firstView?.study?.observe() }
+    LaunchedEffect(otherView) { otherView?.study?.observe() }
+    var studyPanel by remember(active) { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    fun leaveEditor() {
+        if(listOfNotNull(firstView,otherView).any { it.study.drafts.isNotEmpty() || it.study.mode==StudyMode.SKETCH })
+            confirmLeave=true else vm.leave()
+    }
+    if(confirmLeave) AlertDialog(onDismissRequest={confirmLeave=false},title={Text("离开前处理草稿")},
+        text={Text("保留后可在下次打开时继续。丢弃会移除当前两栏的全部草稿，不影响正式笔迹。")},
+        confirmButton={TextButton({confirmLeave=false;vm.leave()}) { Text("保留并离开") }},
+        dismissButton={TextButton({
+            confirmLeave=false
+            for(v in listOfNotNull(firstView,otherView)) v.study.change(v.study.drafts,emptyList())
+            vm.leave()
+        },enabled=!primaryState.busy && !secondaryState.busy) { Text("丢弃并离开") }})
+    if(study!=null) {
+        study.editing?.let { q-> QuestionEditor(vm,q,true,{study.editing=null}) }
+        if(studyPanel) StudyDialog(vm,active,requireNotNull(view),{studyPanel=false})
+    }
     var network by remember(active) { mutableStateOf(false) }
     var mind by remember(active) { mutableStateOf(false) }
     val route by vm.route.collectAsStateWithLifecycle()
@@ -152,7 +176,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         brush.lasso -> vm.brush.value=brush.copy(lasso=false)
         focus -> focus=false
         display!=0 -> show(0)
-        else -> vm.leave()
+        study!=null && study.mode!=StudyMode.OFF -> study.select(StudyMode.OFF)
+        else -> leaveEditor()
     } }
     Column(Modifier.fillMaxSize().background(colors.surface)) {
         if (exporting) {
@@ -180,7 +205,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             HorizontalDivider()
         } else if (!focus) {
             Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Tool(Glyph.BACK,"返回资料库"){vm.leave()}
+                Tool(Glyph.BACK,"返回资料库"){leaveEditor()}
                 if(o.tools.left) {
                     Tool(Glyph.STAR,"常用笔与工具设置"){toolPanel=true}
                     Tool(Glyph.MORE,"快捷工具盘"){quick=Offset.Unspecified}
@@ -194,6 +219,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                         Text(when { hasError->"出错"; primaryState.pending+secondaryState.pending>0->"保存中";primaryState.loading || secondaryState.loading->"加载中";else->"已保存" },
                             Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
                             fontSize=12.sp)
+                        if(study!=null && active.access==null) {
+                            TextButton({studyPanel=true;selecting=false}) { Text(study.mode.label) }
+                            if(study.mode!=StudyMode.OFF) TextButton({study.select(StudyMode.OFF)}) { Text("退出学习") }
+                        }
                         if (s.access==null && side!=null && display==0) TextButton({
                             if (brush.lasso) vm.brush.value=brush.copy(lasso=false)
                             selecting=!selecting
@@ -245,8 +274,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     key(group) {
                         when(group) {
                             ToolGroup.HISTORY -> {
-                                Tool(Glyph.UNDO,"撤销",enabled=canEdit && state.undo && !state.busy){active.history(true)}
-                                Tool(Glyph.REDO,"重做",enabled=canEdit && state.redo && !state.busy){active.history(false)}
+                                Tool(Glyph.UNDO,"撤销",enabled=canUndo){active.history(true)}
+                                Tool(Glyph.REDO,"重做",enabled=canRedo){active.history(false)}
                             }
                             ToolGroup.MOVE -> {
                                 Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false) }
@@ -379,8 +408,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                         color=colors.onPrimaryContainer,fontSize=13.sp)
                 }
             }
-            if(!exporting && !selecting) QuickTools(vm,o.tools,canEdit,canEdit && state.undo && !state.busy,
-                canEdit && state.redo && !state.busy,quick,{quick=it},{toolPanel=true}) {active.history(it)}
+            if(!exporting && !selecting) QuickTools(vm,o.tools,canEdit,canUndo,
+                canRedo,quick,{quick=it},{toolPanel=true}) {active.history(it)}
             if (focus && quick==null) Surface(Modifier.align(if(o.tools.left) Alignment.TopStart else Alignment.TopEnd).padding(10.dp),shape=shape,shadowElevation=2.dp) {
                 Tool(Glyph.FOCUS,"退出专注",true){focus=false}
             }
