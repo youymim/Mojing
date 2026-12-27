@@ -20,9 +20,12 @@ class MainActivity:ComponentActivity() {
         super.onPause()
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        // Give focused Compose text fields and platform editors first refusal.
+        if(super.dispatchKeyEvent(event)) return true
+        if(currentFocus?.onCheckIsTextEditor()==true || vm.busy.value) return false
         if(event.action==KeyEvent.ACTION_DOWN && !event.isCtrlPressed && vm.session.value?.pdf!=null &&
             vm.activeId.value==vm.session.value?.doc?.id && vm.selection.value==null) {
-            val s=vm.session.value ?: return super.dispatchKeyEvent(event)
+            val s=vm.session.value ?: return false
             when(event.keyCode) {
                 KeyEvent.KEYCODE_PAGE_DOWN -> { vm.page(s.plan.next(s.page,1));return true }
                 KeyEvent.KEYCODE_PAGE_UP -> { vm.page(s.plan.next(s.page,-1));return true }
@@ -30,6 +33,6 @@ class MainActivity:ComponentActivity() {
         }
         if (event.action==KeyEvent.ACTION_DOWN && event.isCtrlPressed &&
             vm.shortcut(event.keyCode,event.isShiftPressed)) return true
-        return super.dispatchKeyEvent(event)
+        return false
     }
 }

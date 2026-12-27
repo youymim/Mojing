@@ -14,7 +14,8 @@ import kotlin.math.*
 data class Brush(val pen:Pen=Pen.FOUNTAIN,val erase:Boolean=false,val argb:Int=0xff213451.toInt(),
                  val width:Float=2.4f,val opacity:Float=1f,val hand:Boolean=false,val lasso:Boolean=false,
                  val rubber:Eraser=Eraser(),val shape:ShapeKind?=null,
-                 val ruler:Boolean=false,val snap:Boolean=true) {
+                 val ruler:Boolean=false,val snap:Boolean=true,val pressure:Float=1f,val smoothing:Float?=null) {
+    fun sense(value:Float)=(.6f+(value-.6f)*pressure).coerceIn(0f,1f)
     fun tip(pdf:Boolean=false):Tip {
         val alpha=opacity*when(pen) {
             Pen.MARKER -> .33f
@@ -176,6 +177,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         paint.style=Paint.Style.FILL
     }
     var onActive:()->Unit={}
+    var onPalette:(Float,Float)->Unit={_,_->}
+    private var actionGesture=false
     var onDrop:(Box,Float?,Float?)->Boolean={_,_,_->false}
     var onVisit:(Excerpt)->Unit={}
     var onDrag:(Float?,Float?)->Unit={_,_->}
@@ -726,9 +729,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         cursorX=x; cursorY=y
         val target=cam.world(x,y)
         val prev=last ?: target
-        val raw=Dot(target.x,target.y,Nib.pressure(p,isPen,final,last),
+        val raw=Dot(target.x,target.y,brush.sense(Nib.pressure(p,isPen,final,last)),
             (time-started).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt())
-        val dot=if(eraser) raw else Nib.sample(raw,last,points.getOrNull(points.lastIndex-1),options.smooth,final)
+        val dot=if(eraser) raw else Nib.sample(raw,last,points.getOrNull(points.lastIndex-1),brush.smoothing ?: options.smooth,final)
         if (eraser) {
             if(last!=null && !final && hypot(prev.x-dot.x,prev.y-dot.y)*cam.scale<.5) return
             if(points.isEmpty()) preview.moveTo(x,y)
@@ -862,6 +865,36 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val i=e.actionIndex
         val tool=e.getToolType(i)
         val stylus=tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER
+        // Latch once on contact. A button change halfway through a line must never cut it.
+        if(e.actionMasked==MotionEvent.ACTION_DOWN) {
+            actionGesture=false
+            if(stylus && !selecting) {
+                val keys=options.tools
+                val action=when {
+                    tool==MotionEvent.TOOL_TYPE_ERASER -> keys.tail
+                    e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY!=0 -> keys.primary
+                    e.buttonState and MotionEvent.BUTTON_STYLUS_SECONDARY!=0 -> keys.secondary
+                    else -> null
+                }
+                if(action!=null && action!=PenAction.ERASE) {
+                    actionGesture=true
+                    taps.cancel();pan=false;onActive()
+                    when(action) {
+                        PenAction.MENU -> {
+                            val at=IntArray(2)
+                            getLocationInWindow(at)
+                            onPalette(at[0]+e.x,at[1]+e.y)
+                        }
+                        PenAction.UNDO,PenAction.REDO -> if(showInk) session.history(action==PenAction.UNDO)
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        if(actionGesture) {
+            if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL) actionGesture=false
+            return true
+        }
         val cancelled=e.actionMasked==MotionEvent.ACTION_CANCEL ||
             (Build.VERSION.SDK_INT>=33 && e.flags and MotionEvent.FLAG_CANCELED!=0)
         if(!stylus && e.actionMasked==MotionEvent.ACTION_DOWN && lastPen!=0L &&

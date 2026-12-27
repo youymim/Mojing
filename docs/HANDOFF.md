@@ -1,5 +1,9 @@
 # 墨境｜开发交接与下一步
 
+## 0.16.0 本地交接
+
+顶部星标进入 ToolPanel。ToolKit 在 PreferencesStore 的 editor_tools 中编码，包含有序预设、收藏、工具组、按键映射和不同窗口的停靠位置。仅本机生效。Editor 与 QuickTools 呈现工具，Workspace 负责切换，SheetView 处理落笔时的动作与压感。笔触仍使用 InkCodec v5。本地上一里程碑为 0.15.0（083c3ea），不要推送中间版本。
+
 ## 0.15.0 本地交接
 
 已发布的升级基线继续用 0.14.0（15）。本地各里程碑各保留一次提交和独立完整 APK。全部功能完成后再统一推送并申请 Mojing Original 签名，审批由所有者本人操作。不要用开发包覆盖已发布应用。

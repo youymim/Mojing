@@ -21,7 +21,7 @@ import kotlin.math.*
         val points=ArrayList<Dot>()
         for(i in 0..80) {
             val t=i/80.0
-            val p=Dot(16+t*208,38+sin(4*PI*t)*13,(.1+.88*sin(PI*t)).toFloat(),i*5)
+            val p=Dot(16+t*208,38+sin(4*PI*t)*13,brush.sense((.1+.88*sin(PI*t)).toFloat()),i*5)
             points.add(Nib.sample(p,points.lastOrNull(),points.getOrNull(i-2),smooth,i==80))
         }
         val k=min(size.width/240.0,size.height/76.0)

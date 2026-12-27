@@ -172,6 +172,7 @@ import cn.mojing.editor.*
                             if(item===board) destination=v
                             v.onZoom={onZoom(item,it)}
                             v.onActive={vm.activeId.value=item.doc.id}
+                            v.onPalette={x,y->vm.palette.tryEmit(x to y)}
                             v.onError={vm.message.value=it}
                             v.onMove={vm.moveClip(item,it)}
                             v.onVisit={vm.jumpTo(it,true)}

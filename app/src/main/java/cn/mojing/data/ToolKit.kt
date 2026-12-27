@@ -1,0 +1,103 @@
+package cn.mojing.data
+
+import cn.mojing.core.Pen
+import cn.mojing.editor.Brush
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class ToolGroup(val label:String) {
+    HISTORY("撤销与重做"), MOVE("移动与套索"), FAVORITES("收藏笔"), INSERT("插入与对象"),
+    SHAPES("图形与直尺"), PENS("四种笔"), ERASER("橡皮"), COLORS("颜色"), WIDTH("笔宽与调笔")
+}
+enum class PenAction(val label:String) {
+    ERASE("临时橡皮"), MENU("快捷盘"), UNDO("撤销"), REDO("重做"), IGNORE("忽略")
+}
+enum class WindowKind { SMALL, PORTRAIT, LANDSCAPE;
+    companion object {
+        fun of(w:Float,h:Float)=when {
+            w<480 || h<300 -> SMALL
+            w<h -> PORTRAIT
+            else -> LANDSCAPE
+        }
+    }
+}
+
+data class Dock(val x:Float,val y:Float) {
+    fun bounded()=Dock(x.coerceIn(0f,1f),y.coerceIn(0f,1f))
+    fun snap(w:Float,h:Float,edge:Float):Dock {
+        val a=bounded()
+        fun align(v:Float,len:Float)=when {
+            minOf(v,1-v)*len>edge -> v
+            v<.5f -> 0f
+            else -> 1f
+        }
+        return Dock(align(a.x,w),align(a.y,h))
+    }
+}
+
+data class FavoritePen(val name:String,val pen:Pen,val color:Int,val width:Float,val opacity:Float,
+                       val pressure:Float,val smooth:Float,val starred:Boolean=true) {
+    init {
+        require(name.isNotBlank() && name.length<=24 && width in .5f..12f && opacity in .12f..1f &&
+            pressure in 0f..2f && smooth in 0f.. .82f)
+    }
+    fun applyTo(b:Brush)=b.copy(pen=pen,argb=color,width=width,opacity=opacity,pressure=pressure,
+        erase=false,hand=false,lasso=false,shape=null,ruler=false,smoothing=smooth)
+    companion object {
+        fun capture(name:String,b:Brush,smooth:Float,starred:Boolean=true)=
+            FavoritePen(name.trim(),b.pen,b.argb,b.width,b.opacity,b.pressure,b.smoothing ?: smooth,starred)
+    }
+}
+
+data class ToolKit(
+    val pens:List<FavoritePen> = emptyList(),
+    val order:List<ToolGroup> = ToolGroup.entries,
+    val hidden:Set<ToolGroup> = emptySet(),
+    val left:Boolean=false,val floating:Boolean=false,
+    val primary:PenAction=PenAction.ERASE,val secondary:PenAction=PenAction.ERASE,
+    val tail:PenAction=PenAction.ERASE,
+    val positions:Map<WindowKind,Dock> = emptyMap()
+) {
+    fun dock(kind:WindowKind)=positions[kind] ?: Dock(if(left) 0f else 1f,.4f)
+    fun handed(value:Boolean)=if(value==left) this else copy(left=value,
+        positions=positions.mapValues { Dock(1-it.value.x,it.value.y) })
+    fun encode():String=JSONObject().apply {
+        put("pens",JSONArray().apply {
+            for(p in pens) put(JSONArray(listOf(p.name,p.pen.name,p.color,p.width,p.opacity,p.pressure,p.smooth,p.starred)))
+        })
+        put("order",JSONArray(order.map { it.name }))
+        put("hidden",JSONArray(hidden.map { it.name }))
+        put("left",left);put("floating",floating)
+        put("primary",primary.name);put("secondary",secondary.name);put("tail",tail.name)
+        positions.forEach { (kind,point)->put(kind.name,JSONArray(listOf(point.x,point.y))) }
+    }.toString()
+
+    companion object {
+        fun decode(raw:String?):ToolKit {
+            if(raw.isNullOrBlank()) return ToolKit()
+            val data=runCatching { JSONObject(raw) }.getOrNull() ?: return ToolKit()
+            fun groups(key:String):List<ToolGroup> {
+                val a=data.optJSONArray(key) ?: return emptyList()
+                return (0 until a.length()).mapNotNull { i->ToolGroup.entries.find { it.name==a.optString(i) } }
+            }
+            fun action(key:String)=PenAction.entries.find { it.name==data.optString(key) } ?: PenAction.ERASE
+            val a=data.optJSONArray("pens") ?: JSONArray()
+            val pens=(0 until a.length()).mapNotNull { i ->
+                runCatching {
+                    val p=a.getJSONArray(i)
+                    FavoritePen(p.getString(0),Pen.valueOf(p.getString(1)),p.getInt(2),
+                        p.getDouble(3).toFloat(),p.getDouble(4).toFloat(),p.getDouble(5).toFloat(),
+                        p.getDouble(6).toFloat(),p.getBoolean(7))
+                }.getOrNull()
+            }.distinctBy { it.name }
+            val positions=WindowKind.entries.mapNotNull { k ->
+                val p=data.optJSONArray(k.name) ?: return@mapNotNull null
+                val x=p.optDouble(0).toFloat();val y=p.optDouble(1).toFloat()
+                if(x.isFinite() && y.isFinite()) k to Dock(x,y).bounded() else null
+            }.toMap()
+            return ToolKit(pens,(groups("order")+ToolGroup.entries).distinct(),groups("hidden").toSet(),
+                data.optBoolean("left"),data.optBoolean("floating"),action("primary"),action("secondary"),
+                action("tail"),positions)
+        }
+    }
+}

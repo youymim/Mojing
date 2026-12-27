@@ -149,7 +149,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                         Spacer(Modifier.width(12.dp))
                         Text("墨境",fontSize=22.sp,letterSpacing=2.sp,fontWeight=FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        if(!wide) Tool(Glyph.CLOSE,"收起导航") { nav=false }
+                        Tool(Glyph.CLOSE,"收起导航") { nav=false }
                     }
                     Spacer(Modifier.height(12.dp))
                     NavRow(Glyph.HOME,"最近打开",section=="recent"){ select("recent") }

@@ -11,6 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
@@ -86,6 +89,12 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var firstZoom by remember { mutableFloatStateOf(1f) }
     var otherZoom by remember { mutableFloatStateOf(1f) }
     val zoom=if(active===s) firstZoom else otherZoom
+    var toolPanel by remember { mutableStateOf(false) }
+    var quick by remember(exporting,selecting) { mutableStateOf<Offset?>(null) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(vm,exporting,selecting) {
+        if(!exporting && !selecting) vm.palette.collect { (x,y)->quick=Offset(x,y)-origin }
+    }
     var focus by rememberSaveable { mutableStateOf(false) }
     var reader by rememberSaveable(s.doc.id) { mutableStateOf(false) }
     val page by s.currentPage.collectAsStateWithLifecycle()
@@ -170,126 +179,163 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             }
             HorizontalDivider()
         } else if (!focus) {
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Tool(Glyph.BACK,"返回资料库"){vm.leave()}
-                Text(active.doc.name,Modifier.weight(1f).padding(start=6.dp),fontSize=16.sp,
-                    fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(when { hasError->"出错"; primaryState.pending+secondaryState.pending>0->"保存中";primaryState.loading || secondaryState.loading->"加载中";else->"已保存" },
-                    Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
-                    fontSize=12.sp)
-                if (s.access==null && side!=null && display==0) TextButton({
-                    if (brush.lasso) vm.brush.value=brush.copy(lasso=false)
-                    selecting=!selecting
-                    vm.activeId.value=s.doc.id
-                },contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(selecting) "取消框选" else "框选摘录") }
-                Box {
-                    TextButton({panels=true},contentPadding=PaddingValues(horizontal=6.dp)) {
-                        Text(if(side==null) "联动" else "分栏")
-                        Mark(Glyph.DOWN,size=16.dp)
-                    }
-                    DropdownMenu(panels,{panels=false}) {
-                        Entry(if(side==null) "打开双栏联动" else "更换关联文档"){panels=false;choose=true}
-                        Entry("查看关联摘录"){panels=false;excerpts=true}
-                        if (side!=null) {
-                            HorizontalDivider()
-                            if(display!=0) Entry("恢复双栏"){show(0)}
-                            else Entry("交换位置"){swap=!swap;panels=false}
-                            if(display!=1) Entry("仅显示 PDF"){show(1)}
-                            if(display!=2) Entry("仅显示画布"){show(2)}
-                            Entry("结束分栏，保留当前文档"){show(0);vm.standalone(active.doc)}
+                if(o.tools.left) {
+                    Tool(Glyph.STAR,"常用笔与工具设置"){toolPanel=true}
+                    Tool(Glyph.MORE,"快捷工具盘"){quick=Offset.Unspecified}
+                }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val titleWidth=(maxWidth-360.dp).coerceAtLeast(72.dp)
+                    val compact=maxWidth<540.dp
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                        if(!compact) Text(active.doc.name,Modifier.width(titleWidth).padding(start=6.dp),fontSize=16.sp,
+                            fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(when { hasError->"出错"; primaryState.pending+secondaryState.pending>0->"保存中";primaryState.loading || secondaryState.loading->"加载中";else->"已保存" },
+                            Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
+                            fontSize=12.sp)
+                        if (s.access==null && side!=null && display==0) TextButton({
+                            if (brush.lasso) vm.brush.value=brush.copy(lasso=false)
+                            selecting=!selecting
+                            vm.activeId.value=s.doc.id
+                        },contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(selecting) "取消框选" else "框选摘录") }
+                        Box {
+                            TextButton({panels=true},contentPadding=PaddingValues(horizontal=6.dp)) {
+                                Text(if(side==null) "联动" else "分栏")
+                                Mark(Glyph.DOWN,size=16.dp)
+                            }
+                            DropdownMenu(panels,{panels=false}) {
+                                Entry(if(side==null) "打开双栏联动" else "更换关联文档"){panels=false;choose=true}
+                                Entry("查看关联摘录"){panels=false;excerpts=true}
+                                if (side!=null) {
+                                    HorizontalDivider()
+                                    if(display!=0) Entry("恢复双栏"){show(0)}
+                                    else Entry("交换位置"){swap=!swap;panels=false}
+                                    if(display!=1) Entry("仅显示 PDF"){show(1)}
+                                    if(display!=2) Entry("仅显示画布"){show(2)}
+                                    Entry("结束分栏，保留当前文档"){show(0);vm.standalone(active.doc)}
+                                }
+                                if (side!=null || s.pdf==null) Entry("纸张背景"){panels=false;papers=true}
+                            }
                         }
-                        if (side!=null || s.pdf==null) Entry("纸张背景"){panels=false;papers=true}
+                        if (s.pdf==null || side!=null) Box {
+                            if(side==null) Tool(Glyph.GRID,"纸张背景"){papers=true}
+                            DropdownMenu(papers,{papers=false}) {
+                                Entry("自定义背景") { papers=false;custom=true }
+                                listOf("空白","点阵","方格","横线","护眼纸").forEachIndexed { i,title ->
+                                    Entry((if(i==paper.ordinal) "✓  " else "")+title) { vm.paper(Paper.entries[i]); papers=false }
+                                }
+                            }
+                        }
+                        Tool(Glyph.SETTINGS,"笔触设置"){dialog=true}
+                        Tool(Glyph.FOCUS,"专注模式"){focus=true}
                     }
                 }
-                if (s.pdf==null || side!=null) Box {
-                    if(side==null) Tool(Glyph.GRID,"纸张背景"){papers=true}
-                    DropdownMenu(papers,{papers=false}) {
-                        Entry("自定义背景") { papers=false;custom=true }
-                        listOf("空白","点阵","方格","横线","护眼纸").forEachIndexed { i,title ->
-                            Entry((if(i==paper.ordinal) "✓  " else "")+title) { vm.paper(Paper.entries[i]); papers=false }
-                        }
-                    }
+                if(!o.tools.left) {
+                    Tool(Glyph.MORE,"快捷工具盘"){quick=Offset.Unspecified}
+                    Tool(Glyph.STAR,"常用笔与工具设置"){toolPanel=true}
                 }
-                Tool(Glyph.SETTINGS,"笔触设置"){dialog=true}
-                Tool(Glyph.FOCUS,"专注模式"){focus=true}
             }
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(54.dp).padding(horizontal=6.dp),
+            if(brush.lasso || o.tools.order.any { it !in o.tools.hidden && (it!=ToolGroup.FAVORITES || o.tools.pens.any { p->p.starred }) })
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min=54.dp).padding(horizontal=6.dp),
                 verticalAlignment=Alignment.CenterVertically) {
-                Tool(Glyph.UNDO,"撤销",enabled=canEdit && state.undo && !state.busy){active.history(true)}
-                Tool(Glyph.REDO,"重做",enabled=canEdit && state.redo && !state.busy){active.history(false)}
-                Separator()
-                Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false) }
-                Tool(Glyph.LASSO,"套索",brush.lasso,enabled=canEdit || brush.lasso) {
-                    selecting=false
-                    vm.brush.value=brush.copy(shape=null,lasso=!brush.lasso,hand=false,erase=false)
+                for(group in o.tools.order) {
+                    if(group in o.tools.hidden || (brush.lasso && group!=ToolGroup.MOVE && group!=ToolGroup.HISTORY)) continue
+                    key(group) {
+                        when(group) {
+                            ToolGroup.HISTORY -> {
+                                Tool(Glyph.UNDO,"撤销",enabled=canEdit && state.undo && !state.busy){active.history(true)}
+                                Tool(Glyph.REDO,"重做",enabled=canEdit && state.redo && !state.busy){active.history(false)}
+                            }
+                            ToolGroup.MOVE -> {
+                                Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false) }
+                                Tool(Glyph.LASSO,"套索",brush.lasso,enabled=canEdit || brush.lasso) {
+                                    selecting=false
+                                    vm.brush.value=brush.copy(shape=null,lasso=!brush.lasso,hand=false,erase=false)
+                                }
+                            }
+                            ToolGroup.FAVORITES -> {
+                                for(p in o.tools.pens.filter { it.starred }) PenChip(p) { vm.choose(p) }
+                            }
+                            ToolGroup.INSERT -> {
+                                Box {
+                                    TextButton({insertMenu=true},enabled=canEdit && !state.busy) { Text("＋ 插入") }
+                                    DropdownMenu(insertMenu,{insertMenu=false}) {
+                                        DropdownMenuItem({Text("本地图片")},{insertMenu=false;photo.launch(arrayOf("image/*"))})
+                                        for(k in listOf(CardKind.TEXT,CardKind.NOTE)) {
+                                            DropdownMenuItem({Text(k.label)},{insertMenu=false;adding=k})
+                                        }
+                                    }
+                                }
+                                if(active.pdf==null) TextButton({listObjects=true}) { Text("对象列表") }
+                            }
+                            ToolGroup.SHAPES -> {
+                                TextButton({ shapeDialog=true }) {
+                                    Text(brush.shape?.let { "✓ "+it.label } ?: if(brush.ruler) "图形 · 尺" else "图形")
+                                }
+                                if(brush.shape!=null) TextButton({view?.applyShapeStyle()},enabled=canEdit) { Text("应用描边") }
+                                if(brush.shape!=null || brush.ruler) {
+                                    TextButton({vm.brush.value=brush.copy(snap=!brush.snap)}) { Text(if(brush.snap) "✓ 吸附" else "吸附关") }
+                                }
+                            }
+                            ToolGroup.PENS -> {
+                                Pen.entries.forEach { pen ->
+                                    val chosen=brush.shape==null && brush.pen==pen && !brush.erase && !brush.hand
+                                    Surface(onClick={
+                                        val ink=when {
+                                            pen==Pen.MARKER && brush.pen!=pen->swatches[4]
+                                            pen!=Pen.MARKER && brush.pen==Pen.MARKER->swatches[0]
+                                            else->brush.argb
+                                        }
+                                        vm.brush.value=brush.copy(shape=null,pen=pen,hand=false,erase=false,argb=ink)
+                                    },shape=shape,color=if(chosen) colors.primaryContainer else Color.Transparent) {
+                                        Row(Modifier.padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            if (chosen) { Mark(Glyph.PEN,colors.onPrimaryContainer,17.dp); Spacer(Modifier.width(5.dp)) }
+                                            Text(pens[pen.ordinal],fontSize=14.sp,color=if(chosen) colors.onPrimaryContainer else colors.onSurface)
+                                        }
+                                    }
+                                }
+                            }
+                            ToolGroup.ERASER -> {
+                                Tool(Glyph.ERASER,brush.rubber.mode.label+"擦除",brush.erase) {
+                                    if(brush.erase) eraserDialog=true
+                                    else vm.brush.value=brush.copy(shape=null,hand=false,erase=true)
+                                }
+                                if(brush.erase) TextButton({ eraserDialog=true }) { Text("橡皮设置") }
+                            }
+                            ToolGroup.COLORS -> {
+                                swatches.forEachIndexed { i,argb ->
+                                    Box(Modifier.size(38.dp).clip(CircleShape).semantics { contentDescription=
+                                        listOf("墨黑","靛蓝","朱红","松绿","金黄","紫色")[i] }
+                                        .clickable {vm.brush.value=brush.copy(argb=argb,erase=false,hand=false)},
+                                        contentAlignment=Alignment.Center) {
+                                        Box(Modifier.size(28.dp).border(if(argb==brush.argb) 2.dp else 0.dp,
+                                            if(argb==brush.argb) colors.primary else Color.Transparent,CircleShape)
+                                            .padding(5.dp).background(Color(argb),CircleShape))
+                                    }
+                                }
+                            }
+                            ToolGroup.WIDTH -> {
+                                listOf(1.2f,2.4f,4.8f).forEach { w ->
+                                    Box(Modifier.size(40.dp).clip(shape)
+                                        .background(if(brush.width==w) colors.primaryContainer else Color.Transparent)
+                                        .semantics { contentDescription="笔宽 $w" }
+                                        .clickable {vm.brush.value=brush.copy(width=w,erase=false,hand=false)},
+                                        contentAlignment=Alignment.Center) {
+                                        Box(Modifier.size((w*2+2).dp).background(colors.onSurface,CircleShape))
+                                    }
+                                }
+                                TextButton({dialog=true}) { Text("调笔") }
+                            }
+                        }
+                    }
                 }
                 if (brush.lasso) {
                     val controller=view?.lasso
                     if(!canEdit) Text(if(active.pdf!=null) "请先恢复 PDF 批注" else "请切换到可写图层",color=colors.onSurfaceVariant)
                     else if(controller!=null) LassoBar(vm,controller,!state.busy)
                     TextButton({vm.brush.value=brush.copy(lasso=false)}) { Text("完成") }
-                } else {
-                    Box {
-                        TextButton({insertMenu=true},enabled=canEdit && !state.busy) { Text("＋ 插入") }
-                        DropdownMenu(insertMenu,{insertMenu=false}) {
-                            DropdownMenuItem({Text("本地图片")},{insertMenu=false;photo.launch(arrayOf("image/*"))})
-                            for(k in listOf(CardKind.TEXT,CardKind.NOTE)) {
-                                DropdownMenuItem({Text(k.label)},{insertMenu=false;adding=k})
-                            }
-                        }
-                    }
-                    if(active.pdf==null) TextButton({listObjects=true}) { Text("对象列表") }
-                    TextButton({ shapeDialog=true }) {
-                        Text(brush.shape?.let { "✓ "+it.label } ?: if(brush.ruler) "图形 · 尺" else "图形")
-                    }
-                    if(brush.shape!=null) TextButton({view?.applyShapeStyle()},enabled=canEdit) { Text("应用描边") }
-                    if(brush.shape!=null || brush.ruler) {
-                        TextButton({vm.brush.value=brush.copy(snap=!brush.snap)}) { Text(if(brush.snap) "✓ 吸附" else "吸附关") }
-                    }
-                    Pen.entries.forEach { pen ->
-                        val chosen=brush.shape==null && brush.pen==pen && !brush.erase && !brush.hand
-                        Surface(onClick={
-                            val ink=when {
-                                pen==Pen.MARKER && brush.pen!=pen->swatches[4]
-                                pen!=Pen.MARKER && brush.pen==Pen.MARKER->swatches[0]
-                                else->brush.argb
-                            }
-                            vm.brush.value=brush.copy(shape=null,pen=pen,hand=false,erase=false,argb=ink)
-                        },shape=shape,color=if(chosen) colors.primaryContainer else Color.Transparent) {
-                            Row(Modifier.padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                                if (chosen) { Mark(Glyph.PEN,colors.onPrimaryContainer,17.dp); Spacer(Modifier.width(5.dp)) }
-                                Text(pens[pen.ordinal],fontSize=14.sp,color=if(chosen) colors.onPrimaryContainer else colors.onSurface)
-                            }
-                        }
-                    }
-                    Tool(Glyph.ERASER,brush.rubber.mode.label+"擦除",brush.erase) {
-                        if(brush.erase) eraserDialog=true
-                        else vm.brush.value=brush.copy(shape=null,hand=false,erase=true)
-                    }
-                    if(brush.erase) TextButton({ eraserDialog=true }) { Text("橡皮设置") }
-                    Separator()
-                    swatches.forEachIndexed { i,argb ->
-                        Box(Modifier.size(38.dp).clip(CircleShape).semantics { contentDescription=
-                            listOf("墨黑","靛蓝","朱红","松绿","金黄","紫色")[i] }
-                            .clickable {vm.brush.value=brush.copy(argb=argb,erase=false,hand=false)},
-                            contentAlignment=Alignment.Center) {
-                            Box(Modifier.size(28.dp).border(if(argb==brush.argb) 2.dp else 0.dp,
-                                if(argb==brush.argb) colors.primary else Color.Transparent,CircleShape)
-                                .padding(5.dp).background(Color(argb),CircleShape))
-                        }
-                    }
-                    Separator()
-                    listOf(1.2f,2.4f,4.8f).forEach { w ->
-                        Box(Modifier.size(40.dp).clip(shape)
-                            .background(if(brush.width==w) colors.primaryContainer else Color.Transparent)
-                            .semantics { contentDescription="笔宽 $w" }
-                            .clickable {vm.brush.value=brush.copy(width=w,erase=false,hand=false)},
-                            contentAlignment=Alignment.Center) {
-                            Box(Modifier.size((w*2+2).dp).background(colors.onSurface,CircleShape))
-                        }
-                    }
-                    TextButton({dialog=true}) { Text("调笔") }
                 }
             }
             HorizontalDivider()
@@ -312,7 +358,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 if (editor.state.value.pending==0) TextButton({vm.leave()}){Text("返回")}
             }
         }
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { origin=it.positionInWindow() }) {
             Deck(vm,s,side,o,brush,paper,display,swap,selecting,active.doc.id,
                 rail=rail && !focus && !exporting && !selecting,closeRail={rail=false},
                 onSelectDone={selecting=false;display=0},
@@ -332,7 +378,9 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                         color=colors.onPrimaryContainer,fontSize=13.sp)
                 }
             }
-            if (focus) Surface(Modifier.align(Alignment.TopEnd).padding(10.dp),shape=shape,shadowElevation=2.dp) {
+            if(!exporting && !selecting) QuickTools(vm,o.tools,canEdit,canEdit && state.undo && !state.busy,
+                canEdit && state.redo && !state.busy,quick,{quick=it},{toolPanel=true}) {active.history(it)}
+            if (focus && quick==null) Surface(Modifier.align(if(o.tools.left) Alignment.TopStart else Alignment.TopEnd).padding(10.dp),shape=shape,shadowElevation=2.dp) {
                 Tool(Glyph.FOCUS,"退出专注",true){focus=false}
             }
         }
@@ -478,6 +526,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         vm.brush.value=brush.copy(shape=null,rubber=it,erase=true,hand=false,lasso=false)
         eraserDialog=false
     }
+    if(toolPanel) ToolPanel(vm,o,brush){toolPanel=false}
     if (dialog) Settings(vm,brush,o){dialog=false}
     if(outline) OutlinePanel(s) { outline=false }
     if(annotations) Annotations(s,hiddenPdf!=s.doc.id) { annotations=false }
@@ -552,12 +601,13 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var color by remember { mutableStateOf("%06X".format(b.argb and 0xffffff)) }
     var w by remember {mutableFloatStateOf(b.width)}
     var a by remember {mutableFloatStateOf(b.opacity)}
-    var smooth by remember {mutableFloatStateOf(o.smooth)}
+    var smooth by remember {mutableFloatStateOf(b.smoothing ?: o.smooth)}
+    var pressure by remember {mutableFloatStateOf(b.pressure)}
     var shortcuts by remember { mutableStateOf(o.gestures) }
     var finger by remember {mutableStateOf(o.finger)}
     AlertDialog(onDismissRequest=dismiss,title={Text("笔触与输入")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            PenPreview(b.copy(argb=(color.toIntOrNull(16) ?: b.argb) or 0xff000000.toInt(),width=w,opacity=a),smooth)
+            PenPreview(b.copy(argb=(color.toIntOrNull(16) ?: b.argb) or 0xff000000.toInt(),width=w,opacity=a,pressure=pressure),smooth)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(color,{color=it.filter { c -> c.digitToIntOrNull(16)!=null }.take(6)},
                 label={Text("颜色 · RGB 十六进制")},prefix={ Text("#") },singleLine=true,shape=shape)
@@ -566,6 +616,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             Slider(w,{w=it},valueRange=.5f..12f)
             Text("不透明度  ${(a*100).roundToInt()}%")
             Slider(a,{a=it},valueRange=.12f..1f)
+            Text("压感灵敏度  ${(pressure*100).roundToInt()}%")
+            Slider(pressure,{pressure=it},valueRange=0f..2f)
             Text("平滑度  ${(smooth*100).roundToInt()}%")
             Slider(smooth,{smooth=it},valueRange=0f.. .82f)
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -576,10 +628,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Text("双指轻点撤销，三指轻点重做",Modifier.weight(1f))
                 Switch(shortcuts,{shortcuts=it})
             }
-            Text("双指移动或缩放。落笔时按住笔侧键，或使用笔尾，可临时使用当前橡皮。",fontSize=13.sp,color=colors.onSurfaceVariant)
+            Text("双指移动或缩放。侧键与笔尾可在「常用笔与工具设置」的操作习惯中调整。",fontSize=13.sp,color=colors.onSurfaceVariant)
         }
     },confirmButton={TextButton({
-        vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,erase=false,hand=false,lasso=false)
+        vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,pressure=pressure,smoothing=smooth,erase=false,hand=false,lasso=false)
         vm.finger(finger);vm.smooth(smooth);vm.gestures(shortcuts);dismiss()
     },enabled=color.length==6){Text("应用")}},dismissButton={TextButton(dismiss){Text("取消")}})
 }

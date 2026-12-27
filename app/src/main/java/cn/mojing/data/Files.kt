@@ -16,8 +16,13 @@ private val Context.preferences by preferencesDataStore("workspace")
 enum class Theme { LIGHT, NIGHT, WARM }
 data class Options(val theme:Theme=Theme.LIGHT,val finger:Boolean=false,val grid:Boolean=true,
                    val last:String="",val smooth:Float=.32f,val companionId:String="",
-                   val backup:BackupLocation=BackupLocation(),val gestures:Boolean=true,val recognize:Boolean=false)
+                   val backup:BackupLocation=BackupLocation(),val gestures:Boolean=true,val recognize:Boolean=false,
+                   val tools:ToolKit=ToolKit())
 class PreferencesStore(private val context:Context) {
+    private val tools=stringPreferencesKey("editor_tools")
+    suspend fun tools(update:(ToolKit)->ToolKit) {
+        context.preferences.edit { p->p[tools]=update(ToolKit.decode(p[tools])).encode() }
+    }
     private val theme = stringPreferencesKey("theme")
     private val finger = booleanPreferencesKey("finger")
     private val recognize=booleanPreferencesKey("hold_shapes")
@@ -37,7 +42,7 @@ class PreferencesStore(private val context:Context) {
     val options = context.preferences.data.map { p ->
         Options(Theme.entries.find { it.name==p[theme] } ?: Theme.LIGHT,
             p[finger] ?: false,p[grid] ?: true,p[last].orEmpty(),p[smooth] ?: .32f,p[partner].orEmpty(),
-            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L),p[gestures] ?: true,p[recognize] ?: false)
+            BackupLocation(p[tree].orEmpty(),p[verified] ?: 0L),p[gestures] ?: true,p[recognize] ?: false,ToolKit.decode(p[tools]))
     }
     suspend fun theme(t:Theme) { context.preferences.edit { it[theme]=t.name } }
     suspend fun finger(on:Boolean) { context.preferences.edit { it[finger]=on } }

@@ -390,14 +390,37 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun recognize(value:Boolean)=perform { preferences.recognize(value) }
     fun gestures(value:Boolean)=perform { preferences.gestures(value) }
     fun smooth(value:Float)=perform { preferences.smooth(value) }
+    val palette=MutableSharedFlow<Pair<Float,Float>>(extraBufferCapacity=1)
+    fun tools(update:(ToolKit)->ToolKit)=perform { preferences.tools(update) }
+    fun choose(p:FavoritePen) {
+        if(session.value?.penDown==true || secondary.value?.penDown==true) return
+        brush.value=p.applyTo(brush.value)
+        smooth(p.smooth)
+    }
+    fun switchTool(pen:Pen?=null,erase:Boolean=false,hand:Boolean=false,lasso:Boolean=false) {
+        if(session.value?.penDown==true || secondary.value?.penDown==true) return
+        val b=brush.value
+        val color=when {
+            pen==null || pen==b.pen -> b.argb
+            pen==Pen.MARKER -> 0xffefba27.toInt()
+            b.pen==Pen.MARKER -> Brush().argb
+            else -> b.argb
+        }
+        brush.value=b.copy(erase=erase,hand=hand,lasso=lasso,shape=null,ruler=false,pen=pen ?: b.pen,argb=color)
+    }
     fun shortcut(key:Int,shift:Boolean):Boolean {
         if(selection.value!=null || busy.value) return false
         val s=secondary.value?.takeIf { it.doc.id==activeId.value } ?: session.value ?: return false
-        if (hiddenPdf.value==s.doc.id && key!=android.view.KeyEvent.KEYCODE_S) return false
+        if ((hiddenPdf.value==s.doc.id || s.access!=null || s.penDown) && key!=android.view.KeyEvent.KEYCODE_S) return false
         when (key) {
             android.view.KeyEvent.KEYCODE_Z -> s.history(!shift)
             android.view.KeyEvent.KEYCODE_Y -> s.history(false)
             android.view.KeyEvent.KEYCODE_S -> flush()
+            in android.view.KeyEvent.KEYCODE_1..android.view.KeyEvent.KEYCODE_4 ->
+                switchTool(Pen.entries[key-android.view.KeyEvent.KEYCODE_1])
+            android.view.KeyEvent.KEYCODE_E -> switchTool(erase=true)
+            android.view.KeyEvent.KEYCODE_H -> switchTool(hand=true)
+            android.view.KeyEvent.KEYCODE_L -> switchTool(lasso=true)
             else -> return false
         }
         return true
