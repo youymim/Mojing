@@ -61,7 +61,7 @@ import kotlinx.coroutines.*
                 LazyColumn(state=list,modifier=Modifier.fillMaxWidth().height(156.dp)) {
                     items(plan.order,key={ it }) { n ->
                         val p=plan.byId.getValue(n)
-                        val source=if(p.source<0) "空白" else "原第 ${p.source+1} 页"
+                        val source=if(p.source==s.doc.template) "纸本" else if(p.source<0) "空白" else "原第 ${p.source+1} 页"
                         val copy=if(p.copiedFrom==null) "" else " · 副本"
                         Row(Modifier.fillMaxWidth().height(50.dp)
                             .background(if(n==id) colors.primaryContainer else colors.surface)

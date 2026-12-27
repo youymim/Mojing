@@ -213,7 +213,7 @@ import cn.mojing.editor.*
                         }
                     })
                     if(item.pdf==null && selection==null) BoardMap(item,surface)
-                    if(rail && item.pdf!=null) PageRail(item,closeRail)
+                    if(rail && item.pdf!=null) PageRail(vm.covers,item,closeRail)
                     if(activeSide && selected) Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
                     if(save.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }

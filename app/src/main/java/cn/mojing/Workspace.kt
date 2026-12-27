@@ -39,6 +39,17 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val preferences=PreferencesStore(app)
     private val files=Originals(app,catalog)
     private val archive=Archive(app,database)
+    val covers=Covers(app,database)
+    init { viewModelScope.launch { covers.observe() } }
+    suspend fun order(d:Document)=withContext(Dispatchers.IO) { catalog.plan(d).order }
+    fun cover(d:Document,page:Int?)=perform {
+        val order=order(d)
+        require(page==null || page in order) { "所选页面已移除" }
+        catalog.cover(d.id,page)
+    }
+    fun notebook(name:String,parent:String?,size:SheetSize,landscape:Boolean,paper:Paper,count:Int,source:Document?)=transition {
+        load(Notebooks(getApplication(),database).create(name,parent,size,landscape,paper,count,source))
+    }
     val transfer=MutableStateFlow<String?>(null)
     class PasswordRequest(val retry:Boolean,val answer:CompletableDeferred<String?> = CompletableDeferred())
     val password=MutableStateFlow<PasswordRequest?>(null)
@@ -378,11 +389,21 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun folder(name:String,parent:String?)=perform { catalog.folder(Folder(name=name,parent=parent)) }
     fun tag(name:String)=perform { catalog.tag(Tag(name=name)) }
     fun assign(m:Membership,active:Boolean)=perform { if (active) catalog.assign(m) else catalog.unassign(m) }
-    fun move(d:Document,f:String?)=perform { catalog.move(d.id,f) }
+    private val operations=LibraryBatch(app,database)
+    val batch=MutableStateFlow<BatchStatus?>(null)
+    private var batchJob:Job?=null
+    fun cancelBatch() { batchJob?.cancel() }
+    fun runBatch(items:List<Document>,action:BatchAction,target:String?=null,uri:Uri?=null) {
+        if(items.isEmpty() || batchJob?.isActive==true || session.value!=null) return
+        batchJob=viewModelScope.launch {
+            operations.execute(BatchStatus(action,target,items.distinctBy { it.id }),uri) { batch.value=it }
+        }
+    }
+    fun move(d:Document,f:String?)=perform { operations.apply(d.id,BatchAction.MOVE,f) }
     fun rename(d:Document,name:String)=perform { catalog.rename(d.id,name) }
     fun star(d:Document)=perform { catalog.star(d.id) }
     fun pin(d:Document)=perform { catalog.pin(d.id) }
-    fun trash(d:Document)=perform { catalog.trash(d.id) }
+    fun trash(d:Document)=perform { operations.apply(d.id,if(d.trash) BatchAction.RESTORE else BatchAction.TRASH,null) }
     fun paper(p:Paper)=perform { (secondary.value ?: session.value)?.let { catalog.paper(it.doc.id,p) } }
     fun theme(t:Theme)=perform { preferences.theme(t) }
     fun grid(value:Boolean)=perform { preferences.grid(value) }

@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=12
+    private val version=13
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -42,7 +42,10 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun DataInputStream.bytes(max:Int)=ByteArray(count(max)).also { readFully(it) }
 
     /** Manual backups are started from the library. Acquire a single consistent read snapshot. */
-    internal suspend fun save(output:OutputStream,root:String?=null):Int=withContext(Dispatchers.IO) {
+    internal suspend fun save(output:OutputStream,root:String?=null):Int=
+        saveSelected(output,root?.let { setOf(it) })
+
+    internal suspend fun saveSelected(output:OutputStream,roots:Set<String>?,progress:(Int,Int)->Unit={_,_->}):Int=withContext(Dispatchers.IO) {
         val digest=sha()
         val sink=BufferedOutputStream(output,128*1024)
         val data=DataOutputStream(DigestOutputStream(sink,digest))
@@ -50,8 +53,9 @@ class Archive(private val ctx:Context,private val lib:Library,
             val graph=dao.references().first()
             val pairs=rel.pairs().first()
             val all=dao.documents().first()
-            val include=if (root==null) all.mapTo(hashSetOf()){it.id} else hashSetOf(root)
-            if (root!=null) {
+            val include=if (roots==null) all.mapTo(hashSetOf()){it.id} else roots.toHashSet()
+            if (roots!=null) {
+                require(roots.isNotEmpty())
                 // A project carries its connected documents so every excerpt has a source.
                 val neighbors=mutableMapOf<String,MutableList<String>>()
                 pairs.forEach {
@@ -63,7 +67,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     neighbors.getOrPut(e.end.doc){mutableListOf()}.add(e.start.doc)
                 }
                 val queue=ArrayDeque<String>()
-                queue.add(root)
+                queue.addAll(roots)
                 while (queue.isNotEmpty()) {
                     neighbors[queue.removeFirst()].orEmpty().forEach { if (include.add(it)) queue.add(it) }
                 }
@@ -72,14 +76,14 @@ class Archive(private val ctx:Context,private val lib:Library,
             require(docs.size==include.size) { "关联文档不完整" }
             val folders=dao.folders().first().associateBy { it.id }
             val dirs=mutableSetOf<String>()
-            if (root==null) dirs.addAll(folders.keys)
+            if (roots==null) dirs.addAll(folders.keys)
             for (doc in docs) {
                 var parent=doc.folder
                 while(parent!=null && dirs.add(parent)) parent=folders.getValue(parent).parent
             }
             val memberships=dao.memberships().first().filter { it.doc in include }
             val tagsUsed=memberships.mapTo(hashSetOf()) { it.tag }
-            val tags=dao.tags().first().filter { root==null || it.id in tagsUsed }
+            val tags=dao.tags().first().filter { roots==null || it.id in tagsUsed }
             val connections=pairs.filter { it.pdf in include }
             val photos=linkedSetOf<String>()
             with(data) {
@@ -92,11 +96,13 @@ class Archive(private val ctx:Context,private val lib:Library,
                 writeInt(tags.size)
                 tags.forEach { writeUTF(it.id);writeUTF(it.name) }
                 writeInt(docs.size)
-                for (d in docs) {
+                for ((i,d) in docs.withIndex()) {
                     currentCoroutineContext().ensureActive()
+                    progress(i,docs.size)
                     writeUTF(d.id);writeUTF(d.name);writeUTF(d.kind.name);key(d.folder)
                     writeInt(d.pages);writeInt(d.page);writeLong(d.access)
                     writeBoolean(d.favorite);writeBoolean(d.pinned);writeBoolean(d.trash);writeUTF(d.paper.name)
+                    writeInt(d.template ?: -1);writeInt(d.cover ?: -1)
                     if (d.kind==Kind.PDF) {
                         writePlan(dao.plan(d))
                         val file=originals.file(d.id)
@@ -318,10 +324,14 @@ class Archive(private val ctx:Context,private val lib:Library,
             val time=readLong()
             val star=readBoolean();val pin=readBoolean();val trash=readBoolean()
             val paper=Paper.valueOf(readUTF())
-            val plan=if(format>=12 && kind==Kind.PDF) readPlan(pages) else null
+            val template=if(format>=13) readInt().takeUnless { it==-1 } else null
+            val cover=if(format>=13) readInt().takeUnless { it==-1 } else null
+            require(kind==Kind.PDF || (template==null && cover==null))
+            require(cover==null || cover in 0 until pages)
+            val plan=if(format>=12 && kind==Kind.PDF) readPlan(pages,template) else null
             require(plan==null || plan.position(page)>=0)
             val digest=if (kind==Kind.PDF) copyPdf(id,plan?.originals ?: pages,staged,job) else null
-            val d=Document(id,title,kind,folder,pages,page,digest,time,star,pin,trash,paper)
+            val d=Document(id,title,kind,folder,pages,page,digest,time,star,pin,trash,paper,template,cover)
             docs[old]=d;dao.create(d)
             if(plan!=null) dao.savePages(plan.rows(id))
             if(format>=10 && kind!=Kind.PDF) {

@@ -18,7 +18,8 @@ data class Document(
     val folder: String? = null, val pages: Int = 1, val page: Int = 0,
     val sha256: String? = null, val access: Long = System.currentTimeMillis(),
     val favorite: Boolean = false, val pinned: Boolean = false, val trash: Boolean = false,
-    val paper: Paper = if (kind==Kind.NOTE) Paper.LINES else Paper.DOTS
+    val paper: Paper = if (kind==Kind.NOTE) Paper.LINES else Paper.DOTS,
+    val template:Int?=null,val cover:Int?=null
 )
 @Entity(tableName="folders")
 data class Folder(@PrimaryKey val id: String = uid(), val name: String, val parent: String? = null)
@@ -94,7 +95,7 @@ abstract class Catalog : Boards, Network {
     abstract suspend fun pageCount(id:String,count:Int,page:Int)
     @Transaction
     open suspend fun applyPlan(doc:Document,previous:PagePlan,next:PagePlan,focus:Int) {
-        require(next.position(focus)>=0 && next.originals==previous.originals)
+        require(next.position(focus)>=0 && next.originals==previous.originals && next.template==previous.template)
         val current=requireNotNull(find(doc.id))
         require(current.kind==Kind.PDF && plan(current)==previous) { "页面已变化，请重新打开" }
         for(n in previous.leaves.size until next.leaves.size) {
@@ -185,6 +186,16 @@ abstract class Catalog : Boards, Network {
     @Query("SELECT * FROM tags ORDER BY name") abstract fun tags(): Flow<List<Tag>>
     @Query("SELECT * FROM document_tags") abstract fun memberships(): Flow<List<Membership>>
     @Query("SELECT * FROM documents WHERE id=:doc") abstract suspend fun find(doc: String): Document?
+    @Query("UPDATE documents SET cover=:page WHERE id=:doc")
+    abstract suspend fun cover(doc:String,page:Int?)
+    @Query("SELECT EXISTS(SELECT 1 FROM documents WHERE folder IS :folder AND name=:name COLLATE NOCASE AND id!=:doc AND trash=0)")
+    abstract suspend fun conflict(folder:String?,name:String,doc:String):Boolean
+    @Query("SELECT * FROM folders WHERE id=:id")
+    abstract suspend fun directory(id:String):Folder?
+    @Query("SELECT EXISTS(SELECT 1 FROM tags WHERE id=:id)")
+    abstract suspend fun hasTag(id:String):Boolean
+    @Query("UPDATE documents SET trash=:value WHERE id=:id")
+    abstract suspend fun setTrash(id:String,value:Boolean)
     @Insert abstract suspend fun create(d: Document)
     @Insert abstract suspend fun folder(f: Folder)
     @Insert(onConflict=OnConflictStrategy.IGNORE) abstract suspend fun tag(t: Tag)
@@ -435,8 +446,8 @@ abstract class Catalog : Boards, Network {
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
     InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
-    Reference::class,Topic::class,PageRow::class],version=12,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12)])
+    Reference::class,Topic::class,PageRow::class],version=13,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

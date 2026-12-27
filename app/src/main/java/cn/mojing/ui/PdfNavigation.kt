@@ -1,10 +1,7 @@
 package cn.mojing.ui
 
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.pdf.PdfRenderer
-import android.util.LruCache
+import kotlin.math.roundToInt
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -20,42 +17,10 @@ import cn.mojing.data.*
 import cn.mojing.editor.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.io.File
-import kotlin.math.roundToInt
 
-private class Previews(private val file:File,private val plan:cn.mojing.core.PagePlan) {
-    private val lock=Mutex()
-    private val cache=object:LruCache<Int,Bitmap>(4*1024*1024) {
-        override fun sizeOf(key:Int,value:Bitmap)=value.allocationByteCount
-    }
-    suspend fun get(n:Int)=withContext(Dispatchers.IO) {
-        lock.withLock {
-            cache.get(n) ?: file.openPdf().use { pdf ->
-                val leaf=plan.byId.getValue(n)
-                if(leaf.source<0) return@withLock Bitmap.createBitmap(158,224,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-                pdf.openPage(leaf.source).use { page ->
-                    val transform=leaf.transform(cn.mojing.core.PageSize(page.width,page.height))
-                    val size=transform.size
-                    val k=224f/maxOf(size.width,size.height)
-                    val image=Bitmap.createBitmap((size.width*k).roundToInt().coerceAtLeast(1),
-                        (size.height*k).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
-                    image.eraseColor(Color.WHITE)
-                    ensureActive()
-                    page.render(image,null,transform.renderMatrix(k),PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    ensureActive()
-                    cache.put(n,image)
-                    image
-                }
-            }
-        }
-    }
-}
-
-@Composable internal fun PageRail(s:Session,close:()->Unit) {
+@Composable internal fun PageRail(previews:Covers,s:Session,close:()->Unit) {
     val current by s.currentPage.collectAsStateWithLifecycle()
-    val previews=remember(s) { Previews(requireNotNull(s.pdf),s.plan) }
+    val revision by previews.generation.collectAsStateWithLifecycle()
     val pos=s.plan.position(current)
     val list=rememberLazyListState(pos)
     LaunchedEffect(current) {
@@ -66,8 +31,8 @@ private class Previews(private val file:File,private val plan:cn.mojing.core.Pag
             TextButton(close) { Text("收起缩略图",fontSize=12.sp) }
             LazyColumn(state=list,modifier=Modifier.fillMaxWidth()) {
                 items(s.plan.order,key={ it }) { n ->
-                    val bitmap by produceState<Result<Bitmap>?>(null,previews,n) {
-                        value=try { Result.success(previews.get(n)) }
+                    val bitmap by produceState<Result<Bitmap>?>(null,s,n,revision) {
+                        value=try { if(s.access!=null) throw SecurityException() else Result.success(previews.load(s.doc,n,revision,s.plan)) }
                         catch(e:CancellationException) { throw e }
                         catch(e:Exception) { Result.failure(e) }
                     }

@@ -13,18 +13,18 @@ data class Leaf(val id:Int,val source:Int=id,val turn:Int=0,val edges:Insets=Ins
 enum class Spread(val label:String) { SINGLE("单页"), PAIRS("双页"), COVER("双页 · 封面单列") }
 
 /** IDs are allocated monotonically. Hidden pages retain all their relations and history. */
-data class PagePlan(val originals:Int,val leaves:List<Leaf>,val spread:Spread=Spread.SINGLE) {
+data class PagePlan(val originals:Int,val leaves:List<Leaf>,val spread:Spread=Spread.SINGLE,val template:Int?=null) {
     constructor(count:Int):this(count,List(count) { Leaf(it) })
     val byId=leaves.associateBy { it.id }
     val order=leaves.filterNot { it.removed }.map { it.id }
     private val positions=order.withIndex().associate { it.value to it.index }
     init {
         require(originals in 1..leaves.size && leaves.size<=1000000 && order.isNotEmpty())
-        require(byId.size==leaves.size)
+        require(byId.size==leaves.size && (template==null || template in 0 until originals))
         for(p in leaves) {
             require(p.id<leaves.size && p.source<originals)
             if(p.id<originals) require(p.source==p.id && p.copiedFrom==null)
-            else if(p.copiedFrom==null) require(p.source==-1)
+            else if(p.copiedFrom==null) require(p.source==(template ?: -1))
             else require(p.copiedFrom in 0 until p.id && byId[p.copiedFrom]?.source==p.source)
         }
     }
@@ -52,7 +52,7 @@ data class PagePlan(val originals:Int,val leaves:List<Leaf>,val spread:Spread=Sp
     fun change(id:Int,update:(Leaf)->Leaf)=copy(leaves=leaves.map { if(it.id==id) update(it) else it })
     fun insert(after:Int,duplicate:Boolean):PagePlan {
         val item=if(duplicate) byId.getValue(after).copy(id=leaves.size,copiedFrom=after)
-            else Leaf(leaves.size,-1)
+            else Leaf(leaves.size,template ?: -1)
         return copy(leaves=leaves.toMutableList().apply { add(indexOf(byId.getValue(after))+1,item) })
     }
     fun move(id:Int,to:Int):PagePlan {

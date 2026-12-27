@@ -1,5 +1,9 @@
 # 墨境｜开发交接与下一步
 
+## 0.17.0 本地交接
+
+纸本为独立文档，内部走 PDF 编辑路径。Document.template 非空表示纸本底纸在原件里的索引，cover 是逻辑页 ID。PagePlan.insert 按模板添加干净页，复制才复制可见笔迹。Notebooks 写入新原件，Covers 为资料库和页栏生成内容图，LibraryBatch 按文档提交，Archive.saveSelected 递归包含相连组件。Room 与归档同步为 13，旧文件新增列为空。上一本地版本 0.16.0 的提交为 242b561。
+
 ## 0.16.0 本地交接
 
 顶部星标进入 ToolPanel。ToolKit 在 PreferencesStore 的 editor_tools 中编码，包含有序预设、收藏、工具组、按键映射和不同窗口的停靠位置。仅本机生效。Editor 与 QuickTools 呈现工具，Workspace 负责切换，SheetView 处理落笔时的动作与压感。笔触仍使用 InkCodec v5。本地上一里程碑为 0.15.0（083c3ea），不要推送中间版本。

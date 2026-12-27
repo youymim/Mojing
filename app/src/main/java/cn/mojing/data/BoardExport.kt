@@ -103,7 +103,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
         } finally { temp.delete() }
     }
 
-    private suspend fun ink(id:String,area:Box,draw:(Stroke)->Unit) {
+    internal suspend fun ink(id:String,area:Box,draw:(Stroke)->Unit) {
         val layers=catalog.layers(id).ifEmpty { listOf(Layer(id)) }
         validateLayers(id,layers)
         for(layer in layers.filter { it.shown }) {

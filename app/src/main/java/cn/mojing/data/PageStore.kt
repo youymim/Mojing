@@ -19,9 +19,9 @@ fun PagePlan.rows(doc:String)=leaves.mapIndexed { i,p ->
 
 suspend fun Catalog.plan(d:Document):PagePlan {
     val rows=pageRows(d.id)
-    if(rows.isEmpty()) return PagePlan(d.pages)
+    if(rows.isEmpty()) return PagePlan(d.pages).copy(template=d.template)
     require(rows.size==d.pages)
-    return PagePlan(rows.maxOf { it.source }+1,rows.map { it.leaf() },rows.first().spread)
+    return PagePlan(rows.maxOf { it.source }+1,rows.map { it.leaf() },rows.first().spread,d.template)
 }
 
 internal fun DataOutputStream.writePlan(plan:PagePlan) {
@@ -34,13 +34,13 @@ internal fun DataOutputStream.writePlan(plan:PagePlan) {
     }
 }
 
-internal fun DataInputStream.readPlan(count:Int):PagePlan {
+internal fun DataInputStream.readPlan(count:Int,template:Int?=null):PagePlan {
     val originals=readInt()
     val spread=Spread.valueOf(readUTF())
     return PagePlan(originals,List(count) {
         Leaf(readInt(),readInt(),readInt(),Insets(readInt(),readInt(),readInt(),readInt()),
             readBoolean(),readInt().takeUnless { it == -1 })
-    },spread)
+    },spread,template)
 }
 
 internal val blankSize=PageSize(595,842)

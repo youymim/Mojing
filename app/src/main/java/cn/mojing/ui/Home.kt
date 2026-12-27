@@ -92,6 +92,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
     val links by vm.links.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf("recent") }
     var search by rememberSaveable { mutableStateOf("") }
+    var chosen by rememberSaveable(section,search) { mutableStateOf(arrayListOf<String>()) }
     var dialog by rememberSaveable { mutableStateOf("") }
     var currentId by rememberSaveable { mutableStateOf("") }
     val current=documents.find { it.id==currentId }
@@ -141,6 +142,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
             if(nav && !wide) nav=false else if(search.isNotEmpty()) search=""
             else select(folder?.parent ?: if(folder==null) "recent" else "root")
         }
+        BackHandler(chosen.isNotEmpty()) { chosen=arrayListOf() }
         val rail:@Composable ()->Unit = {
             Surface(Modifier.width(232.dp).fillMaxHeight(),color=colors.surface) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -213,6 +215,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Action("新建笔记",Glyph.NOTE,true){dialog="新建笔记"}
                     Action("新建画布",Glyph.BOARD){dialog="新建画布"}
+                    Action("新建纸本",Glyph.NOTE){dialog="新建纸本"}
                     Action("导入 PDF",Glyph.PDF){launcher.launch(arrayOf("application/pdf"))}
                 }
                 Spacer(Modifier.height(24.dp))
@@ -224,6 +227,9 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     Text("${list.size} 份",color=colors.onSurfaceVariant,fontSize=13.sp)
                     Tool(if(options.grid) Glyph.LIST else Glyph.GRID,"切换列表或网格"){vm.grid(!options.grid)}
                 }
+                val ids=remember(chosen) { chosen.toSet() }
+                LibrarySelection(vm,list.filter { it.id in ids },folders,tags,
+                    { chosen=ArrayList(list.map { it.id }) },{chosen=arrayListOf()})
                 Spacer(Modifier.height(12.dp))
                 val subs=if(section=="root" || folder!=null) folders.filter { it.parent==folder?.id } else emptyList()
                 if (list.isEmpty() && subs.isEmpty()) {
@@ -247,7 +253,9 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                         Surface(shape=shape){ NavRow(Glyph.FOLDER,f.name){select(f.id)} }
                     }
                     items(list,key={it.id}) { d ->
-                        DocumentItem(vm,d,options.grid,totals[d.id] ?: d.pages) { currentId=d.id; dialog=it }
+                        DocumentItem(vm,d,options.grid,totals[d.id] ?: d.pages,chosen.isNotEmpty(),d.id in ids,{
+                            chosen=ArrayList(if(d.id in ids) chosen-d.id else chosen+d.id)
+                        }) { currentId=d.id; dialog=it }
                     }
                 }
             }
@@ -263,6 +271,9 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 select={ dismiss(); backupTree.launch(null) },
                 backup={ dismiss(); vm.backupNow() },
                 disable={ dismiss(); vm.setBackupFolder(null) })
+            "新建纸本" -> NewNotebook(vm,folder?.id,null,dismiss)
+            "另存为纸本" -> current?.let { NewNotebook(vm,it.folder,it,dismiss) }
+            "设置封面页" -> current?.let { CoverPicker(vm,it,dismiss) }
             "导出批注 PDF" -> if(current!=null && current.kind==Kind.PDF) {
                 AlertDialog(onDismissRequest=dismiss,title={Text("导出批注 PDF")},text={
                     Column {
@@ -339,32 +350,40 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
     }
 }
 
-@Composable private fun DocumentItem(vm:Workspace,d:Document,grid:Boolean,visiblePages:Int,action:(String)->Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun DocumentItem(vm:Workspace,d:Document,grid:Boolean,visiblePages:Int,
+    selecting:Boolean,checked:Boolean,toggle:()->Unit,action:(String)->Unit) {
     var more by remember { mutableStateOf(false) }
     val date=remember(d.access){ SimpleDateFormat("MM 月 dd 日  HH:mm",Locale.CHINA).format(Date(d.access)) }
-    Surface({if(d.trash) more=true else vm.open(d)},shape=shape,color=colors.surface,
-        border=BorderStroke(1.dp,colors.outlineVariant)) {
-        Column(Modifier.padding(horizontal=14.dp,vertical=10.dp)) {
+    Surface(shape=shape,color=if(checked) colors.primaryContainer else colors.surface,
+        border=BorderStroke(1.dp,if(checked) colors.primary else colors.outlineVariant)) {
+        Column(Modifier.combinedClickable(onClick={if(selecting) toggle() else if(d.trash) more=true else vm.open(d)},
+            onLongClickLabel="多选",onLongClick=toggle).padding(horizontal=14.dp,vertical=10.dp)) {
+            if(grid) LibraryImage(vm,d,Modifier.fillMaxWidth().height(106.dp)) { Mark(d.kind.symbol,d.kind.hue) }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Box(Modifier.size(38.dp).background(d.kind.hue.copy(.12f),shape),contentAlignment=Alignment.Center){
+                if(!grid) LibraryImage(vm,d,Modifier.size(44.dp)) {
                     Mark(d.kind.symbol,d.kind.hue)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(if (grid) {
-                    if (d.kind==Kind.PDF) "PDF  ·  $visiblePages 页" else d.kind.title
+                    if (d.kind==Kind.PDF) (if(d.template!=null) "纸本" else "PDF")+"  ·  $visiblePages 页" else d.kind.title
                 } else d.name,Modifier.weight(1f),color=if(grid) colors.onSurfaceVariant else colors.onSurface,
                     fontSize=if(grid) 13.sp else 16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 if (d.pinned) Mark(Glyph.PIN,colors.primary,17.dp)
                 if (d.favorite) Mark(Glyph.STAR,Color(0xffc28a28),18.dp)
-                Box {
+                if(selecting) Checkbox(checked,{toggle()}) else Box {
                     Tool(Glyph.MORE,"文件操作"){more=true}
                     DropdownMenu(more,{more=false}) {
+                        Entry("多选"){more=false;toggle()}
                         if(!d.trash) {
                             Entry(if(d.favorite) "取消收藏" else "收藏"){vm.star(d);more=false}
                             Entry(if(d.pinned) "取消置顶" else "置顶"){vm.pin(d);more=false}
                             for (label in listOf("重命名","移动到","管理标签","导出工程"))
                                 Entry(label){action(label);more=false}
-                            if(d.kind==Kind.PDF) Entry("导出批注 PDF"){action("导出批注 PDF");more=false}
+                            if(d.kind==Kind.PDF) {
+                                Entry("设置封面页"){action("设置封面页");more=false}
+                                Entry(if(d.template==null) "导出批注 PDF" else "导出整本 PDF"){action("导出批注 PDF");more=false}
+                            } else Entry("另存为纸本"){action("另存为纸本");more=false}
                         }
                         Entry(if(d.trash) "恢复文件" else "移入回收站"){vm.trash(d);more=false}
                     }

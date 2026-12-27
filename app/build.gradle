@@ -12,8 +12,8 @@ android {
         minSdk 29
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionCode 17
-        versionName '0.16.0'
+        versionCode 18
+        versionName '0.17.0'
         manifestPlaceholders = [appLabel: '墨境']
         resourceConfigurations += ['zh','en']
     }
