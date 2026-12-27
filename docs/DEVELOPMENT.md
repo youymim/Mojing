@@ -2,6 +2,8 @@
 
 ## 0.14.0 合并回归
 
+0.14.0（15）为当前原版升级基线。签名、产物回读和覆盖安装结果见[发布核验](验证记录.md#互链版发布核验)。
+
 按 0.12.0 → 0.14.0 跳版验证，保留 Room 9、10、11 的 schema。定向运行 `./gradlew :app:testDebugUnitTest --tests '*NetworkTest' --tests '*ActivitySmokeTest' --tests '*ProcessRecoveryTest' --tests '*MigrationTest' --tests '*ArchiveTest'`。再跑 `./build.sh full`。检查 app/build/verification 下的 board-map.png、board-diagram.png、diagram.png 与 diagram.pdf。设备回归只用隔离空白模拟器。
 
 ## 画布导航回归
