@@ -1,5 +1,7 @@
 # 墨境 · 新对话从这里开始
 
+**开发中**　0.13.0（14）为本地画布里程碑，不单独签名。计划与 0.14.0（15）一起推送并申请一次审批。当前公开基线仍为 0.12.0，发布后再切换任务指针。
+
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
 **[0.12.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.12.0)（13）已发布**。签名源码 [e6b3372](https://github.com/youymim/Mojing/commit/e6b3372034f7e4bb9a710b821a45539a5b3039ea)，Room v9、归档 v9、InkCodec v5。见[签名和升级核验](验证记录.md#混合编辑版发布核验)。后续以 0.12.0 为升级基线，按[0.13.0 任务](prompts/0.13.0.md)开发画布全局导航和命名区域，版本码至少 14。保留各版未结项。

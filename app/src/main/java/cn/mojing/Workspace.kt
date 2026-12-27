@@ -40,7 +40,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val files=Originals(app,catalog)
     private val archive=Archive(app,database)
     val transfer=MutableStateFlow<String?>(null)
-    data class Selection(val board:String,val area:Box?=null)
+    data class Selection(val board:String,val area:Box?=null,val region:NamedArea?=null)
     val selection=MutableStateFlow<Selection?>(null)
     fun exportBoard(uri:Uri?,format:BoardFormat)=transition {
         val selected=selection.value ?: return@transition

@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=9
+    private val version=10
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -102,6 +102,16 @@ class Archive(private val ctx:Context,private val lib:Library,
                         val actual=hash.digest().hex()
                         require(length==size && actual==d.sha256) { "原件校验失败「${d.name}」" }
                         writeUTF(actual)
+                    }
+                    if(d.kind!=Kind.PDF) {
+                        val style=dao.style(d.id).first() ?: BoardStyle(d.id)
+                        writeInt(style.tint);writeInt(style.spacing);writeInt(style.opacity)
+                        val regions=dao.regions(d.id).first()
+                        writeInt(regions.size)
+                        for(region in regions) {
+                            writeUTF(region.id);writeUTF(region.name)
+                            with(region.area) { writeDouble(l);writeDouble(t);writeDouble(r);writeDouble(b) }
+                        }
                     }
                     val layers=dao.layers(d.id).ifEmpty { listOf(Layer(d.id)) }
                     validateLayers(d.id,layers)
@@ -282,6 +292,14 @@ class Archive(private val ctx:Context,private val lib:Library,
             val digest=if (kind==Kind.PDF) copyPdf(id,pages,staged,job) else null
             val d=Document(id,title,kind,folder,pages,page,digest,time,star,pin,trash,paper)
             docs[old]=d;dao.create(d)
+            if(format>=10 && kind!=Kind.PDF) {
+                dao.saveStyle(BoardStyle(id,readInt(),readInt(),readInt()))
+                val areas=hashSetOf<String>()
+                repeat(count()) {
+                    require(areas.add(key()))
+                    dao.saveRegion(NamedArea(id,label(),Box(readDouble(),readDouble(),readDouble(),readDouble())))
+                }
+            }
             val layers=if(format<3) listOf(Layer(id)) else List(count(32)) { rank ->
                 Layer(id,key(),label(),rank,readBoolean(),readBoolean(),readBoolean())
             }

@@ -16,6 +16,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix as PdfMatrix
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -60,7 +61,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
             try {
                 progress("正在绘制纸张与摘录")
                 val canvas=Canvas(image)
-                drawPaper(canvas,doc.paper,area,size)
+                drawPaper(canvas,doc.paper,area,size,catalog.style(id).first())
                 progress("正在导出可见图层")
                 if(format==BoardFormat.PNG) {
                     val paint=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -157,15 +158,16 @@ internal class BoardExport(private val context:Context,private val db:Library) {
     }
 }
 
-private fun drawPaper(canvas:Canvas,paper:Paper,area:Box,size:BoardSize) {
-    canvas.drawColor(if(paper==Paper.CREAM) 0xfff9f2dc.toInt() else 0xfffdfdfc.toInt())
+internal fun drawPaper(canvas:Canvas,paper:Paper,area:Box,size:BoardSize,style:BoardStyle?=null) {
+    canvas.drawColor(style?.tint?.takeIf { it!=0 } ?: if(paper==Paper.CREAM) 0xfff9f2dc.toInt() else 0xfffdfdfc.toInt())
     if(paper==Paper.PLAIN || paper==Paper.CREAM) return
     val thickness=min(2.0,size.scale)
     val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color=if(paper==Paper.DOTS) 0xffcad3df.toInt() else 0xffdce4ed.toInt()
+        alpha=255*(style?.opacity ?: 100)/100
         strokeWidth=max(1f,(.45*thickness).toFloat())
     }
-    var spacing=if(paper==Paper.LINES) 32.0 else 24.0
+    var spacing=style?.spacing?.takeIf { it>0 }?.toDouble() ?: if(paper==Paper.LINES) 32.0 else 24.0
     while(spacing*size.scale<12) spacing*=2
     val step=spacing*size.scale
     val x0=((-area.l%spacing+spacing)%spacing)*size.scale

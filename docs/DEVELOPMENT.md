@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 画布导航回归
+
+用 `./gradlew :app:testDebugUnitTest --tests '*BoardMapTest' --tests '*BoardExportTest' --tests '*MigrationTest' --tests '*ArchiveTest'` 检查边界、隐藏层、导出和迁移，再运行完整构建。保留 Room 10 schema 以验证后续跳版升级。
+
 ## 0.12.0 混合编辑回归
 
 **云机资源**　8 GiB 云机可为本次构建设置 `GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx1650m -Dorg.gradle.workers.max=1"`，避免 Kotlin 重编译与软件模拟器同时争用内存。先让隔离模拟器完成启动，确认 adb 能稳定读取属性。PdfEdgeDeviceTest 的整页预取断言需要容纳 27 个 256 × 256 ARGB 块。缓存预算取堆的七分之一与 48 MiB 的较小值，测试设备宜给应用至少 64 MiB 堆。若超时，先看错误中的 heap、tiles、opens 和 inserts，区分容量限制与渲染未完成。

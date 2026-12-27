@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mojing.Workspace
+import kotlinx.coroutines.launch
 import cn.mojing.core.CardKind
 import cn.mojing.core.Stroke
 import cn.mojing.core.ShapeKind
@@ -110,6 +111,11 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var eraserDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     var papers by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(false) }
+    var regions by remember { mutableStateOf(false) }
+    val scope=rememberCoroutineScope()
+    if(custom) PaperDialog(side ?: s,paper) { custom=false }
+    if(regions) RegionDialog(vm,side ?: s,if(side==null) firstView else otherView) { regions=false }
     fun show(n:Int) {
         display=n
         selecting=false
@@ -134,13 +140,16 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 verticalAlignment=Alignment.CenterVertically) {
                 TextButton({vm.selection.value=null}) { Text("取消") }
                 Text("框选导出",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,maxLines=1)
-                TextButton({vm.selection.value=Workspace.Selection(paperDoc.id)},enabled=area!=null) { Text("重选") }
+                TextButton({vm.selection.value=selection?.copy(area=null)},enabled=area!=null) { Text("重选") }
                 TextButton({png.launch("$filename.png")},enabled=area!=null) { Text("存为 PNG") }
                 TextButton({pdf.launch("$filename.pdf")},enabled=area!=null) { Text("存为 PDF") }
             }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=16.dp).horizontalScroll(rememberScrollState()),
                 verticalAlignment=Alignment.CenterVertically) {
+                TextButton({regions=true},enabled=area!=null) {
+                    Text(if(selection?.region==null) "命名区域" else "保存边界")
+                }
                 Text(if(size==null) "用笔或手指在画布上拖出矩形" else
                     "PNG  ${size.width} × ${size.height} 像素    ·    单页 PDF    ·    再次拖动可重选",
                     color=colors.primary,fontSize=14.sp)
@@ -181,6 +190,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 if (s.pdf==null || side!=null) Box {
                     if(side==null) Tool(Glyph.GRID,"纸张背景"){papers=true}
                     DropdownMenu(papers,{papers=false}) {
+                        Entry("自定义背景") { papers=false;custom=true }
                         listOf("空白","点阵","方格","横线","护眼纸").forEachIndexed { i,title ->
                             Entry((if(i==paper.ordinal) "✓  " else "")+title) { vm.paper(Paper.entries[i]); papers=false }
                         }
@@ -377,6 +387,12 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Tool(Glyph.PLUS,"放大"){view?.zoom(1.25)}
                 TextButton({view?.reset()}) {Text(if(active.pdf!=null) "适应页面" else "回到原点")}
                 Separator()
+                if(active.pdf==null) {
+                    val mini by active.mini.collectAsStateWithLifecycle()
+                    TextButton({active.mini.value=!mini}) { Text(if(mini) "关闭地图" else "缩略地图") }
+                    TextButton({scope.launch { view?.fitBoard(active.extent()) }}) { Text("全部内容") }
+                    TextButton({regions=true}) { Text("命名区域") }
+                }
                 TextButton({vm.finger(!o.finger)}){Text(if(o.finger) "手指书写 · 开" else "手指书写 · 关")}
             }
         }

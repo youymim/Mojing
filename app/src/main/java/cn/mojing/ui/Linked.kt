@@ -161,9 +161,12 @@ import cn.mojing.editor.*
                     if(item.pdf!=null) emptyList() else all.filter { it.board==item.doc.id }
                 }
                 val save by item.state.collectAsStateWithLifecycle()
+                val style by item.style.collectAsStateWithLifecycle(null)
+                var surface by remember(item) { mutableStateOf<SheetView?>(null) }
                 Box(frame) {
                     AndroidView(factory={ctx->
                         SheetView(ctx,item).also { v ->
+                            surface=v
                             onView(item,v)
                             if(item===board) destination=v
                             v.onZoom={onZoom(item,it)}
@@ -177,12 +180,13 @@ import cn.mojing.editor.*
                         v.brush=brush
                         v.options=o
                         v.paper=paper
+                        v.style=style
                         v.clips=clips
                         v.selecting=item.pdf!=null && selecting && activeSide
                         v.exporting=selection!=null
                         v.exportArea=selection?.takeIf { it.board==item.doc.id }?.area
                         v.onArea={ area ->
-                            if(vm.selection.value?.board==item.doc.id) vm.selection.value=Workspace.Selection(item.doc.id,area)
+                            if(vm.selection.value?.board==item.doc.id) vm.selection.value=vm.selection.value?.copy(area=area)
                         }
                         v.onDrag={x,y->pointer=if (x==null || y==null) null else Offset(x,y)-origin}
                         v.textSelection.drop=if(!activeSide || item.pdf==null) null else { value,x,y ->
@@ -205,6 +209,7 @@ import cn.mojing.editor.*
                             }
                         }
                     })
+                    if(item.pdf==null && selection==null) BoardMap(item,surface)
                     if(rail && item.pdf!=null) PageRail(item,closeRail)
                     if(activeSide && selected) Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
                     if(save.loading) LinearProgressIndicator(Modifier.fillMaxWidth())

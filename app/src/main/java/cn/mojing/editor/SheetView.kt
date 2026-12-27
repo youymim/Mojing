@@ -103,6 +103,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             base.invalidate()
         }
     var options=Options()
+    var style:BoardStyle?=null
+        set(value) { if(field!=value) { field=value; base.invalidate() } }
     var paper=session.doc.paper
         set(value) { if (field!=value) { field=value; base.invalidate() } }
     var onZoom:(Float)->Unit={}
@@ -386,7 +388,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                     canvas.restore()
                 }
             } else {
-                drawPaper(canvas)
+                drawPaper(canvas,paper,cam.area(),BoardSize(width,height,cam.scale),style)
                 moving?.let {
                     val b=it.bounds
                     grid.style=Paint.Style.STROKE
@@ -529,6 +531,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if(session.pdf!=null) layoutPages(drag)
         else {
             session.moved(cam.pose)
+            session.viewport.value=cam.area()
             session.request(cam.area())
             overlay.invalidate()
             base.invalidate()
@@ -653,32 +656,20 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private fun clipPaper(canvas:Canvas,frame:Frame) {
         canvas.clipRect(cam.sx(frame.x),cam.sy(frame.y),cam.sx(frame.bounds.r),cam.sy(frame.bounds.b))
     }
-    private fun drawPaper(canvas:Canvas) {
-        canvas.drawColor(if (paper==Paper.CREAM) 0xfff9f2dc.toInt() else 0xfffdfdfc.toInt())
-        if (paper==Paper.CREAM || paper==Paper.PLAIN) return
-        grid.color=if (paper==Paper.DOTS) 0xffcad3df.toInt() else 0xffdce4ed.toInt()
-        grid.strokeWidth=max(1f,density*.45f)
-        var step=(if (paper==Paper.LINES) 32.0 else 24.0)*cam.scale
-        while (step<12*density) step*=2
-        while (step>100*density) step/=2
-        val x0=((width*.5-cam.pose.x*cam.scale)%step+step)%step
-        val y0=((height*.5-cam.pose.y*cam.scale)%step+step)%step
-        var y=y0
-        while (y<height) {
-            if (paper==Paper.DOTS) {
-                var x=x0
-                while (x<width) {
-                    canvas.drawCircle(x.toFloat(),y.toFloat(),density*.95f,grid)
-                    x+=step
-                }
-            } else canvas.drawLine(0f,y.toFloat(),width.toFloat(),y.toFloat(),grid)
-            y+=step
-        }
-        if (paper==Paper.GRID) {
-            var x=x0
-            while (x<width) { canvas.drawLine(x.toFloat(),0f,x.toFloat(),height.toFloat(),grid); x+=step }
-        }
+    fun fitBoard(bounds:Box?) {
+        if(!::cam.isInitialized || session.penDown) return
+        if(bounds==null) { reset();return }
+        val z=min(width*.86/(bounds.r-bounds.l),height*.86/(bounds.b-bounds.t))/cam.base
+        // Stay within the safe editable zoom range. Extreme outliers use the overview.
+        if(z<.08) session.wide.value=true else locate(bounds)
     }
+
+    fun panBoard(x:Double,y:Double) {
+        if(!::cam.isInitialized || session.penDown || session.pdf!=null) return
+        cam.pose=cam.pose.copy(x=x.coerceIn(-1e10,1e10),y=y.coerceIn(-1e10,1e10))
+        changed()
+    }
+
     private fun start(e:MotionEvent,i:Int,stylus:Boolean) {
         if (session.state.value.error!=null) return
         if (session.state.value.loading && (session.pdf==null || brush.erase ||

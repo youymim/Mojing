@@ -4,7 +4,7 @@ import cn.mojing.core.*
 import cn.mojing.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.*
 import java.io.File
 
 data class SaveState(val pending:Int=0,val error:String?=null,val loading:Boolean=false,
@@ -480,6 +480,20 @@ class Session(
         }
         request(area,true,historyOnly=true)
     }
+    val style=db.style(doc.id)
+    val regions=db.regions(doc.id)
+    val viewport=MutableStateFlow<Box?>(null)
+    val mini=MutableStateFlow(false)
+    val wide=MutableStateFlow(false)
+    val overview=db.boardChanges(doc.id).conflate().map {
+        delay(150)
+        db.overview(doc.id)
+    }
+    fun save(style:BoardStyle)=enqueue { db.saveStyle(style) }
+    fun save(region:NamedArea)=enqueue { db.saveRegion(region) }
+    fun remove(region:NamedArea)=enqueue { db.removeRegion(region) }
+    suspend fun extent()=db.extent(doc.id)
+
     val bookmarks=db.bookmarks(doc.id)
     fun saveBookmark(name:String,previous:Bookmark?=null) {
         if(closed || penDown || doc.kind==Kind.PDF || (previous!=null && previous.doc!=doc.id)) return

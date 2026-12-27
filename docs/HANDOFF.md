@@ -1,5 +1,7 @@
 # 墨境｜开发交接与下一步
 
+**开发中**　0.13.0（14）为本地画布里程碑，不单独签名。计划与 0.14.0（15）一起推送并申请一次审批。当前公开基线仍为 0.12.0，发布后再切换任务指针。
+
 ## 0.12.0 混合编辑交接
 
 - 对象模型见 core 的 Card、Ink、Lasso、Space。编辑入口为 ui/Editor、TextPanels 和 Workspace，输入与绘制在 SheetView、InkLasso、InkTiles、CardCache。PDF 原页文字批注仍按原页坐标编辑。
