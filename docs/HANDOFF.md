@@ -3,12 +3,14 @@
 ## 0.12.0 混合编辑交接
 
 - 对象模型见 core 的 Card、Ink、Lasso、Space。编辑入口为 ui/Editor、TextPanels 和 Workspace，输入与绘制在 SheetView、InkLasso、InkTiles、CardCache。PDF 原页文字批注仍按原页坐标编辑。
-- 数据路径见 data/Library、Relations、Cards、Selection 和 Archive。不要删除旧 schema 或单独清理 pictures。原版签名、验签、覆盖升级完成前使用 0.11.0 对照。见[实现说明](设计与实施.md#混合对象与历史)、[回归](验证记录.md#混合编辑回归)和[持续清单](ROADMAP_STATUS.md)。
+- 数据路径见 data/Library、Relations、Cards、Selection 和 Archive。不要删除旧 schema 或单独清理 pictures。后续覆盖升级使用 0.12.0 原版对照。见[实现说明](设计与实施.md#混合对象与历史)、[回归](验证记录.md#混合编辑回归)和[持续清单](ROADMAP_STATUS.md)。
 - 继续核对小米平板大图与笔迹同屏的内存、双栏拖动、对齐、复杂文字换行、图层锁定和来源跳转。各历史版本未结项保留。
 
-**仅维护原版 cn.mojing。0.11.0 增加六类图形、停笔识别与直尺，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
+**仅维护原版 cn.mojing。0.12.0 增加图片、文本框、便签和跨层混合编辑，[持续清单](ROADMAP_STATUS.md)列出验证边界，升级对照最近一次已签名的原版。** 笔记、画布及双栏画布已支持框选导出 PNG 和单页 PDF。请优先用小米平板核对实机保存、旋转和大选区。未完成项见第 7 节。
 
-[下载原版 0.11.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.11.0.apk) · [0.11.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.11.0)
+[下载原版 0.12.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.12.0.apk) · [0.12.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/e6b3372034f7e4bb9a710b821a45539a5b3039ea.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.12.0)
+
+[历史原版 0.11.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.11.0.apk) · [0.11.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.11.0)
 
 [历史原版 0.10.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.10.0.apk) · [0.10.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/4b4ff4ff921b1dc0028e4d5c64e8bf2b94c09b19.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.10.0)
 
@@ -18,7 +20,7 @@
 
 [工作流 50326095526](https://github.com/youymim/Mojing/actions/runs/50326095526) 对应历史原版 0.8.0（8）。原版 7 → 8 在隔离 Android 10 模拟器覆盖安装成功，Room v5 → v6 的合成画布样本保持一致。独立调试模拟器通过双栏强停重开。见[原始证据和复现步骤](验证记录.md#原版覆盖安装复测)。真机升级、系统重启和性能仍须单独复验。
 
-**[0.11.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.11.0)（12）已发布**。签名源码 [df8524b](https://github.com/youymim/Mojing/commit/df8524bb1043cbae7a3062fdbccda7b28602f3d8)，Room v8、归档 v8、InkCodec v4。见[签名和升级核验](验证记录.md#图形版发布核验)。后续以 0.11.0 为升级基线，按[0.12.0 任务](prompts/0.12.0.md)开发图片、文本、便签与混合编辑，版本码至少 13。保留各版未结项。
+**[0.12.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.12.0)（13）已发布**。签名源码 [e6b3372](https://github.com/youymim/Mojing/commit/e6b3372034f7e4bb9a710b821a45539a5b3039ea)，Room v9、归档 v9、InkCodec v5。见[签名和升级核验](验证记录.md#混合编辑版发布核验)。后续以 0.12.0 为升级基线，按[0.13.0 任务](prompts/0.13.0.md)开发画布全局导航和命名区域，版本码至少 14。保留各版未结项。
 
 - 滚动路径依次检查 SheetView.layoutPages、Session.requestPdf 和 PdfTiles.plan。保留页内锚点和矢量数据，勿按固定纸张尺寸优化。重测时同时记录重载次数、帧耗时、峰值内存和实际手势表现。
 - Room 与归档变更见第 5 节。开发版的 debug 签名不兼容已发布原版。不得为安装调试包而卸载原版或清库。
@@ -32,12 +34,12 @@
 | 用途 | 入口 |
 | --- | --- |
 | 日常开发 | [GitHub 主分支](https://github.com/youymim/Mojing/tree/main) · [最新完整工程 ZIP](https://github.com/youymim/Mojing/archive/refs/heads/main.zip) |
-| 复现已发布版本 | [v0.11.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.11.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/df8524bb1043cbae7a3062fdbccda7b28602f3d8.zip) |
+| 复现已发布版本 | [v0.12.0 发布页](https://github.com/youymim/Mojing/releases/tag/v0.12.0) · [固定版本源码](https://github.com/youymim/Mojing/archive/e6b3372034f7e4bb9a710b821a45539a5b3039ea.zip) |
 | 历史预览版 | [0.6.0 并装调试签名 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) · [SHA-256](https://github.com/youymim/Mojing/blob/downloads/SHA256SUMS) |
 | 使用与设计 | [操作指南](https://github.com/youymim/Mojing/blob/main/docs/联动与备份.md) · [需求、架构、存储与阶段设计](https://github.com/youymim/Mojing/blob/main/docs/设计与实施.md) |
 | 质量基线 | [实际验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md) · [可重复验收场景](https://github.com/youymim/Mojing/blob/main/docs/验收场景.md) |
 
-以 `v0.11.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
+以 `v0.12.0` 标签复现发布源码。main 保存工程，downloads 是独立的二进制分支，不要合并到 main。[0.5.0 安装包](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.5.0-debug.apk) 仍可下载。两个版本的证书不同，历史预览版 `cn.mojing.preview` 与 `cn.mojing` 数据隔离。使用「备份资料库」和「恢复备份或导入工程」转移副本。禁止为解决签名冲突卸载或清空原应用。
 
 ## 3. 产品约束
 
@@ -52,9 +54,9 @@
 | --- | --- | --- |
 | 资料库 | 多级文件夹、标签、搜索、最近打开、收藏、置顶、回收站、列表和网格 | 笔记和画布共用自由画布，尚无多页纸本 |
 | 笔迹 | 四种动态笔触、预览、历史采样、整笔与局部擦除、矩形与自由区域、轻点撤销重做、键盘快捷键 | 默认笔写、单指平移、双指缩放，可开启手指书写。真实拒掌和延迟待测 |
-| 画布 | 双精度世界坐标、空间分桶、按视口加载、分块绘制、五种纸张，矩形选区导出 PNG 和单页 PDF；图层显示、锁定、复制、调序；套索移动、复制粘贴、旋转、缩放、删除 | 图层最多 32 层。套索针对当前可编辑层的整笔，最多 2000 笔、20 万个采样点 |
+| 画布 | 双精度世界坐标、空间分桶、按视口加载、分块绘制、五种纸张，矩形选区导出 PNG 和单页 PDF；图层显示、锁定、复制、调序；套索移动、复制粘贴、旋转、缩放、删除 | 图层最多 32 层。套索和框选跨可编辑层，最多 12,000 项、100 万点和 32 MiB 编码内容 |
 | PDF | 导入本地未加密 PDF，双方向连续与滑动分页、缩略图、页面书签、跳页、缩放、记忆位置、目录、原页和文字窗选字、逐处搜索、文字标记与批注筛选、手写批注、临时隐藏、另存矢量批注 PDF | 原文件与笔迹分离。导出合并为页面内容。扫描件尚无 OCR，签名或加密文档不支持合并批注 |
-| 联动 | 独立 PDF、独立画布、双栏模式；横屏左右、竖屏上下，可交换、拖动分隔条、单侧全屏；多对多关联、框选图片与文字拖放、改写、双向定位和高亮 | 摘录来自原件，保留页号与页面坐标。摘录与手写笔迹独立移动 |
+| 联动 | 独立 PDF、独立画布、双栏模式；横屏左右、竖屏上下，可交换、拖动分隔条、单侧全屏；多对多关联、框选图片与文字拖放、改写、双向定位和高亮 | 摘录来自原件，保留页号与页面坐标。摘录可与笔迹组合移动 |
 | 保存 | 抬笔排队增量写入、操作历史、事务、重开恢复、工程及全库导出、校验与副本恢复 | 未提交内容可能因强杀丢失。每日自动备份默认关闭，开启后每天首次返回资料库时执行，可立即备份。全量、未加密、无自动轮换 |
 
 0.5.0 主要修复界面释放时写入队列可能被取消的问题，增加退出保存、跨进程回滚和自动备份验证。自动备份经用户选择本地目录后先写 .partial，回读核对 SHA-256，成功后改名为 .mojing。不要因为备份失败而删除旧副本。
@@ -93,21 +95,21 @@ InkCodec v3 保留原始采样和动态笔宽标志，切割后还记录可见�
 
 PDF 文字标记以 InkCodec v2 存入 strokes，每行四个角，样式按高亮、下划线、删除线依次编码。避免调整枚举顺序。只在 PDF 中使用。列表取固定头的版本、样式与 RGB，不解码全书笔迹。改色使用 recordPdf 的 priorIds 事务。文字摘录仍以 Excerpt.id 标识对象，归档恢复分配新 ID，另外重映射来源和画布。
 
-1. Room v8，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移及 v4→v5→v6→v7→v8 自动迁移。v8 给 edits 增加 cut，旧记录默认为 false。v7 给 excerpts 增加可空 original、content、coordinates、textHeight。旧图片摘录四列均为空。禁止破坏性清库。归档 v8 兼容 v1 至 v7，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
+1. Room v9，结构文件保存在 app/schemas。已有 v1→v2→v3 自动迁移、v3→v4 手写迁移及 v4→v5→v6→v7→v8 自动迁移。v8→v9 用 mixedMigration 把两种摘录转换为对象，增加对象标识、分组、层内顺序、锁定与跨层历史批次。v8 给 edits 增加 cut，旧记录默认为 false。v7 给 excerpts 增加可空 original、content、coordinates、textHeight。旧图片摘录四列均为空。禁止破坏性清库。归档 v9 兼容 v1 至 v8，笔迹编码 v1 使用大端序、双精度坐标、压感、时间和 CRC32。变更前补旧版读写和回滚测试。
 2. PDF 坐标使用显示页面左上角为原点的页面点，画布使用世界坐标。保持双精度，最后才转换成局部绘制坐标。不可将屏幕像素存成文档坐标。
-3. 笔迹和编辑记录同事务提交，画布撤销按文档和层隔离。PDF 按文档的 seq 顺序撤销，跨页片段共用一个 Edit，引用的每个 InkRow 保留原页。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
+3. 笔迹和编辑记录同事务提交，画布撤销按文档和层隔离，同一批次的跨层操作一起撤销。PDF 按文档的 seq 顺序撤销，跨页片段共用一个 Edit，引用的每个 InkRow 保留原页。保留失败重试和未保存状态提示。导出前等待写入完成，避免只读取屏幕缓存。数据库、文件和 PDF 重活放到后台。
 4. 不覆盖原始 PDF，不在仓库放密钥、用户笔记和私人文档。升级前先备份。新环境生成的调试密钥通常不同，不能保证覆盖安装。不得用卸载或清数据的方式解决签名冲突。
 
 ## 6. 已交付的画布框选导出
 
 1. Editor 底栏进入独立模式。Workspace.Selection 持有画布 ID 与世界坐标 Box，SheetView 将任意方向拖动的两角用 Camera.world 转换后归一化。双栏冻结 PDF 输入。系统返回和取消不会修改笔迹。配置变化保留已完成的选区，进程被杀后不会保留临时选区。
-2. 系统选择保存位置后等待写入队列排空，按图层顺序、可见性、相交范围和 rowid 每批读取 16 笔。纸张、摘录图像在笔迹下方，隐藏、撤销、擦除内容不导出。锁定且可见的层正常导出。
-3. 只为选区分配 ARGB 位图，最长边 4096 像素、最多 800 万像素，位图字节数上限为堆上限的 1/8。摘录从原件按 512 像素分块重渲染，不写入来源栏和文字层。PDF 以 144 dpi 放置背景，笔迹为矢量。跨边界笔迹按轮廓分片裁剪，圆形采样点在跨界笔迹中用 32 边形近似。
+2. 系统选择保存位置后等待写入队列排空，按图层顺序、可见性、相交范围和 zIndex、rowid 每批读取 16 项。纸张置于底部，摘录也按对象顺序绘制，隐藏、撤销、擦除内容不导出。锁定且可见的层正常导出。
+3. 只为选区分配 ARGB 位图，最长边 4096 像素、最多 800 万像素，位图字节数上限为堆上限的 1/8。图片摘录从 PDF 原件按选区采样，不写入来源栏和文字层。PDF 以 144 dpi 放置背景，笔迹为矢量。跨边界笔迹按轮廓分片裁剪，圆形采样点在跨界笔迹中用 32 边形近似。
 4. 临时文件生成后检查 PNG 尺寸、类型与结束标记，或重读 PDF 的页数、页面尺寸与内容流。随后写入目标。外部提供方写入中断仍可能留下不完整副本。实机需核对 HyperOS 文件选择器、进程回收及高密度画布。
 
 ## 7. 后续清单
 
-- 第二阶段余项：PDF 双页模式、页面与边距管理。画布补图片、文字、组合与对齐、连接线、命名区域、缩略地图、定位全部内容、对象双向链接。资料库补多选、封面、历史版本和可选加密保护。
+- 第二阶段余项：PDF 双页模式、页面与边距管理。画布补连接线、命名区域、缩略地图、定位全部内容、对象双向链接。资料库补多选、封面、历史版本和可选加密保护。
 - 第三阶段：像素与区域擦除、只擦荧光笔、双指撤销和三指重做、长按形状、直尺、预设笔、左右手模式、侧键映射、可停靠工具盘、草稿层、错题本、遮挡背诵、练习卷和计时。
 - 第四阶段：小米真机兼容性、低延迟方案对比、长时功耗、内存与磁盘缓存优化、离线 OCR、手写及公式检索、局部放大、录音时间轴和知识图谱。高级功能不要阻塞基础可靠性修复。
 
