@@ -12,7 +12,7 @@ import kotlinx.coroutines.channels.Channel
 
 /** A single decoder per viewport keeps simultaneous large photos out of the heap. */
 internal class CardCache(context:android.content.Context,private val refresh:(Stroke)->Unit,
-                         private val failure:(String)->Unit) {
+                         private val failure:(String)->Unit,private val resolve:suspend (Stroke)->Stroke={it}) {
     private val ctx=context.applicationContext
     private data class Preview(val edge:Int,val image:Bitmap)
     private val cache=object:LruCache<String,Preview>(min(24L*1024*1024,
@@ -24,7 +24,7 @@ internal class CardCache(context:android.content.Context,private val refresh:(St
     private val queue=Channel<Pair<Stroke,Int>>(64)
     private val worker=CoroutineScope(Dispatchers.Main.immediate).launch {
         for((s,edge) in queue) {
-            val image=try { withContext(Dispatchers.IO) { renderCard(ctx,s,edge) } }
+            val image=try { withContext(Dispatchers.IO) { renderCard(ctx,resolve(s),edge) } }
             catch(e:CancellationException) { throw e }
             catch(e:Exception) { failed.add(s.id);failure(e.message ?: "无法读取图片");null }
             pending.remove(s.id)

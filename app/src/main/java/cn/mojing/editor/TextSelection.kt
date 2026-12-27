@@ -57,7 +57,7 @@ class TextSelection(private val view:SheetView,private val session:Session,
         clear()
         loading=CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                val result=PdfText(view.context.applicationContext).read(requireNotNull(session.pdf),page)
+                val result=PdfText(view.context.applicationContext,plan=session.plan).read(requireNotNull(session.pdf),page)
                 result.warning?.let(view.onError)
                 val text=result.layout ?: return@launch
                 if(text.spans.isEmpty()) return@launch
@@ -86,10 +86,10 @@ class TextSelection(private val view:SheetView,private val session:Session,
             startY=e.y
             if(value!=null && frame!=null) {
                 val c=frame.camera(cam)
-                fun distance(p:Dot)=hypot(c.sx(p.x)-e.x,c.sy(p.y)-e.y)
+                fun distance(p:Dot)=frame.document(p).let { hypot(cam.sx(it.x)-e.x,cam.sy(it.y)-e.y) }
                 val first=distance(value.quads.first().a)
                 val last=distance(value.quads.last().c)
-                val point=c.world(e.x,e.y)
+                val point=frame.local(cam.world(e.x,e.y))
                 val inside=drop!=null && value.quads.any { it.bounds.touches(Box.between(point,point)) }
                 val touchRadius=if(inside) min(10*density,hypot(c.sx(value.quads.first().a.x)-c.sx(value.quads.last().c.x),
                     c.sy(value.quads.first().a.y)-c.sy(value.quads.last().c.y))*.28f) else 17*density
@@ -118,7 +118,7 @@ class TextSelection(private val view:SheetView,private val session:Session,
                         if(drop?.invoke(value,e.rawX,e.rawY)==true) clear()
                     } else view.onDrag(e.rawX,e.rawY)
                 } else {
-                    val at=layout?.nearest(frame.camera(cam).world(e.x,e.y))
+                    val at=layout?.nearest(frame.local(cam.world(e.x,e.y)))
                     if(at!=null) setRange(min(at,fixed)..max(at,fixed))
                 }
             }
@@ -132,7 +132,10 @@ class TextSelection(private val view:SheetView,private val session:Session,
     }
     fun draw(canvas:Canvas,cam:Camera,frames:List<Frame>) {
         fun render(value:Passage,handles:Boolean) {
-            val c=frames.firstOrNull { it.page==value.page }?.camera(cam) ?: return
+            val frame=frames.firstOrNull { it.page==value.page } ?: return
+            canvas.save()
+            with(frame.bounds) { canvas.clipRect(cam.sx(l),cam.sy(t),cam.sx(r),cam.sy(b)) }
+            val c=frame.inkCamera(canvas,cam)
             paint.color=if(handles) 0x553568ad else 0x88ffba22.toInt()
             val path=Path()
             for(q in value.quads) {
@@ -148,6 +151,7 @@ class TextSelection(private val view:SheetView,private val session:Session,
                 for(p in listOf(value.quads.first().a,value.quads.last().c))
                     canvas.drawCircle(c.sx(p.x),c.sy(p.y),7*density,paint)
             }
+            canvas.restore()
         }
         source?.let { render(it,false) }
         hit?.let { render(it,false) }

@@ -2,7 +2,9 @@
 
 新对话优先读 [AGENTS.md](../AGENTS.md) 和 [项目进度](PROJECT_STATUS.md)，执行 `python3 tools/next.py`。本文保留历史交付与证据，按需阅读。[环境指南](DEVELOPMENT.md) · [版本目录](prompts/README.md)
 
-**[0.14.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.14.0)（15）已发布**。签名源码 [fbddc60](https://github.com/youymim/Mojing/commit/fbddc604959049fe18cfb6e07c341dada9c59347)，Room v11、归档 v11、InkCodec v5。见[签名和升级核验](验证记录.md#互链版发布核验)。本版已包含 0.13.0 画布里程碑，未单独发布 0.13.0 安装包。后续以 0.14.0 为升级基线，按[0.15.0 任务](prompts/0.15.0.md)开发双页阅读、页面管理及专业 PDF 导出，版本码至少 16。保留各版未结项。
+**[0.14.0 原版测试版](https://github.com/youymim/Mojing/releases/tag/v0.14.0)（15）已发布**。签名源码 [fbddc60](https://github.com/youymim/Mojing/commit/fbddc604959049fe18cfb6e07c341dada9c59347)，Room v11、归档 v11、InkCodec v5。见[签名和升级核验](验证记录.md#互链版发布核验)。本版已包含 0.13.0 画布里程碑，未单独发布 0.13.0 安装包。0.14.0 继续作为原版升级基线。后续各版本在本地开发，每版一次本地提交并保留独立完整 APK。全部功能完成后再统一推送，原版签名仅由所有者审批。保留各版未结项。
+
+**本地开发 0.15.0（16）** · [页面管理与导出](联动与备份.md) · [交接入口](HANDOFF.md) · [回归记录](验证记录.md)。Room 与归档 v12，InkCodec v5。未申请原版签名，不能把本地调试包用于原版覆盖升级。
 
 > 接手 https://github.com/youymim/Mojing 的 main，先读 docs/START_HERE.md，按需查关联章节。用简体中文，保留本地改动，直接续做并验证。无需回看聊天记录，禁止索要或公开私钥、密码及用户笔记。
 

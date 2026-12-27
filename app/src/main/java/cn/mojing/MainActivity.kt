@@ -24,8 +24,8 @@ class MainActivity:ComponentActivity() {
             vm.activeId.value==vm.session.value?.doc?.id && vm.selection.value==null) {
             val s=vm.session.value ?: return super.dispatchKeyEvent(event)
             when(event.keyCode) {
-                KeyEvent.KEYCODE_PAGE_DOWN -> { vm.page(s.page+1);return true }
-                KeyEvent.KEYCODE_PAGE_UP -> { vm.page(s.page-1);return true }
+                KeyEvent.KEYCODE_PAGE_DOWN -> { vm.page(s.plan.next(s.page,1));return true }
+                KeyEvent.KEYCODE_PAGE_UP -> { vm.page(s.plan.next(s.page,-1));return true }
             }
         }
         if (event.action==KeyEvent.ACTION_DOWN && event.isCtrlPressed &&

@@ -100,7 +100,7 @@ import cn.mojing.editor.*
             items(clips,key={it.id}) { clip ->
                 val board=docs.find { it.id==clip.board }
                 val fromHere=clip.pdf==s.doc.id && clip.page==s.page
-                Text(if(fromHere) "当前页  ·  ${clip.title}" else "${clip.title}  ·  第 ${clip.page+1} 页",
+                Text(if(fromHere) "当前页  ·  ${clip.title}" else "${clip.title}  ·  第 ${if(clip.pdf==s.doc.id) s.number(clip.page) else clip.page+1} 页",
                     color=colors.primary,maxLines=2,overflow=TextOverflow.Ellipsis)
                 clip.content?.let { Text(it,maxLines=3,overflow=TextOverflow.Ellipsis) }
                 Text(board?.name.orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -177,14 +177,14 @@ import cn.mojing.editor.*
                             v.onVisit={vm.jumpTo(it,true)}
                         }
                     },modifier=Modifier.fillMaxSize(),update={v->
-                        v.showInk=item.doc.id!=hiddenPdf
+                        v.showInk=item.access==null && item.doc.id!=hiddenPdf
                         v.brush=brush
                         v.options=o
                         v.paper=paper
                         v.style=style
                         v.diagram=diagram
                         v.clips=clips
-                        v.selecting=item.pdf!=null && selecting && activeSide
+                        v.selecting=item.access==null && item.pdf!=null && selecting && activeSide
                         v.exporting=selection!=null
                         v.exportArea=selection?.takeIf { it.board==item.doc.id }?.area
                         v.onArea={ area ->

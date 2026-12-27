@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -36,7 +37,7 @@ class ToolingTest(unittest.TestCase):
     def test_completed_and_final_review(self):
         (self.directory / "docs").mkdir()
         (self.directory / "app").mkdir()
-        (self.directory / "docs/prompts").symlink_to(dev.ROOT / "docs/prompts")
+        shutil.copytree(dev.ROOT / "docs/prompts", self.directory / "docs/prompts")
         (self.directory / "app/build.gradle").write_text("versionName '1.3.0'\nversionCode 24")
         path = self.directory / "docs/PROJECT_STATUS.md"
         prefix = "- 当前原版：1.3.0\n- 当前版本码：24\n- 下一版本："
@@ -44,6 +45,19 @@ class ToolingTest(unittest.TestCase):
         self.assertIn("第六节", current(self.directory))
         path.write_text(prefix + "完成")
         self.assertIn("路线已结束", current(self.directory))
+
+    def test_local_milestone(self):
+        docs = self.directory / "docs"
+        shutil.copytree(dev.ROOT / "docs/prompts", docs / "prompts")
+        (self.directory / "app").mkdir()
+        (self.directory / "app/build.gradle").write_text("versionName '0.15.0'\nversionCode 16")
+        status = "- 当前原版：0.14.0\n- 当前版本码：15\n- 本地版本：0.15.0（16）\n- 下一版本：0.16.0"
+        path = docs / "PROJECT_STATUS.md"
+        path.write_text(status, encoding="utf8")
+        self.assertIn("基线 0.15.0", current(self.directory))
+        path.write_text(status.replace("（16）", "（15）"), encoding="utf8")
+        with self.assertRaises(ValueError):
+            current(self.directory)
 
     def test_version_order(self):
         self.assertGreater(version("0.10.0"), version("0.9.0"))

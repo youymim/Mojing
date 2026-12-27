@@ -226,12 +226,13 @@ internal class ShapeTool(private val session:Session,private val density:Float) 
         val f=draft ?: selected()?.figure ?: return
         val n=if(draft!=null) page else selectedPage
         val paper=if(session.pdf==null) null else frames.firstOrNull { it.page==n } ?: return
-        val c=paper?.camera(cam) ?: cam
+        canvas.save()
+        val c=paper?.inkCamera(canvas,cam) ?: cam
         fun x(p:Dot)=c.sx(p.x)
         fun y(p:Dot)=c.sy(p.y)
         if(draft!=null) {
             canvas.save()
-            if(paper!=null) canvas.clipRect(c.sx(0.0),c.sy(0.0),c.sx(paper.size.width.toDouble()),c.sy(paper.size.height.toDouble()))
+            if(paper!=null) with(paper.local(paper.bounds)) { canvas.clipRect(c.sx(l),c.sy(t),c.sx(r),c.sy(b)) }
             val o=c.world(0f,0f)
             Ribbon(tip.copy(pen=Pen.BALL,dynamic=false),o.x,o.y,c.scale).load(f.stroke("",tip)).draw(canvas,paint)
             canvas.restore()
@@ -265,5 +266,6 @@ internal class ShapeTool(private val session:Session,private val density:Float) 
             }
             label(canvas,f.angle,x(turn)+9*density,y(turn)+4*density)
         }
+        canvas.restore()
     }
 }

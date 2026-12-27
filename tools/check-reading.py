@@ -1,6 +1,7 @@
-"""Linux host verification. Run :app:recoveryClasspath first. No device metrics here."""
+"""Host verification. Run :app:recoveryClasspath first. No device metrics here."""
 import os
-import resource
+if os.name == "posix":
+    import resource
 import subprocess
 import tempfile
 from pathlib import Path
@@ -13,8 +14,12 @@ java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.envi
 args = [java, "-Xmx950m", "-Djava.awt.headless=true", "--add-opens=java.base/java.io=ALL-UNNAMED"]
 if os.environ.get("MOJING_ROBOLECTRIC"):
     args.append("-Drobolectric.dependency.dir=" + str(Path(os.environ["MOJING_ROBOLECTRIC"]).resolve()))
-subprocess.run(args + ["-cp", cp, "org.junit.runner.JUnitCore", "cn.mojing.ReadingTest"], cwd=app, check=True)
-print("ReadingTest JVM peak RSS (Linux KiB):", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+with tempfile.TemporaryDirectory() as d:
+    argfile = Path(d) / "classpath.args"
+    argfile.write_text('-cp "' + cp.replace("\\", "/") + '"')
+    subprocess.run(args + ["@" + str(argfile), "org.junit.runner.JUnitCore", "cn.mojing.ReadingTest"], cwd=app, check=True)
+if os.name == "posix":
+    print("ReadingTest JVM peak RSS (KiB):", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["pdftoppm", "-r", "36", "-cropbox", "-png", str(source), tmp + "/p"], check=True)
     pages = sorted(Path(tmp).glob("p-*.png"))

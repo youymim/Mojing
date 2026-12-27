@@ -22,7 +22,7 @@ import java.security.MessageDigest
 import kotlin.math.hypot
 
 /** Read only the library copy. A destination is opened for writing only after preflight. */
-class PdfExport(private val context:Context,private val catalog:Catalog) {
+class PdfExport(private val context:Context,private val catalog:Catalog,private val editable:Boolean=false) {
     suspend fun export(id:String,destination:Uri,progress:(String)->Unit):Int {
         require(destination.scheme=="content") { "请使用系统文件选择器另存副本" }
         return writeVerified(id,progress) {
@@ -47,22 +47,24 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
             }
         }
         check(sha.digest().joinToString("") { "%02x".format(it) }==doc.sha256) { "原始 PDF 校验失败" }
-        val pages=catalog.markedPages(id)
+        val plan=catalog.plan(doc)
+        val pages=catalog.markedPages(id).filter { plan.position(it)>=0 }
+        val changed=plan.leaves.withIndex().any { (i,p) -> p!=Leaf(i) }
         val temp=File.createTempFile("mojing-export-", ".pdf",context.cacheDir)
         try {
-            val result=if (pages.isEmpty()) source else {
+            val result=if (pages.isEmpty() && !changed) source else {
                 check(context.cacheDir.usableSpace > source.length()+16L*1024*1024) { "本机临时空间不足" }
                 // PdfRenderer defines the exact dimensions used by the editor, even for fractional boxes.
                 source.openPdf().use { reader ->
-                    check(reader.pageCount==doc.pages)
+                    check(reader.pageCount==plan.originals)
                     compose(source,temp,doc,pages,progress) { page ->
                         reader.openPage(page).use { it.width to it.height }
                     }
                 }
                 progress("正在检查导出副本")
                 temp.openPdf().use { reader ->
-                    check(reader.pageCount==doc.pages) { "导出页数异常" }
-                    for(index in pages) {
+                    check(reader.pageCount==plan.order.size) { "导出页数异常" }
+                    for(index in plan.order.indices) {
                         ensureActive()
                         reader.openPage(index).use { check(it.width>0 && it.height>0) }
                     }
@@ -82,7 +84,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                 }
                 out.flush()
             }
-            doc.pages
+            plan.order.size
         } finally { temp.delete() }
     }
 
@@ -95,17 +97,28 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
         PDDocument.load(source,memory).use { pdf ->
             require(!pdf.isEncrypted) { "受保护的 PDF 暂不支持导出批注" }
             require(pdf.signatureDictionaries.isEmpty()) { "为保留数字签名，请改用导出工程" }
-            require(pdf.numberOfPages==doc.pages) { "PDF 页数与资料库记录不一致" }
+            val plan=catalog.plan(doc)
+            require(pdf.numberOfPages==plan.originals) { "PDF 页数与资料库记录不一致" }
             if(pdf.version<1.4f) pdf.version=1.4f
             val opacity=mutableMapOf<Int,PDExtendedGraphicsState>()
             val diagram=catalog.diagram(doc.id)
-            for((n,index) in pages.withIndex()) {
+            require(!editable || diagram.paths.isEmpty()) { "连线需要合并保真副本，请切换导出方式" }
+            val arranged=pdf.arrange(plan)
+            val marked=pages.toSet()
+            for((n,index) in plan.order.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 require(index in 0 until doc.pages)
-                progress("正在合并批注页  ${n+1} / ${pages.size}")
-                val page=pdf.getPage(index)
-                val (width,height)=dimensions(index)
+                val leaf=plan.byId.getValue(index)
+                val page=arranged.getValue(index)
+                val draw=index in marked || diagram.paths.any { it.page==index }
+                if(!draw && leaf.turn==0 && leaf.edges==Insets()) continue
+                progress("正在生成页面  ${n+1} / ${plan.order.size}")
+                val (width,height)=if(leaf.source<0) blankSize.width to blankSize.height else dimensions(leaf.source)
                 val matrix=toPdf(page,width,height)
+                val b=page.cropBox
+                val geo=PageGeometry(PageSize(width,height),Box(b.lowerLeftX.toDouble(),b.lowerLeftY.toDouble(),
+                    b.upperRightX.toDouble(),b.upperRightY.toDouble()),page.rotation)
+                leaf.transform(geo.size)
                 // Resources and contents arrays can be shared across several source pages.
                 val entries=page.cosObject.getDictionaryObject(COSName.CONTENTS)
                 if(entries is COSArray) {
@@ -118,6 +131,29 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                     val images=local.getDictionaryObject(COSName.XOBJECT)
                     if(images is COSDictionary) local.setItem(COSName.XOBJECT,COSDictionary(images))
                     page.resources=PDResources(local)
+                }
+                // Keep content outside the original crop invisible when the paper is extended.
+                if(leaf.edges.run { minOf(left,top,right,bottom)<0 } && page.hasContents()) {
+                    PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.PREPEND,true,false).use { out ->
+                        out.saveGraphicsState()
+                        out.addRect(b.lowerLeftX,b.lowerLeftY,b.width,b.height)
+                        out.clip()
+                    }
+                    PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,false).use { it.restoreGraphicsState() }
+                }
+                page.adjust(leaf,geo)
+                if(!draw) continue
+                if(editable) {
+                    var cursor=0L
+                    do {
+                        val rows=catalog.visibleBatch(doc.id,index,cursor)
+                        for(row in rows) {
+                            currentCoroutineContext().ensureActive()
+                            page.addStandard(context,pdf,InkCodec.decode(row.id,row.data),geo,matrix)
+                            cursor++
+                        }
+                    } while(rows.isNotEmpty())
+                    continue
                 }
                 PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { out ->
                     out.saveGraphicsState()
@@ -141,7 +177,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog) {
                                 })
                                 alpha=a
                             }
-                            if(stroke.card!=null) out.cardPixels(context,pdf,stroke,Box(0.0,0.0,width.toDouble(),height.toDouble()))
+                            if(stroke.card!=null) out.cardPixels(context,pdf,stroke,stroke.bounds,true)
                             else out.drawInk(stroke)
                             cursor++
                         }

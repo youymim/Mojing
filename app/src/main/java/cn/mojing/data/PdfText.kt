@@ -52,7 +52,7 @@ private fun TextPosition.glyph(geo:PageGeometry):Glyph {
         advance,em,if(vertical) -1 else dir.toInt())
 }
 
-class PdfText(private val context:Context,private val ocr:OcrSource?=null) {
+class PdfText(private val context:Context,private val ocr:OcrSource?=null,private val plan:PagePlan?=null) {
     suspend fun read(file:File,page:Int,query:String="",progress:(Int)->Unit={}):TextResult=
         withContext(Dispatchers.IO) {
             PDFBoxResourceLoader.init(context)
@@ -62,7 +62,10 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null) {
             val job=currentCoroutineContext().job
             PDDocument.load(file,temp).use { pdf ->
                 require(!pdf.isEncrypted && pdf.currentAccessPermission.canExtractContent()) { "文档不允许提取文字" }
-                require(page in 0 until pdf.numberOfPages)
+                val source=plan?.byId?.getValue(page)?.source ?: page
+                if(term.isEmpty() && source<0) return@withContext TextResult(null,emptyList(),false,"空白笔记页没有原文")
+                require(source< pdf.numberOfPages)
+                val copies=plan?.order?.groupBy { plan.byId.getValue(it).source }
                 val results=mutableListOf<TextMatch>()
                 var layout:TextPage?=null
                 var truncated=false
@@ -94,20 +97,23 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null) {
                     }
                     override fun writePage() {
                         val n=currentPageNo-1
-                        var value=layoutText(n,glyphs)
-                        if(value.text.isBlank()) value=ocr?.recognize(file,n) ?: value
-                        if(value.text.isBlank()) empty=true
-                        if(term.isEmpty()) layout=value
-                        else for((hit,snippet) in value.matches(term)) {
-                            job.ensureActive()
-                            if(results.size>=200) { truncated=true;break }
-                            results.add(TextMatch(hit,snippet))
+                        val ids=if(term.isEmpty()) listOf(page) else if(copies==null) listOf(n) else copies[n].orEmpty()
+                        for(id in ids) {
+                            var value=layoutText(id,glyphs)
+                            if(value.text.isBlank()) value=ocr?.recognize(file,n) ?: value
+                            if(value.text.isBlank()) empty=true
+                            if(term.isEmpty()) layout=value
+                            else for((hit,snippet) in value.matches(term)) {
+                                job.ensureActive()
+                                if(results.size>=200) { truncated=true;break }
+                                results.add(TextMatch(hit,snippet))
+                            }
                         }
                     }
                 }
                 if(term.isEmpty()) {
-                    reader.startPage=page+1
-                    reader.endPage=page+1
+                    reader.startPage=source+1
+                    reader.endPage=source+1
                 }
                 reader.setShouldSeparateByBeads(false)
                 reader.writeText(pdf,StringWriter())
@@ -118,7 +124,7 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null) {
                     empty -> "部分页面无文字层，扫描件暂不支持识别"
                     else -> null
                 }
-                TextResult(layout,results,truncated,warning)
+                TextResult(layout,results.sortedBy { plan?.position(it.page) ?: it.page },truncated,warning)
             }
         }
 }

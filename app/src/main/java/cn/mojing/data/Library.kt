@@ -83,6 +83,42 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
 
 @Dao
 abstract class Catalog : Boards, Network {
+    @Query("SELECT doc, count(*) AS total FROM pdf_pages WHERE removed=0 GROUP BY doc")
+    abstract fun pageTotals():Flow<List<PageTotal>>
+    @Query("SELECT * FROM pdf_pages WHERE doc=:doc ORDER BY rank")
+    abstract suspend fun pageRows(doc:String):List<PageRow>
+    @Upsert abstract suspend fun savePages(rows:List<PageRow>)
+    @Query("SELECT source FROM pdf_pages WHERE doc=:doc AND id=:page")
+    abstract suspend fun originalPage(doc:String,page:Int):Int?
+    @Query("UPDATE documents SET pages=:count,page=:page WHERE id=:id")
+    abstract suspend fun pageCount(id:String,count:Int,page:Int)
+    @Transaction
+    open suspend fun applyPlan(doc:Document,previous:PagePlan,next:PagePlan,focus:Int) {
+        require(next.position(focus)>=0 && next.originals==previous.originals)
+        val current=requireNotNull(find(doc.id))
+        require(current.kind==Kind.PDF && plan(current)==previous) { "页面已变化，请重新打开" }
+        for(n in previous.leaves.size until next.leaves.size) {
+            val from=next.byId.getValue(n).copiedFrom ?: continue
+            val groups=mutableMapOf<String,String>()
+            var cursor=0L
+            do {
+                val rows=visibleBatch(doc.id,from,cursor)
+                for(row in rows) {
+                    currentCoroutineContext().ensureActive()
+                    val s=InkCodec.decode(row.id,row.data)
+                    val bundle=s.item.bundle.let { if(it.isEmpty()) "" else groups.getOrPut(it,::uid) }
+                    val figure=s.figure?.copy(id=UUID.randomUUID())
+                    val copy=s.copy(id=uid(),figure=figure,meta=s.item.copy(key=figure?.id?.toString() ?: uid(),bundle=bundle))
+                    insertStroke(copy.row(doc.id,n))
+                    cursor++
+                }
+            } while(rows.isNotEmpty())
+        }
+        savePages(next.rows(doc.id))
+        pageCount(doc.id,next.leaves.size,focus)
+        currentCoroutineContext().ensureActive()
+    }
+
     @Query("SELECT * FROM reading WHERE doc=:doc")
     abstract suspend fun reader(doc:String):ReaderSettings?
     @Upsert abstract suspend fun putReader(settings:ReaderSettings)
@@ -399,8 +435,8 @@ abstract class Catalog : Boards, Network {
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
     InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
-    Reference::class,Topic::class],version=11,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11)])
+    Reference::class,Topic::class,PageRow::class],version=12,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations

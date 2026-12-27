@@ -95,6 +95,15 @@ internal fun textCard(kind:CardKind,text:String,font:Int,center:Dot,width:Double
     return Card(kind,center,width,width*height/400,angle,text,font)
 }
 
+/** Only the thumbnail reads the original slot. The stored link targets the logical copy. */
+internal suspend fun Catalog.previewSource(s:Stroke):Stroke {
+    val card=s.card ?: return s
+    val link=card.source ?: return s
+    if(card.text.isNotEmpty()) return s
+    val slot=originalPage(link.pdf,link.page) ?: return s
+    return s.copy(card=card.copy(source=link.copy(page=slot)))
+}
+
 internal fun renderCard(context:Context,s:Stroke,edge:Int):Bitmap {
     val card=requireNotNull(s.card)
     if(card.kind==CardKind.IMAGE) {
@@ -154,7 +163,7 @@ internal fun drawCard(canvas:Canvas,card:Card,bitmap:Bitmap?,left:Double,top:Dou
 }
 
 /** Only embed pixels inside the exported region. Surrounding pen strokes remain vector paths. */
-internal fun PDPageContentStream.cardPixels(ctx:Context,pdf:PDDocument,s:Stroke,area:Box) {
+internal fun PDPageContentStream.cardPixels(ctx:Context,pdf:PDDocument,s:Stroke,area:Box,absolute:Boolean=false) {
     val b=s.bounds
     val l=max(area.l,b.l);val t=max(area.t,b.t)
     val w=min(b.r,area.r)-l;val h=min(b.b,area.b)-t
@@ -166,6 +175,8 @@ internal fun PDPageContentStream.cardPixels(ctx:Context,pdf:PDDocument,s:Stroke,
         try { drawCard(Canvas(pixels),requireNotNull(s.card),image,l,t,k) }
         finally { image.recycle() }
         val obj=LosslessFactory.createFromImage(pdf,pixels)
-        drawImage(obj,PdfMatrix(w.toFloat(),0f,0f,-h.toFloat(),(l-area.l).toFloat(),(t-area.t+h).toFloat()))
+        val x=if(absolute) l else l-area.l
+        val y=if(absolute) t else t-area.t
+        drawImage(obj,PdfMatrix(w.toFloat(),0f,0f,-h.toFloat(),x.toFloat(),(y+h).toFloat()))
     } finally { pixels.recycle() }
 }

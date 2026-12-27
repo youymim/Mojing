@@ -64,7 +64,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     val layer=stack.single { it.active }
     var bookmarks by rememberSaveable(active.doc.id) { mutableStateOf(false) }
     var managing by remember(active) { mutableStateOf(false) }
-    val canEdit=active.doc.id!=hiddenPdf && layer.editable
+    val canEdit=active.access==null && active.doc.id!=hiddenPdf && layer.editable
     val state=if(active===s) primaryState else secondaryState
     val hasError=primaryState.error!=null || secondaryState.error!=null
     var firstView by remember { mutableStateOf<SheetView?>(null) }
@@ -105,6 +105,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     LaunchedEffect(firstView,matches,match) { firstView?.textSelection?.hit=matches.getOrNull(match)?.hit }
     var reading by remember(s) { mutableStateOf(false) }
     var rail by rememberSaveable(s.doc.id) { mutableStateOf(false) }
+    var pageManager by remember(s) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
@@ -176,7 +177,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Text(when { hasError->"出错"; primaryState.pending+secondaryState.pending>0->"保存中";primaryState.loading || secondaryState.loading->"加载中";else->"已保存" },
                     Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
                     fontSize=12.sp)
-                if (side!=null && display==0) TextButton({
+                if (s.access==null && side!=null && display==0) TextButton({
                     if (brush.lasso) vm.brush.value=brush.copy(lasso=false)
                     selecting=!selecting
                     vm.activeId.value=s.doc.id
@@ -357,23 +358,32 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     Separator()
                 }
                 if (s.pdf!=null && display!=2) {
-                    TextButton({
-                        if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id
-                    }) { Text(if (hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") }
-                    Tool(Glyph.SEARCH,"查找与复制 PDF 文字"){reader=true}
-                    TextButton({outline=true}) { Text("目录") }
-                    TextButton({annotations=true}) { Text("批注列表") }
-                    TextButton({
-                        selecting=false
-                        vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false)
-                        vm.message.value="长按原页文字，拖动两端手柄选取"
-                    }) { Text("选字") }
-                    Tool(Glyph.LEFT,"上一页",enabled=page>0){vm.page(page-1)}
-                    TextButton({jump=true}) { Text("${page+1} / ${s.doc.pages} 页") }
-                    Tool(Glyph.RIGHT,"下一页",enabled=page+1<s.doc.pages){vm.page(page+1)}
+                    if(s.access!=null) Text("加密 · 只读") else {
+                        TextButton({
+                            if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id
+                        }) { Text(if (hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") }
+                        Tool(Glyph.SEARCH,"查找与复制 PDF 文字"){reader=true}
+                        TextButton({outline=true}) { Text("目录") }
+                        TextButton({annotations=true}) { Text("批注列表") }
+                        TextButton({
+                            selecting=false
+                            vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false)
+                            vm.message.value="长按原页文字，拖动两端手柄选取"
+                        }) { Text("选字") }
+                    }
+                    Tool(Glyph.LEFT,"上一页",enabled=s.plan.next(page,-1)>=0){vm.page(s.plan.next(page,-1))}
+                    TextButton({jump=true}) { Text("${s.number(page)} / ${s.plan.order.size} 页") }
+                    Tool(Glyph.RIGHT,"下一页",enabled=s.plan.next(page,1)>=0){vm.page(s.plan.next(page,1))}
                     Box {
-                        TextButton({reading=true}) { Text(mode.label+" ▾") }
+                        TextButton({reading=true}) { Text(s.plan.spread.label+" · "+mode.label+" ▾") }
                         DropdownMenu(reading,{reading=false}) {
+                            cn.mojing.core.Spread.entries.forEach { choice ->
+                                Entry((if(choice==s.plan.spread) "✓ " else "")+choice.label) {
+                                    reading=false
+                                    vm.pages(s,s.plan.copy(spread=choice),page)
+                                }
+                            }
+                            HorizontalDivider()
                             Reading.entries.forEach { m ->
                                 Entry((if(mode==m) "✓ " else "")+m.label) {
                                     firstView?.reading(m)
@@ -382,8 +392,9 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                             }
                         }
                     }
+                    if(s.access==null) TextButton({pageManager=true}) { Text("页面管理") }
                     TextButton({firstView?.fitWidth()}) { Text("适应宽度") }
-                    TextButton({rail=!rail;selecting=false}) { Text(if(rail) "收起缩略图" else "缩略图") }
+                    if(s.access==null) TextButton({rail=!rail;selecting=false}) { Text(if(rail) "收起缩略图" else "缩略图") }
                     TextButton({pageMarks=true}) { Text("页面书签") }
                     Separator()
                 }
@@ -415,6 +426,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             }
         }
     }
+    if(pageManager) PageManager(vm,s) { pageManager=false }
     if(pageMarks && s.pdf!=null) PageMarks(s) { pageMarks=false }
     if(bookmarks && active.pdf==null && view!=null) {
         BookmarkPanel(active,view) { bookmarks=false }
@@ -475,8 +487,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         val n=text.toIntOrNull() ?: 0
         AlertDialog(onDismissRequest={jump=false},title={Text("跳转到页")},text={
             OutlinedTextField(text,{text=it.filter(Char::isDigit).take(8)},
-                label={Text("1 至 ${s.doc.pages}")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
-        },confirmButton={TextButton({jump=false;vm.page(n-1)},enabled=n in 1..s.doc.pages){Text("跳转")}},
+                label={Text("1 至 ${s.plan.order.size}")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        },confirmButton={TextButton({jump=false;vm.page(s.plan.order[n-1])},enabled=n in 1..s.plan.order.size){Text("跳转")}},
             dismissButton={TextButton({jump=false}){Text("取消")}})
     }
 }

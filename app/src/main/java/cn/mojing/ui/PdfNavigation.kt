@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import kotlin.math.roundToInt
 
-private class Previews(private val file:File) {
+private class Previews(private val file:File,private val plan:cn.mojing.core.PagePlan) {
     private val lock=Mutex()
     private val cache=object:LruCache<Int,Bitmap>(4*1024*1024) {
         override fun sizeOf(key:Int,value:Bitmap)=value.allocationByteCount
@@ -33,13 +33,17 @@ private class Previews(private val file:File) {
     suspend fun get(n:Int)=withContext(Dispatchers.IO) {
         lock.withLock {
             cache.get(n) ?: file.openPdf().use { pdf ->
-                pdf.openPage(n).use { page ->
-                    val k=224f/maxOf(page.width,page.height)
-                    val image=Bitmap.createBitmap((page.width*k).roundToInt().coerceAtLeast(1),
-                        (page.height*k).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                val leaf=plan.byId.getValue(n)
+                if(leaf.source<0) return@withLock Bitmap.createBitmap(158,224,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                pdf.openPage(leaf.source).use { page ->
+                    val transform=leaf.transform(cn.mojing.core.PageSize(page.width,page.height))
+                    val size=transform.size
+                    val k=224f/maxOf(size.width,size.height)
+                    val image=Bitmap.createBitmap((size.width*k).roundToInt().coerceAtLeast(1),
+                        (size.height*k).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
                     image.eraseColor(Color.WHITE)
                     ensureActive()
-                    page.render(image,null,Matrix().apply { setScale(k,k) },PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.render(image,null,transform.renderMatrix(k),PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     ensureActive()
                     cache.put(n,image)
                     image
@@ -51,16 +55,17 @@ private class Previews(private val file:File) {
 
 @Composable internal fun PageRail(s:Session,close:()->Unit) {
     val current by s.currentPage.collectAsStateWithLifecycle()
-    val previews=remember(s) { Previews(requireNotNull(s.pdf)) }
-    val list=rememberLazyListState(current)
+    val previews=remember(s) { Previews(requireNotNull(s.pdf),s.plan) }
+    val pos=s.plan.position(current)
+    val list=rememberLazyListState(pos)
     LaunchedEffect(current) {
-        if(list.layoutInfo.visibleItemsInfo.none { it.index==current }) list.scrollToItem(current)
+        if(list.layoutInfo.visibleItemsInfo.none { it.index==pos }) list.scrollToItem(pos)
     }
     Surface(Modifier.fillMaxHeight().width(108.dp),shadowElevation=4.dp) {
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
             TextButton(close) { Text("收起缩略图",fontSize=12.sp) }
             LazyColumn(state=list,modifier=Modifier.fillMaxWidth()) {
-                items(s.doc.pages,key={ it }) { n ->
+                items(s.plan.order,key={ it }) { n ->
                     val bitmap by produceState<Result<Bitmap>?>(null,previews,n) {
                         value=try { Result.success(previews.get(n)) }
                         catch(e:CancellationException) { throw e }
@@ -73,12 +78,12 @@ private class Previews(private val file:File) {
                         Box(Modifier.fillMaxWidth().height(100.dp),contentAlignment=Alignment.Center) {
                             val image=bitmap?.getOrNull()
                             when {
-                                image!=null -> Image(image.asImageBitmap(),"第 ${n+1} 页缩略图",Modifier.fillMaxSize())
+                                image!=null -> Image(image.asImageBitmap(),"第 ${s.number(n)} 页缩略图",Modifier.fillMaxSize())
                                 bitmap==null -> CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
                                 else -> Text("预览失败",fontSize=12.sp)
                             }
                         }
-                        Text("${n+1}",fontSize=13.sp,color=if(active) colors.onPrimaryContainer else colors.onSurface)
+                        Text("${s.number(n)}",fontSize=13.sp,color=if(active) colors.onPrimaryContainer else colors.onSurface)
                     }
                 }
             }
@@ -95,7 +100,7 @@ private class Previews(private val file:File) {
     var edit by remember { mutableStateOf<PdfMark?>(null) }
     var remove by remember { mutableStateOf<PdfMark?>(null) }
     edit?.let { item ->
-        NameDialog(if(item.name=="第 ${item.page+1} 页" && marks.orEmpty().none { it.id==item.id })
+        NameDialog(if(item.name=="第 ${s.number(item.page)} 页" && marks.orEmpty().none { it.id==item.id })
             "添加页面书签" else "重命名书签",item.name,{edit=null}) { s.putMark(item.copy(name=it)) }
         return
     }
@@ -114,8 +119,8 @@ private class Previews(private val file:File) {
                 FilterChip(archived,{archived=true},{Text("已归档")})
                 TextButton({
                     archived=false
-                    edit=PdfMark(s.doc.id,s.page,"第 ${s.page+1} 页",requireNotNull(s.pose))
-                },enabled=ready) { Text("添加本页") }
+                    edit=PdfMark(s.doc.id,s.page,"第 ${s.number(s.page)} 页",s.index.paper(s.page).original(requireNotNull(s.pose)))
+                },enabled=ready && s.index[s.page]!=null) { Text("添加本页") }
             }
             val list=marks.orEmpty().filter { it.archived==archived }
             when {
@@ -129,7 +134,7 @@ private class Previews(private val file:File) {
                             close()
                         }.padding(top=10.dp)) {
                             Text(item.name,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Text("第 ${item.page+1} 页  ·  ${(item.pose.zoom*100).roundToInt()}%",fontSize=12.sp,color=colors.primary)
+                            Text("第 ${s.number(item.page)} 页  ·  ${(item.pose.zoom*100).roundToInt()}%",fontSize=12.sp,color=colors.primary)
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton({edit=item},enabled=ready) { Text("改名") }

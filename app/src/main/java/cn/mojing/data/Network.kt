@@ -83,14 +83,16 @@ class Mind(val all:List<Topic>) {
 
 data class LinkTarget(val ref:Ref,val label:String,val page:Int,val box:Box,val shown:Boolean=true)
 data class LinkRow(val identity:String,val kind:String,val page:Int,@Embedded val area:Box,val shown:Boolean) {
-    fun target(doc:String):LinkTarget {
+    fun target(doc:String,plan:cn.mojing.core.PagePlan?=null):LinkTarget {
         val label=when {
             kind.startsWith("05")->CardKind.entries[kind.takeLast(2).toInt(16)].label
             kind.startsWith("04")->"图形"
             kind.startsWith("02")->"文字标注"
             else->"笔迹"
         }
-        return LinkTarget(Ref(doc,identity),"$label · 第${page+1}页 · (${area.l.toLong()}, ${area.t.toLong()})",page,area,shown)
+        val pos=plan?.position(page) ?: page
+        val location=if(pos<0) "来源页已移除" else "第${pos+1}页"
+        return LinkTarget(Ref(doc,identity),"$label · $location · (${area.l.toLong()}, ${area.t.toLong()})",page,area,shown && pos>=0)
     }
 }
 
@@ -132,11 +134,12 @@ fun NamedArea.target()=LinkTarget(Ref(doc,id,ObjectType.AREA),name,0,area)
 suspend fun Catalog.resolve(refs:Collection<Ref>):Map<Ref,LinkTarget> = withContext(Dispatchers.IO) {
     val result=mutableMapOf<Ref,LinkTarget>()
     for((doc,values) in refs.toSet().groupBy { it.doc }) {
-        if(find(doc)?.trash!=false) continue
+        val entry=find(doc)?.takeUnless { it.trash } ?: continue
+        val pages=if(entry.kind==Kind.PDF) plan(entry) else null
         val byType=values.groupBy { it.type }
         fun put(t:LinkTarget) { result[t.ref]=t }
         byType[ObjectType.INK]?.map { it.key }?.chunked(400)?.forEach { keys ->
-            anchors(doc,keys).forEach { put(it.target(doc)) }
+            anchors(doc,keys).forEach { put(it.target(doc,pages)) }
         }
         if(ObjectType.AREA in byType) regions(doc).first().forEach { put(it.target()) }
         if(ObjectType.TOPIC in byType) {

@@ -33,7 +33,7 @@ import kotlinx.coroutines.CancellationException
     val request=query
     LaunchedEffect(request,s) {
         try {
-            result=PdfText(context).read(requireNotNull(s.pdf),s.page,request) { scanned=it }
+            result=PdfText(context,plan=s.plan).read(requireNotNull(s.pdf),s.page,request) { scanned=it }
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { error="读取文字失败。"+e.shortReason() }
         catch(e:LinkageError) { error="文档使用了暂不支持的 PDF 特性" }
@@ -50,7 +50,7 @@ import kotlinx.coroutines.CancellationException
                 TextButton({search()},enabled=input.isNotBlank()) { Text("查找") }
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                TextButton({input="";query="";focus.clearFocus()}) { Text("本页文字 · 第 ${s.page+1} 页") }
+                TextButton({input="";query="";focus.clearFocus()}) { Text("本页文字 · 第 ${s.number(s.page)} 页") }
                 if(query.isEmpty() && !found?.pageText.isNullOrBlank()) {
                     Spacer(Modifier.weight(1f))
                     TextButton({
@@ -81,7 +81,7 @@ import kotlinx.coroutines.CancellationException
                     LazyColumn(Modifier.heightIn(max=340.dp)) {
                         itemsIndexed(found.matches) { index,m ->
                             Column(Modifier.fillMaxWidth().clickable { close(); jump(found.matches,index) }.padding(vertical=10.dp)) {
-                                Text("第 ${m.page+1} 页",fontWeight=FontWeight.SemiBold,color=colors.primary)
+                                Text("第 ${s.number(m.page)} 页",fontWeight=FontWeight.SemiBold,color=colors.primary)
                                 val start=m.snippet.indexOf(request,ignoreCase=true)
                                 Text(buildAnnotatedString {
                                     append(m.snippet)

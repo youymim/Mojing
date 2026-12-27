@@ -43,6 +43,15 @@ class PdfDeviceTest {
             val target=originals.file(doc.id)
             copy=target
             assertEquals(3,doc.pages)
+            val plan=PagePlan(doc.pages).insert(0,true).insert(3,false)
+            val detected=plan.trim(target,null,null)
+            assertEquals(detected.byId.getValue(0).edges,detected.byId.getValue(3).edges)
+            assertEquals(cn.mojing.core.Insets(),detected.byId.getValue(4).edges)
+            val e=detected.byId.getValue(2).edges
+            assertTrue(e.left in 300..320 && e.top in 280..300 && e.right in 220..240 && e.bottom in 400..420)
+            val expanded=plan.trim(target,2,cn.mojing.core.Insets(-30,0,0,-20))
+            assertEquals(PageSize(630,820),expanded.byId.getValue(2).transform(PageSize(600,800)).size)
+            assertEquals(plan,expanded.trim(target,2,cn.mojing.core.Insets()))
             target.openPdf().use { pdf ->
                 pdf.openPage(2).use { page ->
                     val bitmap=PdfTiles.render(page,512,1,1,2f)

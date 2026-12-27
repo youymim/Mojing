@@ -43,13 +43,18 @@ class PageGeometry(val size:PageSize,val crop:Box,val rotation:Int) {
     }
 }
 
-data class Frame(val id:PageId,val size:PageSize,val x:Double=0.0,val y:Double=0.0) {
+data class Frame(val id:PageId,val size:PageSize,val x:Double=0.0,val y:Double=0.0,
+                 val paper:PaperTransform=PaperTransform(size,0,Insets())) {
     val bounds=Box(x,y,x+size.width,y+size.height)
     val page get()=id.source
-    fun local(p:Dot)=p.copy(x=p.x-x,y=p.y-y)
-    fun document(p:Dot)=p.copy(x=p.x+x,y=p.y+y)
-    fun local(box:Box)=Box(box.l-x,box.t-y,box.r-x,box.b-y)
-    fun camera(c:Camera)=Camera(c.w,c.h,c.base,c.pose.copy(x=c.pose.x-x,y=c.pose.y-y))
+    fun local(p:Dot)=paper.original(p.copy(x=p.x-x,y=p.y-y))
+    fun document(p:Dot)=paper.display(p).let { it.copy(x=it.x+x,y=it.y+y) }
+    fun local(box:Box)=Box.between(local(Dot(box.l,box.t)),local(Dot(box.r,box.b)))
+    fun camera(c:Camera):Camera {
+        val center=local(Dot(c.pose.x,c.pose.y))
+        val swap=paper.turn%2==1
+        return Camera(if(swap) c.h else c.w,if(swap) c.w else c.h,c.base,Pose(center.x,center.y,c.pose.zoom))
+    }
     fun clamp(p:Dot)=p.copy(x=p.x.coerceIn(x,bounds.r),y=p.y.coerceIn(y,bounds.b))
     fun contains(p:Dot)=p.x in x..bounds.r && p.y in y..bounds.b
 
@@ -84,30 +89,56 @@ data class Frame(val id:PageId,val size:PageSize,val x:Double=0.0,val y:Double=0
 
 /** Anchor-relative layout avoids floating point loss and prefix scans on random seeks.
  * Unknown dimensions stop traversal. A measured neighbor extends only its side. */
-class PageIndex(val document:String,val count:Int) {
-    private val sizes=mutableMapOf<PageId,PageSize>()
+class PageIndex(val document:String,val count:Int,val plan:PagePlan=PagePlan(count)) {
+    private val papers=mutableMapOf<Int,PaperTransform>()
     fun id(slot:Int)=PageId(document,slot).also { require(slot in 0 until count) }
-    operator fun set(slot:Int,size:PageSize) { sizes[id(slot)]=size }
-    operator fun get(slot:Int)=sizes[id(slot)]
+    operator fun set(slot:Int,size:PageSize) { papers[slot]=plan.byId.getValue(slot).transform(size) }
+    operator fun get(slot:Int)=papers[slot]?.size
+    fun paper(slot:Int)=requireNotNull(papers[slot])
+    fun spread(slot:Int):Frame {
+        val ids=plan.members(plan.group(slot))
+        val size=requireNotNull(get(slot))
+        val other=ids.firstOrNull { it!=slot }?.let { get(it) }
+        if(other==null) return Frame(id(slot),size)
+        val height=max(size.height,other.height)
+        return Frame(id(slot),PageSize(size.width+other.width+16,height),
+            if(slot==ids.first()) 0.0 else -other.width-16.0,(size.height-height)*.5)
+    }
+    fun center(slot:Int)=spread(slot).let { Pose(it.x+it.size.width*.5,it.y+it.size.height*.5) }
     fun layout(anchor:Int,mode:Reading,area:Box,missing:(Int)->Unit={}):List<Frame> {
-        val center=Frame(id(anchor),requireNotNull(get(anchor)))
-        val frames=mutableListOf(center)
-        val vertical=mode.vertical
-        for(step in listOf(-1,1)) {
-            var prev=center
-            var slot=anchor+step
-            while(slot in 0 until count && frames.size<128) {
-                val size=get(slot) ?: run { missing(slot); null } ?: break
-                val x=if(vertical) (center.size.width-size.width)*.5
-                    else if(step<0) prev.x-size.width-16 else prev.bounds.r+16
-                val y=if(!vertical) (center.size.height-size.height)*.5
-                    else if(step<0) prev.y-size.height-16 else prev.bounds.b+16
-                prev=Frame(id(slot),size,x,y)
-                frames.add(prev)
-                if(!mode.continuous || !prev.bounds.touches(area)) break
-                slot+=step
+        val frames=mutableListOf<Frame>()
+        val group=plan.group(anchor)
+        val center=spread(anchor)
+        fun place(ids:List<Int>,box:Frame) {
+            var x=box.x
+            for(n in ids) {
+                val size=get(n) ?: continue
+                frames.add(Frame(id(n),size,x,box.y+(box.size.height-size.height)*.5,paper(n)))
+                x+=size.width+16
             }
         }
-        return frames
+        val ids=plan.members(group)
+        ids.filter { get(it)==null }.forEach(missing)
+        place(ids,center)
+        for(step in listOf(-1,1)) {
+            var prev=center
+            var g=group+step
+            while(frames.size<128) {
+                val row=plan.members(g)
+                if(row.isEmpty()) break
+                val unknown=row.filter { get(it)==null }
+                if(unknown.isNotEmpty()) { unknown.forEach(missing);break }
+                val size=spread(row.first()).size
+                val x=if(mode.vertical) center.x+(center.size.width-size.width)*.5
+                    else if(step<0) prev.x-size.width-16 else prev.bounds.r+16
+                val y=if(!mode.vertical) center.y+(center.size.height-size.height)*.5
+                    else if(step<0) prev.y-size.height-16 else prev.bounds.b+16
+                prev=Frame(id(row.first()),size,x,y)
+                place(row,prev)
+                if(!mode.continuous || !prev.bounds.touches(area)) break
+                g+=step
+            }
+        }
+        return frames.sortedBy { it.page!=anchor }
     }
 }

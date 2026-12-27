@@ -28,12 +28,17 @@ def current(root):
     target = field(status, r"^- 下一版本：(\S+)")
     actual = field(app, r"""^\s*versionName\s+['"]([^'"]+)""")
     number = int(field(app, r"^\s*versionCode\s+(\d+)"))
+    local = re.search(r"^- 本地版本：(\S+)（(\d+)）$", status, re.MULTILINE)
+    if local:
+        if version(local[1]) <= version(base) or int(local[2]) <= code:
+            raise ValueError("本地版本和版本码应高于已发布原版")
+        base, code = local[1], int(local[2])
     if actual != base or number != code:
         raise ValueError(f"源码 {actual} ({number}) 与交接基线 {base} ({code}) 不同。请核对在途改动与已发布版本，勿自动跳版。")
     if target == "完成":
         return "路线已结束，请检查持续清单中的未结项。"
     if version(target) <= version(base):
-        raise ValueError("目标版本必须高于已发布基线")
+        raise ValueError("目标版本必须高于当前开发基线")
     text = (docs / "prompts" / (target + ".md")).read_text(encoding="utf8")
     if not text.startswith("# " + target + "　"):
         raise ValueError("版本文件标题与目标不一致")

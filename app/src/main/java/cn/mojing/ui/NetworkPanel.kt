@@ -147,7 +147,8 @@ import kotlin.math.*
                 val candidates by produceState(emptyList<LinkTarget>(),doc,offset) {
                     value=emptyList()
                     value=withContext(Dispatchers.IO) {
-                        val rows=db.candidates(doc.id,offset).map { it.target(doc.id) }
+                        val plan=if(doc.kind==Kind.PDF) db.plan(doc) else null
+                        val rows=db.candidates(doc.id,offset).map { it.target(doc.id,plan) }
                         if(offset!=0) rows else db.regions(doc.id).first().map { it.target() }+
                             Mind(db.topics(doc.id).first()).visible.map { it.target() }+rows
                     }

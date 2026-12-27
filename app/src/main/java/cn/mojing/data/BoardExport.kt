@@ -113,7 +113,7 @@ internal class BoardExport(private val context:Context,private val db:Library) {
                 if(rows.isEmpty()) break
                 for(row in rows) {
                     currentCoroutineContext().ensureActive()
-                    draw(InkCodec.decode(row.id,row.data))
+                    draw(catalog.previewSource(InkCodec.decode(row.id,row.data)))
                     cursor++
                 }
             }

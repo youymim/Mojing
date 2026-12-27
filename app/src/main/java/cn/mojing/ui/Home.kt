@@ -85,6 +85,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
 }
 
 @Composable fun Home(vm:Workspace,options:Options) {
+    val totals by vm.pageTotals.collectAsStateWithLifecycle()
     val documents by vm.documents.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val tags by vm.tags.collectAsStateWithLifecycle()
@@ -100,8 +101,9 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
         if(it!=null) vm.import(it,folder?.id)
     }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editable by rememberSaveable { mutableStateOf(false) }
     val pdfCopy=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if(uri!=null) exportId?.let { vm.annotatedPdf(uri,it) }
+        if(uri!=null) exportId?.let { vm.annotatedPdf(uri,it,editable) }
     }
     val archive=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if(uri!=null) vm.backup(uri,exportId)
@@ -245,7 +247,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                         Surface(shape=shape){ NavRow(Glyph.FOLDER,f.name){select(f.id)} }
                     }
                     items(list,key={it.id}) { d ->
-                        DocumentItem(vm,d,options.grid) { currentId=d.id; dialog=it }
+                        DocumentItem(vm,d,options.grid,totals[d.id] ?: d.pages) { currentId=d.id; dialog=it }
                     }
                 }
             }
@@ -263,7 +265,19 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 disable={ dismiss(); vm.setBackupFolder(null) })
             "导出批注 PDF" -> if(current!=null && current.kind==Kind.PDF) {
                 AlertDialog(onDismissRequest=dismiss,title={Text("导出批注 PDF")},text={
-                    Text("另存全部 ${current.pages} 页，合并当前可见的手写批注。笔迹会成为页面的一部分。关联画布与编辑历史请用「导出工程」保存。")
+                    Column {
+                        Text("按当前页序另存。裁切不是脱敏。原件与签名保持不变，签名文件不生成修改副本。")
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            RadioButton(!editable,{editable=false})
+                            Text("合并保真副本")
+                        }
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            RadioButton(editable,{editable=true})
+                            Text("标准可编辑批注")
+                        }
+                        Text(if(editable) "手写与文字标记、文本框、便签可编辑，图片作为图章，便签点开看正文。编辑后笔锋及字体可能变化。图形、切割轮廓和连线请用合并模式。"
+                            else "将可见笔迹和图片写入页面。关联画布、已移除页和历史请用「导出工程」保留。",fontSize=13.sp)
+                    }
                 },confirmButton={TextButton({
                     exportId=current.id
                     pdfCopy.launch(current.name.replace('/','-')+"-批注.pdf")
@@ -325,7 +339,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
     }
 }
 
-@Composable private fun DocumentItem(vm:Workspace,d:Document,grid:Boolean,action:(String)->Unit) {
+@Composable private fun DocumentItem(vm:Workspace,d:Document,grid:Boolean,visiblePages:Int,action:(String)->Unit) {
     var more by remember { mutableStateOf(false) }
     val date=remember(d.access){ SimpleDateFormat("MM 月 dd 日  HH:mm",Locale.CHINA).format(Date(d.access)) }
     Surface({if(d.trash) more=true else vm.open(d)},shape=shape,color=colors.surface,
@@ -337,7 +351,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(if (grid) {
-                    if (d.kind==Kind.PDF) "PDF  ·  ${d.pages} 页" else d.kind.title
+                    if (d.kind==Kind.PDF) "PDF  ·  $visiblePages 页" else d.kind.title
                 } else d.name,Modifier.weight(1f),color=if(grid) colors.onSurfaceVariant else colors.onSurface,
                     fontSize=if(grid) 13.sp else 16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 if (d.pinned) Mark(Glyph.PIN,colors.primary,17.dp)

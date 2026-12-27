@@ -15,18 +15,21 @@ data class SaveState(val pending:Int=0,val error:String?=null,val loading:Boolea
 /** Public mutations are confined to Main. An error stalls the FIFO at the failed operation. */
 class Session(
     doc:Document, val pdf:File?, private val db:Catalog, private val scope:CoroutineScope,
-    pageWidth:Int, pageHeight:Int, var pose:Pose?, initialMode:Reading=Reading.HORIZONTAL
+    pageWidth:Int, pageHeight:Int, var pose:Pose?, initialMode:Reading=Reading.HORIZONTAL,
+    val plan:PagePlan=PagePlan(doc.pages),partner:Pair<Int,PageSize>?=null,val access:PdfAccess?=null
 ) {
     var doc=doc
         private set
     val page get()=doc.page
     val currentPage=MutableStateFlow(doc.page)
     val mode=MutableStateFlow(initialMode)
-    val index=PageIndex(doc.id,doc.pages).apply {
+    fun number(id:Int)=plan.position(id).let { if(it<0) "已移除" else (it+1).toString() }
+    val index=PageIndex(doc.id,doc.pages,plan).apply {
+        partner?.let { this[it.first]=it.second }
         if(pdf!=null) this[doc.page]=PageSize(pageWidth,pageHeight)
     }
-    val pageWidth get()=index[page]?.width ?: 0
-    val pageHeight get()=index[page]?.height ?: 0
+    val pageWidth get()=if(pdf==null) 0 else index.spread(page).size.width
+    val pageHeight get()=if(pdf==null) 0 else index.spread(page).size.height
     private var savedPage=doc.page
     private var savedMode=initialMode
     private var seekJob:Job?=null
@@ -46,18 +49,22 @@ class Session(
     fun interruptSeek() { seekJob?.cancel() }
     fun seek(slot:Int,target:Pose?=null) {
         if(pdf==null || closed || penDown || cutting || slot !in 0 until doc.pages) return
+        if(plan.position(slot)<0) { onFailure?.invoke("该页已移除，请从页面管理恢复");return }
         seekJob?.cancel()
         flush()
         seekJob=scope.launch {
             try {
-                val known=index[slot]
-                val size=known ?: withContext(Dispatchers.IO) {
-                    pdf.openPdf().use { src -> src.openPage(slot).use { PageSize(it.width,it.height) } }
+                val unknown=plan.members(plan.group(slot)).filter { index[it]==null }
+                if(unknown.isNotEmpty()) {
+                    val sizes=withContext(Dispatchers.IO) {
+                        access?.measure(pdf,unknown) ?: pdf.openPdf().use { src -> unknown.associateWith { src.measure(plan.byId.getValue(it)) } }
+                    }
+                    for((id,size) in sizes) index[id]=size
                 }
-                val position=target ?: db.camera(doc.id,slot)?.pose ?: size.center
+                val position=(target ?: db.camera(doc.id,slot)?.pose)?.let(index.paper(slot)::display)
+                    ?: index.center(slot)
                 ensureActive()
                 if(closed || penDown) return@launch
-                index[slot]=size
                 anchor(slot,position)
                 onPage?.invoke()
                 flush()
@@ -74,7 +81,7 @@ class Session(
         if(pdf!=null && !closed && item.doc==doc.id) enqueue { db.deleteMark(item) }
     }
     val state = MutableStateFlow(SaveState())
-    val reset get()=index[page]?.center ?: Pose(0.0,0.0)
+    val reset get()=if(pdf==null) Pose(0.0,0.0) else index.center(page)
     var space = Space()
         private set
     var below=Space()
@@ -269,10 +276,11 @@ class Session(
             requestPdf(requested,true)
         } else wanted?.let { request(it,true) }
     }
-    internal suspend fun selectObjects(polygon:Lasso)=db.selectObjects(doc.id,page,polygon)
-    internal suspend fun saveObjects(before:InkGroup?,after:InkGroup?) {
+    internal suspend fun preview(s:Stroke)=db.previewSource(s)
+    internal suspend fun selectObjects(polygon:Lasso,slot:Int=page)=db.selectObjects(doc.id,slot,polygon)
+    internal suspend fun saveObjects(before:InkGroup?,after:InkGroup?,slot:Int=page) {
         check(!closed)
-        db.mixed(doc.id,page,before?.strokes.orEmpty(),after?.strokes.orEmpty())
+        db.mixed(doc.id,slot,before?.strokes.orEmpty(),after?.strokes.orEmpty())
     }
     internal suspend fun edge(front:Boolean)=if(front) maxOf(0L,db.highest(doc.id))+1 else minOf(0L,db.lowest(doc.id))-1
     suspend fun annotations()=db.annotations(doc.id)
@@ -529,10 +537,16 @@ class Session(
         val p=pose ?: return
         val readingMode=mode.value
         if (closed || (p==saved && page==savedPage && savedMode==readingMode)) return
+        if(pdf!=null && index[page]==null) {
+            val leaf=plan.byId.getValue(page)
+            if(leaf.turn!=0 || leaf.edges!=Insets()) return
+        }
         saved=p
         savedPage=page
         savedMode=readingMode
-        val row=CameraRow(doc.id,page,p)
+        // A pending jump may leave an unmeasured anchor. Never persist a guessed transform.
+        val original=if(pdf==null || index[page]==null) p else index.paper(page).original(p)
+        val row=CameraRow(doc.id,page,original)
         enqueue { if(pdf==null) db.camera(row) else db.position(row,readingMode) }
     }
     fun close() { seekJob?.cancel(); inkJob?.cancel(); onPage=null; onFailure=null; cameraSave?.cancel(); closed=true; retry.close(); onChange=null; onRegion=null }

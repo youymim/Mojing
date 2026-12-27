@@ -55,7 +55,22 @@ val shape=RoundedCornerShape(9.dp)
             isAppearanceLightNavigationBars=options.theme!=Theme.NIGHT
         }
     }
+    val request by vm.password.collectAsStateWithLifecycle()
     MaterialTheme(colorScheme=scheme) {
+        request?.let { prompt ->
+            var value by remember(prompt) { mutableStateOf("") }
+            val cancel={ prompt.answer.complete(null);Unit }
+            AlertDialog(onDismissRequest=cancel,title={Text("本地解锁 PDF")},text={
+                Column {
+                    Text(if(prompt.retry) "密码不正确，请重试。" else "仅限有权阅读的文件。以只读模式打开，本次关闭后需重新输入。")
+                    OutlinedTextField(value,{value=it},singleLine=true,label={Text("打开密码")},
+                        visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+                }
+            },confirmButton={TextButton({prompt.answer.complete(value);value=""},enabled=value.isNotEmpty()) { Text("打开") }},
+                dismissButton={TextButton(cancel) { Text("取消") }})
+        }
         Surface(Modifier.fillMaxSize(),color=colors.background,contentColor=colors.onSurface) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 // Avoid composing and measuring the library (and animating a
@@ -65,7 +80,7 @@ val shape=RoundedCornerShape(9.dp)
                     restoring -> Text("正在打开资料库…",Modifier.align(Alignment.Center),
                         color=colors.onSurfaceVariant)
                     s==null -> Home(vm,options)
-                    else -> Editor(vm,s,options)
+                    else -> key(s) { Editor(vm,s,options) }
                 }
                 if (busy && !restoring) {
                     Surface(Modifier.fillMaxSize().clickable(enabled=true,onClick={}),

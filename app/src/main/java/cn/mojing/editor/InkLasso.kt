@@ -20,6 +20,12 @@ class InkLasso(
     private val session:Session,private val density:Float,private val camera:()->Camera,
     private val repaint:()->Unit,private val ghost:(InkGroup?)->Unit,private val error:(String)->Unit
 ) {
+    var paper:Frame?=null
+    private val slot get()=paper?.page ?: session.page
+    private fun pageBox():Box {
+        val frame=paper ?: Frame(session.index.id(slot),requireNotNull(session.index[slot]),paper=session.index.paper(slot))
+        return frame.local(frame.bounds)
+    }
     private enum class Mode { IDLE, TRACE, MOVE, TURN }
     private var mode=Mode.IDLE
     private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=0xff36689c.toInt();strokeWidth=1.6f*density }
@@ -95,7 +101,7 @@ class InkLasso(
                 val (result,paths)=withContext(Dispatchers.Default) {
                     val value=build()
                     if (commit && value!=null && session.pdf!=null) {
-                        val page=Box(0.0,0.0,session.pageWidth.toDouble(),session.pageHeight.toDouble())
+                        val page=pageBox()
                         require(page.contains(value.bounds)) { "请将整组选区放在 PDF 页面内" }
                     }
                     val preview=value?.strokes?.takeIf { it.size<=2000 && it.sumOf { s->s.points.size }<=200000 }
@@ -103,7 +109,7 @@ class InkLasso(
                         ensureActive()
                         Ribbon(s.tip,origin.x,origin.y,scale).load(s)
                     }.orEmpty()
-                    if(commit) session.saveObjects(prior,value)
+                    if(commit) session.saveObjects(prior,value,slot)
                     value to preview
                 }
                 ensureActive()
@@ -178,7 +184,8 @@ class InkLasso(
         val cam=camera()
         var area=cam.area()
         if(session.pdf!=null) {
-            area=Box(max(area.l,0.0),max(area.t,0.0),min(area.r,session.pageWidth.toDouble()),min(area.b,session.pageHeight.toDouble()))
+            val box=pageBox()
+            area=Box(max(area.l,box.l),max(area.t,box.t),min(area.r,box.r),min(area.b,box.b))
             if(area.r<=area.l || area.b<=area.t) { error("请先将 PDF 页面移回可见区域");return }
         }
         val b=source.bounds
@@ -221,7 +228,7 @@ class InkLasso(
         } else {
             val c=camera()
             val selected=picked!!.strokes.mapTo(hashSetOf()) { it.id }
-            val others=listOf(session.below,session.space,session.above).flatMap { it.query(c.area()) }
+            val others=listOf(session.below,session.ink(slot) ?: session.space,session.above).flatMap { it.query(c.area()) }
                 .asSequence().filterNot { it.id in selected }.take(200).map { it.bounds }.toList()
             targetsX=listOf(c.w/2f)+others.flatMap { listOf(c.sx(it.l),c.sx(it.r),c.sx((it.l+it.r)/2)) }
             targetsY=listOf(c.h/2f)+others.flatMap { listOf(c.sy(it.t),c.sy(it.b),c.sy((it.t+it.b)/2)) }
@@ -267,7 +274,7 @@ class InkLasso(
         if(mode==Mode.TRACE) {
             val polygon=if(contour.size>=3) Lasso(contour.toList()) else null
             finishGesture()
-            if(polygon!=null) compute(false,null) { session.selectObjects(polygon) }
+            if(polygon!=null) compute(false,null) { session.selectObjects(polygon,slot) }
         } else {
             val target=picked
             val k=camera().scale

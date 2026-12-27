@@ -22,6 +22,34 @@ import java.io.File
 @Config(sdk=[34],qualifiers="zh-rCN-w960dp-h640dp-land-mdpi")
 class PageMarksTest {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+    @Test fun pageManagerStagesChangesUntilConfirmed() {
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val name=uid()
+        val db=Library.open(ctx,name)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val d=Document(name="阅读",kind=Kind.PDF,pages=4)
+        val s=Session(d,File("src/androidTest/assets/rotations.pdf"),db.catalog(),scope,540,720,null)
+        var dismissed=false
+        try {
+            ui.runOnIdle {
+                val vm=androidx.lifecycle.ViewModelProvider(ui.activity)[Workspace::class.java]
+                ui.activity.setContent { cn.mojing.ui.PageManager(vm,s) { dismissed=true } }
+            }
+            fun tap(label:String)=ui.onNodeWithText(label).performScrollTo().performClick()
+            tap("复制")
+            ui.onNodeWithText("页面管理 · 第 2 页").assertExists()
+            tap("旋转")
+            ui.onNodeWithText("90°").assertExists()
+            tap("删除")
+            tap("恢复页面 #5 · 保留笔迹与引用")
+            tap("插空白页")
+            ui.onNodeWithText("页面管理 · 第 3 页").assertExists()
+            ui.onNodeWithText("取消").performClick()
+            ui.waitForIdle()
+            assertTrue(dismissed)
+            assertEquals(PagePlan(4),s.plan)
+        } finally { scope.cancel();db.close();ctx.deleteDatabase(name) }
+    }
     @Test fun addRenameArchiveJumpAndDelete() {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val name=uid()

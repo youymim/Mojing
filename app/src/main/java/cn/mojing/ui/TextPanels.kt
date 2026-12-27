@@ -49,7 +49,7 @@ import kotlinx.coroutines.*
             LazyColumn(Modifier.heightIn(max=430.dp)) {
                 items(visible,key={it}) { i ->
                     val row=rows[i]
-                    val dest=row.target
+                    val dest=row.target?.takeIf { s.plan.position(it.page)>=0 }
                     Row(Modifier.padding(start=(row.depth.coerceAtMost(6)*12).dp),verticalAlignment=Alignment.CenterVertically) {
                         if(rows.getOrNull(i+1)?.parent==i) TextButton({
                             folded=if(i in folded) folded-i else folded+i
@@ -61,7 +61,7 @@ import kotlinx.coroutines.*
                                 dismiss()
                             }
                         }.padding(vertical=14.dp))
-                        Text(dest?.let { "${it.page+1}" } ?: "—",color=colors.primary)
+                        Text(dest?.let { "${s.number(it.page)}" } ?: "—",color=colors.primary)
                     }
                 }
             }
@@ -123,10 +123,10 @@ import kotlinx.coroutines.*
         catch(e:CancellationException) { throw e }
         catch(_:Exception) { failed=true }
     }
-    val all=rows.orEmpty()
+    val all=remember(rows,s) { rows.orEmpty().filter { s.plan.position(it.page)>=0 }.sortedBy { s.plan.position(it.page) } }
     val list=remember(all,page,kind,rgb,query,texts) { all.filter {
         (query.isBlank() || texts[it.id].orEmpty().contains(query,true)) &&
-        (page==null || page=="第 ${it.page+1} 页") && (kind==null || kind==it.label) && (rgb==null || rgb=="#"+it.rgb)
+        (page==null || page=="第 ${s.number(it.page)} 页") && (kind==null || kind==it.label) && (rgb==null || rgb=="#"+it.rgb)
     } }
     editing?.let { item ->
         var style by remember { mutableStateOf(item.style) }
@@ -148,7 +148,7 @@ import kotlinx.coroutines.*
         Column {
             OutlinedTextField(query,{query=it},singleLine=true,label={Text("搜索文本、便签或摘录")})
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Filter("全部页",remember(all){all.map { "第 ${it.page+1} 页" }.distinct()},page){page=it}
+                Filter("全部页",remember(all){all.map { "第 ${s.number(it.page)} 页" }.distinct()},page){page=it}
                 Filter("全部类型",remember(all){all.map { it.label }.distinct()},kind){kind=it}
                 Filter("全部颜色",remember(all){all.map { "#"+it.rgb }.distinct()},rgb){rgb=it}
             }
@@ -166,7 +166,7 @@ import kotlinx.coroutines.*
                             val b=item.area
                             if(locate!=null) locate(b) else s.seek(item.page,Pose((b.l+b.r)/2,(b.t+b.b)/2,maxOf(s.pose?.zoom ?: 1.0,2.0)))
                             dismiss()
-                        }) { Text("第 ${item.page+1} 页 · ${item.label} "+texts[item.id].orEmpty().take(16)) }
+                        }) { Text("第 ${s.number(item.page)} 页 · ${item.label} "+texts[item.id].orEmpty().take(16)) }
                         if(item.style!=null) TextButton({editing=item},enabled=shown && !state.busy) { Text("编辑") }
                         val writable=shown && !state.busy && item.bundle.isEmpty() &&
                             s.layers.value.any { it.id==item.layer && it.editable }

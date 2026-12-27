@@ -56,7 +56,8 @@ fun File.openPdf():PdfRenderer {
 class Originals(private val context:Context,private val db:Catalog) {
     private val directory get() = File(context.filesDir,"originals")
     fun file(id:String) = File(directory,"$id.pdf")
-    suspend fun import(uri:Uri,parent:String?):Document = withContext(Dispatchers.IO) {
+    internal suspend fun import(uri:Uri,parent:String?,ask:suspend (Boolean)->String={error("请输入 PDF 打开密码")},
+        inspected:(PdfInfo)->Unit={}):Document = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val title = runCatching {
             resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
@@ -84,7 +85,9 @@ class Originals(private val context:Context,private val db:Catalog) {
                     out.fd.sync()
                 }
             }
-            val count = tmp.openPdf().use { pdf ->
+            val info=inspectPdf(context,tmp,ask)
+            inspected(info)
+            val count = if(info.access!=null) info.count else tmp.openPdf().use { pdf ->
                 require(pdf.pageCount>0) { "文档没有可读页面" }
                 pdf.openPage(0).use { require(it.width>0 && it.height>0) }
                 pdf.pageCount

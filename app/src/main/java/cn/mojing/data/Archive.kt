@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=11
+    private val version=12
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -98,6 +98,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     writeInt(d.pages);writeInt(d.page);writeLong(d.access)
                     writeBoolean(d.favorite);writeBoolean(d.pinned);writeBoolean(d.trash);writeUTF(d.paper.name)
                     if (d.kind==Kind.PDF) {
+                        writePlan(dao.plan(d))
                         val file=originals.file(d.id)
                         val length=file.length()
                         require(length>0) { "缺少原件「${d.name}」" }
@@ -317,9 +318,12 @@ class Archive(private val ctx:Context,private val lib:Library,
             val time=readLong()
             val star=readBoolean();val pin=readBoolean();val trash=readBoolean()
             val paper=Paper.valueOf(readUTF())
-            val digest=if (kind==Kind.PDF) copyPdf(id,pages,staged,job) else null
+            val plan=if(format>=12 && kind==Kind.PDF) readPlan(pages) else null
+            require(plan==null || plan.position(page)>=0)
+            val digest=if (kind==Kind.PDF) copyPdf(id,plan?.originals ?: pages,staged,job) else null
             val d=Document(id,title,kind,folder,pages,page,digest,time,star,pin,trash,paper)
             docs[old]=d;dao.create(d)
+            if(plan!=null) dao.savePages(plan.rows(id))
             if(format>=10 && kind!=Kind.PDF) {
                 dao.saveStyle(BoardStyle(id,readInt(),readInt(),readInt()))
                 val areas=ids(old,ObjectType.AREA)
@@ -536,7 +540,15 @@ class Archive(private val ctx:Context,private val lib:Library,
         }
         val digest=readUTF()
         require(digest==hash.digest().hex()) { "备份中的 PDF 校验失败" }
-        require(pageCount(tmp)==pages) { "PDF 页数不符" }
+        try { require(pageCount(tmp)==pages) { "PDF 页数不符" } }
+        catch(e:SecurityException) {
+            // Passwords are never part of a backup. Verify the ciphertext above and the count on unlock.
+            try {
+                com.tom_roush.pdfbox.pdmodel.PDDocument.load(tmp).use {
+                    require(it.isEncrypted && it.numberOfPages==pages)
+                }
+            } catch(_:com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) { /* locked */ }
+        }
         return digest
     }
 }

@@ -17,8 +17,11 @@ def check(directory):
     if os.environ.get("MOJING_ROBOLECTRIC"):
         args.append("-Drobolectric.dependency.dir=" + str(Path(os.environ["MOJING_ROBOLECTRIC"]).resolve()))
 
+    argfile = directory / "classpath.args"
+    argfile.write_text('-cp "' + cp.replace("\\", "/") + '"')
+
     def command(mode):
-        return args + ["-Dmojing.recovery.mode=" + mode, "-cp", cp, "org.junit.runner.JUnitCore",
+        return args + ["-Dmojing.recovery.mode=" + mode, "@" + str(argfile), "org.junit.runner.JUnitCore",
                        "cn.mojing.ProcessRecoveryTest"]
 
     # A killed JVM cannot clean up extracted Robolectric natives. Keep these

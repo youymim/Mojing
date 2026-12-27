@@ -5,7 +5,12 @@ import android.graphics.pdf.PdfRenderer
 import android.util.LruCache
 import cn.mojing.core.*
 import cn.mojing.core.Camera
+import cn.mojing.core.Insets
 import cn.mojing.data.openPdf
+import cn.mojing.data.measure
+import cn.mojing.data.PdfAccess
+import cn.mojing.data.protectedTile
+import cn.mojing.data.geometry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import java.io.File
@@ -15,14 +20,14 @@ import kotlin.math.*
 /** All native page and descriptor ownership is restricted to one coroutine. */
 class PdfTiles(
     file:File, private val redraw:()->Unit, private val failed:(String)->Unit,
-    private val measured:(Int,PageSize)->Unit
+    private val measured:(Int,PageSize)->Unit,private val plan:PagePlan?=null,private val access:PdfAccess?=null
 ) {
     private data class Tile(val page:Int,val level:Int,val x:Int,val y:Int) {
         val scale get()=2.0.pow(level*.5)
     }
     // Half-open tile ranges change far less often than the screen coordinates.
     private data class Range(val page:Int,val left:Int,val top:Int,val right:Int,val bottom:Int) {
-        val count get()=(right-left).toLong()*(bottom-top)
+        val count get()=max(0,right-left).toLong()*max(0,bottom-top)
     }
     private class Request(
         val sizes:List<Int>,val level:Int,val ranges:List<Range>,val viewportBytes:Int,
@@ -64,84 +69,88 @@ class PdfTiles(
     private val worker=CoroutineScope(Dispatchers.IO).launch {
         val white=WhiteTileCheck()
         try {
-            file.openPdf().use { renderer ->
-                var measuredFor:Request?=null
-                for(request in requests) {
-                    if(request!==current) continue
-                    // Reserve enough for every visible and prefetched tile. Shrink old
-                    // offscreen history on the worker, never on the drawing thread.
-                    val capacity=max(request.viewportBytes,request.keys.size*side*side*4)
-                    if(images.maxSize()!=capacity) images.resize(capacity)
-                    // Reuse one native page across consecutive tiles. A bad neighbor must
-                    // never stop the visible page from completing.
-                    if(measuredFor!==request) for(n in request.sizes) {
-                        if(request!==current) break
-                        try {
-                            val size=renderer.openPage(n).use { PageSize(it.width,it.height) }
-                            withContext(Dispatchers.Main) { measured(n,size) }
-                        } catch(e:CancellationException) { throw e }
-                        catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
-                    }
-                    measuredFor=request
-                    var pendingChecks=false
-                    var opened:PdfRenderer.Page?=null
-                    try {
-                        for(key in request.keys) {
-                            ensureActive()
+            access?.open(file).use { locked ->
+                (if(locked==null) file.openPdf() else null).use { renderer ->
+                    var measuredFor:Request?=null
+                    for(request in requests) {
+                        if(request!==current) continue
+                        // Reserve enough for every visible and prefetched tile. Shrink old
+                        // offscreen history on the worker, never on the drawing thread.
+                        val capacity=max(request.viewportBytes,request.keys.size*side*side*4)
+                        if(images.maxSize()!=capacity) images.resize(capacity)
+                        // Reuse one native page across consecutive tiles. A bad neighbor must
+                        // never stop the visible page from completing.
+                        if(measuredFor!==request) for(n in request.sizes) {
                             if(request!==current) break
-                            if(moving && key !in request.visible) break
-                            val cached=images.get(key)
-                            if(cached!=null) {
-                                if(!cached.checked) pendingChecks=true
-                                continue
-                            }
-                            if(opened?.index!=key.page) {
-                                opened?.close()
-                                opened=null
-                                opened=renderer.openPage(key.page)
-                                rasterPageOpens++
-                            }
-                            val bitmap=render(requireNotNull(opened),side,key.x,key.y,key.scale.toFloat())
-                            // Native rendering may have outlived its request. Never recycle
-                            // a published bitmap: the UI or RenderThread may still use it.
-                            var published=false
                             try {
+                                val size=locked?.getPage(n)?.geometry()?.size ?: requireNotNull(renderer).measure(plan?.byId?.getValue(n) ?: Leaf(n))
+                                withContext(Dispatchers.Main) { measured(n,size) }
+                            } catch(e:CancellationException) { throw e }
+                            catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
+                        }
+                        measuredFor=request
+                        var pendingChecks=false
+                        var opened:PdfRenderer.Page?=null
+                        try {
+                            for(key in request.keys) {
                                 ensureActive()
-                                if(current?.keys?.contains(key)!=true) continue
-                                val block=if(moving) Block(bitmap,false) else compact(bitmap,white)
-                                if(current?.keys?.contains(key)!=true) {
-                                    if(block.trimmed) block.bitmap?.recycle()
+                                if(request!==current) break
+                                if(moving && key !in request.visible) break
+                                val cached=images.get(key)
+                                if(cached!=null) {
+                                    if(!cached.checked) pendingChecks=true
                                     continue
                                 }
-                                images.put(key,block)
-                                published=block.bitmap===bitmap
-                                // During a pan, publish visible pixels without reading
-                                // them back. The idle pass compacts any blank rasters.
-                                if(block!==paper && current?.visible?.contains(key)==true &&
-                                    redrawPending.compareAndSet(false,true)) redraw()
-                            } finally {
-                                if(!published) bitmap.recycle()
+                                val source=plan?.byId?.getValue(key.page)?.source ?: key.page
+                                if(source<0) { images.put(key,paper);continue }
+                                if(renderer!=null && opened?.index!=source) {
+                                    opened?.close()
+                                    opened=null
+                                    opened=renderer.openPage(source)
+                                    rasterPageOpens++
+                                }
+                                val bitmap=locked?.protectedTile(source,side,key.x,key.y,key.scale.toFloat()) ?: render(requireNotNull(opened),side,key.x,key.y,key.scale.toFloat())
+                                // Native rendering may have outlived its request. Never recycle
+                                // a published bitmap: the UI or RenderThread may still use it.
+                                var published=false
+                                try {
+                                    ensureActive()
+                                    if(current?.keys?.contains(key)!=true) continue
+                                    val block=if(moving) Block(bitmap,false) else compact(bitmap,white)
+                                    if(current?.keys?.contains(key)!=true) {
+                                        if(block.trimmed) block.bitmap?.recycle()
+                                        continue
+                                    }
+                                    images.put(key,block)
+                                    published=block.bitmap===bitmap
+                                    // During a pan, publish visible pixels without reading
+                                    // them back. The idle pass compacts any blank rasters.
+                                    if(block!==paper && current?.visible?.contains(key)==true &&
+                                        redrawPending.compareAndSet(false,true)) redraw()
+                                } finally {
+                                    if(!published) bitmap.recycle()
+                                }
                             }
-                        }
-                    } catch(e:CancellationException) { throw e }
-                    catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
-                    finally { opened?.close() }
+                        } catch(e:CancellationException) { throw e }
+                        catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
+                        finally { opened?.close() }
 
-                    // A delayed white check must not keep a new visible tile waiting.
-                    // Never recycle a published bitmap: a display list may still use it.
-                    if(pendingChecks) for(key in request.keys) {
-                        ensureActive()
-                        if(moving || request!==current) break
-                        val block=images.get(key) ?: continue
-                        if(block.checked) continue
-                        val replacement=compact(requireNotNull(block.bitmap),white)
-                        if(replacement.bitmap===block.bitmap) block.checked=true
-                        else images.put(key,replacement)
+                        // A delayed white check must not keep a new visible tile waiting.
+                        // Never recycle a published bitmap: a display list may still use it.
+                        if(pendingChecks) for(key in request.keys) {
+                            ensureActive()
+                            if(moving || request!==current) break
+                            val block=images.get(key) ?: continue
+                            if(block.checked) continue
+                            val replacement=compact(requireNotNull(block.bitmap),white)
+                            if(replacement.bitmap===block.bitmap) block.checked=true
+                            else images.put(key,replacement)
+                        }
                     }
                 }
             }
         } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { withContext(Dispatchers.Main) { failed(e.shortReason()) } }
+        catch(e:Exception) { withContext(Dispatchers.Main) { failed(if(access==null) e.shortReason() else "无法显示受保护的页面") } }
         finally { images.evictAll() }
     }
     private val paint=Paint(Paint.FILTER_BITMAP_FLAG)
@@ -163,8 +172,8 @@ class PdfTiles(
             for(f in visible) {
                 val a=f.local(area)
                 val r=Range(f.page,floor(max(0.0,a.l)/unit).toInt(),floor(max(0.0,a.t)/unit).toInt(),
-                    ceil(min(f.size.width.toDouble(),a.r)/unit).toInt(),
-                    ceil(min(f.size.height.toDouble(),a.b)/unit).toInt())
+                    ceil(min(f.paper.raw.width.toDouble(),a.r)/unit).toInt(),
+                    ceil(min(f.paper.raw.height.toDouble(),a.b)/unit).toInt())
                 ranges.add(r)
                 count+=r.count
             }
@@ -172,8 +181,8 @@ class PdfTiles(
             level--
         }
         for(f in neighbors) {
-            val w=f.size.width.toDouble()
-            val h=f.size.height.toDouble()
+            val w=f.paper.raw.width.toDouble()
+            val h=f.paper.raw.height.toDouble()
             val x=((c.pose.x-f.x).coerceIn(0.0,w-.001)/unit).toInt()
             val y=((c.pose.y-f.y).coerceIn(0.0,h-.001)/unit).toInt()
             ranges.add(Range(f.page,max(0,x-1),max(0,y-1),
@@ -241,7 +250,7 @@ class PdfTiles(
             val bottom=c.sy(f.bounds.b)
             canvas.clipRect(left,top,right,bottom)
             val group=request.groups[i]
-            var paperNeeded=false
+            var paperNeeded=f.paper.edges!=Insets() || group.isEmpty()
             for(j in group.indices) {
                 val block=images.get(group[j])
                 drawing[j]=block
@@ -249,14 +258,18 @@ class PdfTiles(
             }
             // All missing and verified white rows share one opaque background.
             if(paperNeeded) canvas.drawRect(left,top,right,bottom,placeholder)
+            val origin=f.document(Dot(0.0,0.0))
+            canvas.translate(c.sx(origin.x),c.sy(origin.y))
+            canvas.rotate(90f*f.paper.turn)
             for(j in group.indices) {
                 val block=drawing[j]
                 drawing[j]=null
                 val bitmap=block?.bitmap ?: continue
                 val key=group[j]
-                val x=f.x+key.x*unit
-                val y=f.y+key.y*unit+block.top*unit/side
-                dest.set(c.sx(x),c.sy(y),c.sx(x+bitmap.width*unit/side),c.sy(y+bitmap.height*unit/side))
+                val x=key.x*unit
+                val y=key.y*unit+block.top*unit/side
+                dest.set((x*c.scale).toFloat(),(y*c.scale).toFloat(),
+                    ((x+bitmap.width*unit/side)*c.scale).toFloat(),((y+bitmap.height*unit/side)*c.scale).toFloat())
                 canvas.drawBitmap(bitmap,null,dest,paint)
             }
             canvas.restore()

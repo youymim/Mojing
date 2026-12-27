@@ -40,6 +40,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private val files=Originals(app,catalog)
     private val archive=Archive(app,database)
     val transfer=MutableStateFlow<String?>(null)
+    class PasswordRequest(val retry:Boolean,val answer:CompletableDeferred<String?> = CompletableDeferred())
+    val password=MutableStateFlow<PasswordRequest?>(null)
+    private suspend fun askPassword(retry:Boolean):String {
+        val prompt=PasswordRequest(retry)
+        password.value=prompt
+        return try { prompt.answer.await() ?: throw CancellationException("已取消打开") }
+        finally { password.value=null }
+    }
     data class Selection(val board:String,val area:Box?=null,val region:NamedArea?=null)
     val selection=MutableStateFlow<Selection?>(null)
     fun exportBoard(uri:Uri?,format:BoardFormat)=transition {
@@ -63,10 +71,10 @@ class Workspace(app:Application):AndroidViewModel(app) {
             message.value="可用内存不足，请缩小选区后重试。"
         } finally { transfer.value=null }
     }
-    fun annotatedPdf(uri:Uri,id:String)=transition {
+    fun annotatedPdf(uri:Uri,id:String,editable:Boolean=false)=transition {
         if (session.value!=null) return@transition
         try {
-            val pages=PdfExport(getApplication(),catalog).export(id,uri) { transfer.value=it }
+            val pages=PdfExport(getApplication(),catalog,editable).export(id,uri) { transfer.value=it }
             message.value="已另存 $pages 页 PDF，原件和可编辑笔迹保留在墨境中。"
         } catch(e:Exception) {
             if(e is CancellationException) throw e
@@ -148,6 +156,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     private fun <T> Flow<List<T>>.observe()=catch { alert(it) }
         .stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
     val documents=catalog.documents().observe()
+    val pageTotals=catalog.pageTotals().map { list -> list.associate { it.doc to it.total } }.stateIn(viewModelScope,SharingStarted.Eagerly,emptyMap())
     val folders=catalog.folders().observe()
     val tags=catalog.tags().observe()
     val links=catalog.memberships().observe()
@@ -180,26 +189,45 @@ class Workspace(app:Application):AndroidViewModel(app) {
             }
         }
     }
-    private suspend fun prepare(d:Document):Session {
+    private suspend fun prepare(d:Document,custom:PagePlan?=null,reset:Boolean=false,info:PdfInfo?=null):Session {
         require(d.page in 0 until d.pages)
-        val pdf=if (d.kind==Kind.PDF) files.file(d.id) else null
-        val size=withContext(Dispatchers.IO) {
-            pdf?.openPdf()?.use { source ->
-                source.openPage(d.page).use {
-                    require(it.width in 1..1000000 && it.height in 1..1000000) { "不支持此页面尺寸" }
-                    it.width to it.height
-                }
-            } ?: (0 to 0)
+        val pdf=if(d.kind==Kind.PDF) files.file(d.id) else null
+        val plan=custom ?: withContext(Dispatchers.IO) { catalog.plan(d) }
+        require(plan.position(d.page)>=0) { "来源页已移除，请从页面管理恢复" }
+        val access=if(pdf==null) null else {
+            val checked=info ?: inspectPdf(getApplication(),pdf,::askPassword)
+            require(checked.count==plan.originals) { "原件页数异常" }
+            if(checked.signed) message.value="原件含签名，墨境不验证签名有效性。另存批注副本不保留签名效力。"
+            checked.access
         }
-        val pose=catalog.camera(d.id,d.page)?.pose
-        return Session(d,pdf,catalog,editingScope,size.first,size.second,pose,catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL)
+        val sizes=withContext(Dispatchers.IO) {
+            if(access!=null) access.measure(requireNotNull(pdf),plan.members(plan.group(d.page)))
+            else pdf?.openPdf()?.use { reader ->
+                require(reader.pageCount==plan.originals) { "原件页数异常" }
+                plan.members(plan.group(d.page)).associateWith { reader.measure(plan.byId.getValue(it)) }
+            }.orEmpty()
+        }
+        val size=sizes[d.page]
+        val saved=if(reset) null else catalog.camera(d.id,d.page)?.pose
+        val pose=if(saved==null || size==null) saved else plan.byId.getValue(d.page).transform(size).display(saved)
+        return Session(d,pdf,catalog,editingScope,size?.width ?: 0,size?.height ?: 0,pose,
+            catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL,plan,sizes.entries.firstOrNull { it.key!=d.page }?.toPair(),access)
     }
-    private suspend fun load(d:Document, other:Document?=null, target:Locate?=null) {
+    fun pages(s:Session,plan:PagePlan,focus:Int)=transition {
+        if(session.value!==s || s.penDown || !ready()) return@transition
+        require(s.access==null || plan.leaves==s.plan.leaves) { "加密文件仅供阅读" }
+        val doc=s.doc.copy(page=focus,pages=plan.leaves.size)
+        val fresh=prepare(doc,plan,reset=true,info=PdfInfo(plan.originals,s.access,false))
+        withContext(Dispatchers.IO) { catalog.applyPlan(s.doc,s.plan,plan,focus) }
+        session.value=fresh
+        s.close()
+    }
+    private suspend fun load(d:Document, other:Document?=null, target:Locate?=null,info:PdfInfo?=null) {
         require(!d.trash && other?.trash!=true) { "请先从回收站恢复文档" }
         require(other==null || (d.kind==Kind.PDF && other.kind!=Kind.PDF))
         val old=listOfNotNull(session.value,secondary.value)
         fun reused(doc:Document)=old.find { it.doc.id==doc.id && it.page==doc.page }
-        val main=reused(d) ?: prepare(d)
+        val main=reused(d) ?: prepare(d,info=info)
         val side=other?.let { reused(it) ?: prepare(it) }
         val now=System.currentTimeMillis()
         database.withTransaction {
@@ -248,6 +276,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun insert(clip:Excerpt) {
         val board=secondary.value ?: return
         val pdf=session.value ?: return
+        if (pdf.access!=null) return
         if (board.doc.id!=clip.board || pdf.doc.id!=clip.pdf || clip.page !in 0 until pdf.doc.pages) return
         if(!board.currentLayer.editable) { message.value="请先切换到可写图层";return }
         board.draw(clip.asStroke(board.currentLayer.id))
@@ -273,7 +302,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun editClip(clip:Excerpt,value:String)=changeClip(clip,text=value)
     fun deleteClip(clip:Excerpt)=changeClip(clip,remove=true)
     fun addCard(target:Session,area:Box,kind:CardKind,value:String="",font:Int=20,color:Int=0xff213451.toInt(),uri:Uri?=null)=perform {
-        check(target.currentLayer.editable && !target.penDown && !target.state.value.busy) { "请先切换到可写图层并等待保存完成" }
+        check(target.access==null && target.currentLayer.editable && !target.penDown && !target.state.value.busy) { "请先切换到可写图层并等待保存完成" }
         target.penDown=true
         try {
             val card=withContext(Dispatchers.IO) {
@@ -343,7 +372,9 @@ class Workspace(app:Application):AndroidViewModel(app) {
         catalog.create(d)
         load(d)
     }
-    fun import(uri:Uri,parent:String?)=transition { load(files.import(uri,parent)) }
+    fun import(uri:Uri,parent:String?)=transition { var info:PdfInfo?=null
+        val doc=files.import(uri,parent,::askPassword) { info=it }
+        load(doc,info=info) }
     fun folder(name:String,parent:String?)=perform { catalog.folder(Folder(name=name,parent=parent)) }
     fun tag(name:String)=perform { catalog.tag(Tag(name=name)) }
     fun assign(m:Membership,active:Boolean)=perform { if (active) catalog.assign(m) else catalog.unassign(m) }

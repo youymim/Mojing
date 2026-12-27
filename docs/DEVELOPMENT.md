@@ -1,5 +1,24 @@
 # 从新环境开始开发
 
+## 0.15.0 本地构建与测试
+
+保留 SDK 34 时可并行安装 SDK Platform 35 与 Build Tools 35.0.0。使用 JDK 17、Gradle 8.10.2，设置 JAVA_HOME、ANDROID_HOME 和 GRADLE_USER_HOME。Windows 在仓库根目录执行以下命令。独立检查需要 Poppler、Pillow、pypdf，离线框架目录按下文指定并给 Gradle 加上 `-I tools/robo.gradle`。
+
+```powershell
+$env:PYTHONUTF8 = '1'
+python tools/next.py
+python tools/test_dev.py
+.\gradlew.bat :core:test :app:testDebugUnitTest :app:recoveryClasspath :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+python tools/check-process.py
+python tools/check-export.py
+python tools/check-editable.py
+python tools/check-reading.py
+```
+
+Windows 如遇 Robolectric 的原生 SQLite 释放异常，可用本机 Gradle 初始化脚本为 app 的 Test 任务设置 `forkEvery = 3`、`maxParallelForks = 2`，通过 `-I` 加载后重跑全部测试。Linux 运行 `./build.sh full` 后另执行 `python3 tools/check-editable.py`。
+
+本地批次开发保留 PROJECT_STATUS 中的原版和原版版本码，另写本地版本字段。next.py 会校验本地版本与源码一致且高于原版。仅在上一里程碑完成后推进下一版本。
+
 ## 0.14.0 合并回归
 
 0.14.0（15）为当前原版升级基线。签名、产物回读和覆盖安装结果见[发布核验](验证记录.md#互链版发布核验)。

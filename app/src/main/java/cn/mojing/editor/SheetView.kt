@@ -199,7 +199,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     private var ghosted:InkGroup?=null
     val lasso:InkLasso by lazy {
-        InkLasso(session,density,{cam},{overlay.invalidate()},{ value ->
+        InkLasso(session,density,{lasso.paper?.camera(cam) ?: cam},{overlay.invalidate()},{ value ->
             ghosted?.let { old -> old.strokes.forEach { hidden.remove(it.id) }; history.dirty(old.bounds) }
             value?.let { g -> g.strokes.forEach { hidden.add(it.id) }; history.dirty(g.bounds) }
             lower.dirty(null);upper.dirty(null)
@@ -214,8 +214,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     private var pendingFocus:Box?=null
     private val clearFocusBox=Runnable { highlight=null;textSelection.source=null;overlay.invalidate() }
-    fun locate(area:Box,text:Passage?=null) {
-        if (!::cam.isInitialized || width<=0 || height<=0) { pendingFocus=area;return }
+    fun locate(targetBox:Box,text:Passage?=null) {
+        val area=if(session.pdf==null) targetBox else session.index.paper(session.page).display(targetBox)
+        if (!::cam.isInitialized || width<=0 || height<=0) { pendingFocus=targetBox;return }
         val fit=min(width*.78/(area.r-area.l),height*.68/(area.b-area.t))
         cam.pose=Pose((area.l+area.r)/2,(area.t+area.b)/2,(fit/cam.base).coerceIn(.08,8.0))
         changed()
@@ -229,8 +230,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val area=cam.area()
         if(session.pdf==null) return area
         val f=visible.firstOrNull { it.page==session.page } ?: error("请先移到目标页面")
-        val b=f.local(area)
-        return Box(max(0.0,b.l),max(0.0,b.t),min(b.r,f.size.width.toDouble()),min(b.b,f.size.height.toDouble()))
+        return f.local(Box(max(area.l,f.x),max(area.t,f.y),min(area.r,f.bounds.r),min(area.b,f.bounds.b)))
     }
     fun place(source:Document,box:Box,x:Float?,y:Float?):Excerpt? {
         if (!::cam.isInitialized || session.pdf!=null || session.state.value.error!=null) return null
@@ -356,7 +356,12 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             } else if(done) selection?.let {
                 val loc=IntArray(2)
                 getLocationOnScreen(loc)
-                val cropped=requireNotNull(sourceFrame).local(it)
+                val f=requireNotNull(sourceFrame)
+                val b=f.local(it)
+                val cropped=Box(max(0.0,b.l),max(0.0,b.t),min(b.r,f.paper.raw.width.toDouble()),min(b.b,f.paper.raw.height.toDouble()))
+                if(cropped.l>=cropped.r || cropped.t>=cropped.b || session.plan.byId.getValue(f.page).source<0) {
+                    onError("请框选原文区域");endObjectGesture();return true
+                }
                 val ok=if (moved) onDrop(cropped,e.x+loc[0],e.y+loc[1]) else onDrop(cropped,null,null)
                 if(ok) selection=null
             }
@@ -386,7 +391,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                     if(ink.size==0 && diagram.paths.isEmpty()) continue
                     canvas.save()
                     clipPaper(canvas,frame)
-                    val local=frame.camera(cam)
+                    val local=frame.inkCamera(canvas,cam)
                     diagram.draw(canvas,frame.page,local.area(),local.scale)
                     history.draw(canvas,local,ink,hidden,frame.page)
                     canvas.restore()
@@ -428,7 +433,12 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             if(session.pdf!=null) textSelection.draw(canvas,cam,visible)
             highlight?.let { outline(canvas,it,true) }
             selection?.let { outline(canvas,it,false) }
-            if (brush.lasso && showInk) lasso.draw(canvas)
+            if (brush.lasso && showInk) {
+                canvas.save()
+                lasso.paper?.inkCamera(canvas,cam)
+                lasso.draw(canvas)
+                canvas.restore()
+            }
             if(showInk && !selecting && !brush.lasso && !brush.hand && !brush.erase) shapes.draw(canvas,cam,visible,brush)
             if (active<0 || shapes.active) return
             if (eraser) {
@@ -471,8 +481,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             selection=null
             highlight=null
             endObjectGesture()
-            val size=requireNotNull(session.index[session.page])
-            cam=Camera(width,height,size.fit(width,height),session.pose ?: size.center)
+            val size=session.index.spread(session.page).size
+            cam=Camera(width,height,size.fit(width,height),session.pose ?: session.reset)
             changed()
         }
     }
@@ -483,15 +493,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         cards=CardCache(context,{ s ->
             for(tiles in listOf(lower,history,upper)) tiles.dirty(s.bounds)
             base.postInvalidateOnAnimation()
-        },{onError(it)})
+        },{onError(it)},session::preview)
         for(tiles in listOf(lower,history,upper)) tiles.cards=cards
         session.onFailure={ reason -> onError(reason) }
         session.pdf?.let {
             session.onPage=pageChanged
-            pdf=PdfTiles(it,{ base.postInvalidateOnAnimation() },{ reason -> onError("页面渲染失败。$reason") }) { n,size ->
+            pdf=PdfTiles(it,{ base.postInvalidateOnAnimation() },{ reason -> onError("页面渲染失败。$reason") },{ n,size ->
                 session.index[n]=size
                 if(::cam.isInitialized && !session.penDown && n in missing) layoutPages()
-            }
+            },session.plan,session.access)
             if(::cam.isInitialized) pageChanged()
         }
     }
@@ -573,7 +583,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     fun fitWidth() {
         if(session.pdf==null || session.penDown || !::cam.isInitialized) return
         val zoom=(width*.96/session.pageWidth/cam.base).coerceIn(.08,48.0)
-        cam.pose=cam.pose.copy(x=session.pageWidth*.5,zoom=zoom)
+        cam.pose=cam.pose.copy(x=session.reset.x,zoom=zoom)
         changed()
     }
     private var resumeAt=0L
@@ -599,9 +609,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if(mode.vertical) abs(cam.pose.y-cam.pose.y.coerceIn(b.t,b.b))
                 else abs(cam.pose.x-cam.pose.x.coerceIn(b.l,b.r))
             }
-            if(closest.page!=session.page) {
-                val base=closest.size.fit(width,height)
-                val local=closest.camera(cam).pose.copy(zoom=(cam.scale/base).coerceIn(.08,48.0))
+            if(session.plan.group(closest.page)!=session.plan.group(session.page)) {
+                val base=index.spread(closest.page).size.fit(width,height)
+                val local=cam.pose.copy(x=cam.pose.x-closest.x,y=cam.pose.y-closest.y,zoom=(cam.scale/base).coerceIn(.08,48.0))
                 session.anchor(closest.page,local)
                 cam=Camera(width,height,base,local)
                 selection=null
@@ -609,7 +619,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             }
         }
         // Leave the last line reachable, but never lose the document off screen.
-        val page=requireNotNull(index[session.page])
+        val spread=index.spread(session.page)
+        val page=spread.size
         val w=page.width.toDouble()
         val h=page.height.toDouble()
         // A single timer also covers cancellations and a finger held motionless.
@@ -630,22 +641,23 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val padY=min(h*.5,height*.5/cam.scale)
         fun bound(v:Double,length:Double,pad:Double,axis:Boolean):Double {
             val inset=if(drag) pad else 0.0
-            val low=if(axis && session.page>0) -8.0 else inset
-            val high=if(axis && session.page+1<session.doc.pages) length+8 else length-inset
+            val low=if(axis && session.plan.next(session.page,-1)>=0) -8.0 else inset
+            val high=if(axis && session.plan.next(session.page,1)>=0) length+8 else length-inset
             return v.coerceIn(low,high)
         }
         val p=cam.pose
-        cam.pose=p.copy(x=bound(p.x,w,padX,mode.continuous && !mode.vertical),
-            y=bound(p.y,h,padY,mode.continuous && mode.vertical))
+        cam.pose=p.copy(x=spread.x+bound(p.x-spread.x,w,padX,mode.continuous && !mode.vertical),
+            y=spread.y+bound(p.y-spread.y,h,padY,mode.continuous && mode.vertical))
         if(startPage!=session.page || p!=cam.pose) {
             pending.clear()
             area=cam.area()
             frames=index.layout(session.page,mode,area) { pending.add(it) }
         }
         val (shown,near)=frames.partition {
-            (mode.continuous || it.page==session.page) && it.bounds.touches(area)
+            (mode.continuous || session.plan.group(it.page)==session.plan.group(session.page)) && it.bounds.touches(area)
         }
         visible=shown
+        if(brush.lasso && !session.penDown) lasso.paper=shown.find { it.page==session.page }
         neighbors=near
         missing=pending
         session.moved(cam.pose)
@@ -836,7 +848,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         val other=if(mode.vertical) dx else dy
         val used=(if(mode.vertical) cam.pose.y-start.y else cam.pose.x-start.x)*cam.scale
         if(abs(delta)>abs(other) && abs(delta-used)>min(64*density,(if(mode.vertical) height else width)*.2f))
-            session.seek(session.page+if(delta>0) 1 else -1)
+            session.seek(session.plan.next(session.page,if(delta>0) 1 else -1))
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
         if (!::cam.isInitialized) return true
@@ -889,7 +901,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
         if(session.pdf!=null && !selecting && !brush.lasso && active<0 && !brush.erase &&
             tool!=MotionEvent.TOOL_TYPE_ERASER && e.buttonState and SIDE_KEYS==0) {
-            val eligible=brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER)
+            val eligible=session.access==null && (brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER))
             if(textSelection.touch(e,cam,visible,eligible)) { pan=false;return true }
         }
         if (brush.lasso && !selecting && showInk && session.currentLayer.editable) {
@@ -901,7 +913,25 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             }
             val eligible=stylus || tool==MotionEvent.TOOL_TYPE_MOUSE ||
                 (tool==MotionEvent.TOOL_TYPE_FINGER && options.finger)
-            if(lasso.touch(e,eligible)) {
+            if(session.pdf!=null && eligible && e.actionMasked==MotionEvent.ACTION_DOWN) {
+                val frame=visible.firstOrNull { it.contains(cam.world(e.x,e.y)) } ?: return true
+                if(lasso.paper?.page!=frame.page) lasso.clear()
+                lasso.paper=frame
+            }
+            val turn=lasso.paper?.paper?.turn ?: 0
+            val handled=if(turn==0) lasso.touch(e,eligible) else {
+                val local=MotionEvent.obtain(e)
+                try {
+                    local.transform(Matrix().apply {
+                        setTranslate(-width*.5f,-height*.5f)
+                        postRotate(-90f*turn)
+                        val c=requireNotNull(lasso.paper).camera(cam)
+                        postTranslate(c.w*.5f,c.h*.5f)
+                    })
+                    lasso.touch(local,eligible)
+                } finally { local.recycle() }
+            }
+            if(handled) {
                 if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)
                     parent?.requestDisallowInterceptTouchEvent(false)
                 return true
@@ -974,4 +1004,15 @@ internal fun deferNeighborWork(mode:Reading,c:Camera,page:PageSize):Boolean {
     val extent=if(mode.vertical) c.h else c.w
     val length=if(mode.vertical) page.height else page.width
     return extent>=2.0*length*c.scale
+}
+
+/** Draw in the immutable source coordinate system, including negative margin coordinates. */
+internal fun Frame.inkCamera(canvas:Canvas,c:Camera):Camera {
+    val local=camera(c)
+    if(paper.turn!=0) {
+        canvas.translate(c.w*.5f,c.h*.5f)
+        canvas.rotate(paper.turn*90f)
+        canvas.translate(-local.w*.5f,-local.h*.5f)
+    }
+    return local
 }
