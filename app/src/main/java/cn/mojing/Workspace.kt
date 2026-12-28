@@ -474,6 +474,58 @@ class Workspace(app:Application):AndroidViewModel(app) {
     }
 
     internal val studyStore get()=catalog
+    internal val indexing=MutableStateFlow("")
+    internal val paused=MutableStateFlow(false)
+    internal val indexStatus=MutableStateFlow("")
+    private var indexJob:Job?=null
+    internal fun cancelIndex() { indexJob?.cancel() }
+    internal fun recognize(doc:Document?,page:Int?=null,rebuild:Boolean=false) {
+        if(indexJob?.isActive==true) return
+        paused.value=false
+        indexing.value="正在准备离线识别"
+        indexJob=viewModelScope.launch(Dispatchers.IO) {
+            var finished=0
+            var ignored=0
+            try {
+                val app=getApplication<Application>()
+                LocalOcr(app).use { engine->
+                    val worker=IndexWorker(app,database,engine)
+                    val list=if(doc==null) catalog.documents().first().filterNot { it.trash } else listOf(doc)
+                    for(d in list) {
+                        ensureActive()
+                        val plan=if(d.kind==Kind.PDF) catalog.plan(d) else null
+                        val ids=if(page!=null) listOf(page) else plan?.order ?: listOf(0)
+                        for((i,p) in ids.withIndex()) {
+                            ensureActive()
+                            paused.first { !it }
+                            indexing.value="离线识别 · "+d.name+" "+(i+1)+"/"+ids.size
+                            try { if(worker.index(d,p,plan,rebuild)) finished++ }
+                            catch(e:CancellationException) { throw e }
+                            catch(e:Exception) {
+                                if(doc!=null) throw e
+                                ignored++
+                                if(plan!=null) break
+                            }
+                        }
+                    }
+                }
+                indexStatus.value="本次新建 "+finished+" 页，跳过异常文档 "+ignored+" 份。"
+            } catch(e:CancellationException) { indexStatus.value="已停止，已完成的页面保留。";throw e }
+            catch(e:LinkageError) { indexStatus.value="当前设备无法加载离线识别组件。" }
+            catch(e:Exception) { indexStatus.value="索引未完成。"+e.shortReason() }
+            finally { indexing.value="";paused.value=false }
+        }
+    }
+    internal fun removeIndex(id:String)=perform { catalog.dropText(id) }
+    internal fun proofread(row:TextBlock,text:String)=perform {
+        check(catalog.correct(row.id,text)==1) { "原内容已变化，请重新索引" }
+    }
+    internal fun locateText(row:TextBlock)=transition {
+        if(!ready()) return@transition
+        val d=requireNotNull(catalog.find(row.doc))
+        require(!d.trash && (d.kind!=Kind.PDF || catalog.plan(d).position(row.page)>=0)) { "来源已移除" }
+        load(d.copy(page=row.page),target=Locate(d.id,row.box))
+    }
     internal fun showSource(item:StudyItem)=transition {
         if(!ready()) return@transition
         val d=catalog.find(item.doc)

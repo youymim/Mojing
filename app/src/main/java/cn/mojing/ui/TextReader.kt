@@ -33,7 +33,7 @@ import kotlinx.coroutines.CancellationException
     val request=query
     LaunchedEffect(request,s) {
         try {
-            result=PdfText(context,plan=s.plan).read(requireNotNull(s.pdf),s.page,request) { scanned=it }
+            result=s.readText(context,s.page,request) { scanned=it }
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { error="读取文字失败。"+e.shortReason() }
         catch(e:LinkageError) { error="文档使用了暂不支持的 PDF 特性" }

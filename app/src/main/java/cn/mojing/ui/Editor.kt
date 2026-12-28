@@ -79,6 +79,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     val canRedo=!state.busy && if(learning) study?.canRedo==true else canEdit && state.redo
     LaunchedEffect(firstView) { firstView?.study?.observe() }
     LaunchedEffect(otherView) { otherView?.study?.observe() }
+    var indexDialog by remember(active) { mutableStateOf(false) }
+    if(indexDialog) IndexDialog(vm,active) {indexDialog=false}
     var studyPanel by remember(active) { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     fun leaveEditor() {
@@ -220,6 +222,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                             Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
                             fontSize=12.sp)
                         if(study!=null && active.access==null) {
+                            TextButton({indexDialog=true},enabled=!state.busy) { Text("离线识别") }
                             TextButton({studyPanel=true;selecting=false}) { Text(study.mode.label) }
                             if(study.mode!=StudyMode.OFF) TextButton({study.select(StudyMode.OFF)}) { Text("退出学习") }
                         }

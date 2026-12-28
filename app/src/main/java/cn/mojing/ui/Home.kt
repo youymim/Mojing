@@ -216,6 +216,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                     Box {
                         Tool(Glyph.SETTINGS,"主题与备份"){themes=true}
                         DropdownMenu(themes,{themes=false}) {
+                            Entry("离线识别与全文搜索"){themes=false;dialog="离线识别"}
                             Entry("错题本"){themes=false;dialog="错题本"}
                             Entry("书写与性能"){themes=false;dialog="书写与性能"}
                             Entry("加密文件夹"){themes=false;dialog="加密文件夹"}
@@ -295,6 +296,7 @@ private class LocalBackupDirectory:ActivityResultContracts.OpenDocumentTree() {
                 select={ dismiss(); backupTree.launch(null) },
                 backup={ dismiss(); vm.backupNow() },
                 disable={ dismiss(); vm.setBackupFolder(null) })
+            "离线识别" -> IndexDialog(vm,null,dismiss)
             "错题本" -> QuestionBook(vm,null,dismiss)
             "书写与性能" -> PerformanceDialog(vm,options.fastInk,dismiss)
             "加密文件夹" -> PrivatePanel(vm,documents,folders,dismiss)

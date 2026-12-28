@@ -240,6 +240,7 @@ def main():
     run(*gradle, "--console=plain", *tasks)
     if args.mode == "full":
         run(sys.executable, "tools/performance.py")
+        run(sys.executable, "tools/check-ocr-package.py")
         for name in ("process", "export", "reading", "editable", "notebook"):
             run(sys.executable, f"tools/check-{name}.py")
 

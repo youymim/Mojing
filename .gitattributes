@@ -5,3 +5,4 @@ gradlew text eol=lf
 *.jar binary
 *.png binary
 gradlew.bat text eol=crlf
+*.traineddata binary

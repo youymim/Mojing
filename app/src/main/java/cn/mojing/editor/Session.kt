@@ -19,6 +19,20 @@ class Session(
     val plan:PagePlan=PagePlan(doc.pages),partner:Pair<Int,PageSize>?=null,val access:PdfAccess?=null
 ) {
     internal val catalog get()=db
+    internal suspend fun readText(ctx:android.content.Context,n:Int,term:String="",progress:(Int)->Unit={}):TextResult {
+        val original=PdfText(ctx,plan=plan).read(requireNotNull(pdf),n,term,progress)
+        if(term.isBlank() && original.pageText.isBlank()) {
+            val blocks=db.scan(doc.id,n)
+            if(blocks.isNotEmpty()) return TextResult(scanLayout(n,blocks),emptyList(),false,"来自离线识别，请核对原页")
+        } else if(term.isNotBlank()) {
+            val extra=db.scannedHits(doc.id,term).filter { plan.position(it.page)>=0 }.flatMap { row->
+                scanLayout(row.page,listOf(row)).matches(term).map { TextMatch(it.first,it.second) }.toList()
+            }
+            val hits=(original.matches+extra).sortedBy { plan.position(it.page) }
+            return original.copy(matches=hits.take(200),truncated=original.truncated || hits.size>200)
+        }
+        return original
+    }
     var doc=doc
         private set
     val page get()=doc.page

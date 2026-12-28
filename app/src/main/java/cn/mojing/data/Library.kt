@@ -83,7 +83,7 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
 }
 
 @Dao
-abstract class Catalog : Boards, Network, StudyAccess {
+abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
     @Transaction
     open suspend fun replaceStudy(remove:List<StudyItem>,add:List<StudyItem>) {
         for(item in remove) check(deleteStudy(item.id,item.doc)==1)
@@ -470,8 +470,8 @@ abstract class Catalog : Boards, Network, StudyAccess {
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
     InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
-    Reference::class,Topic::class,PageRow::class,StudyItem::class],version=14,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13),AutoMigration(from=13,to=14)])
+    Reference::class,Topic::class,PageRow::class,StudyItem::class,TextBlock::class],version=15,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13),AutoMigration(from=13,to=14),AutoMigration(from=14,to=15)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations
@@ -491,6 +491,7 @@ abstract class Library: RoomDatabase() {
         fun open(context: Context, name: String="mojing.db") =
             Room.databaseBuilder(context.applicationContext,Library::class.java,name)
                 .openHelperFactory(PreserveDatabase)
+                .addCallback(InvalidateText)
                 .addMigrations(addLayers,mixedMigration)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build()
     }

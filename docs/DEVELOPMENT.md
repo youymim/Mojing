@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.2.0 本地验证
+
+使用 JitPack 固定 Tesseract4Android 4.9.0。完整检查增加 `python tools/check-ocr-package.py` 核对 Debug 与未签名 Release 的模型哈希和 64 位 ELF 对齐。可选主机评测依赖 tesserocr 和 Pillow，步骤见[模型记录](离线识别.md)。
+
 ## 1.1.0 本地验证
 
 定向运行 `./gradlew :app:testDebugUnitTest --tests '*StudyTest' --tests '*GestureTest' --tests '*MigrationTest' --tests '*ArchiveTest' --tests '*PagePlanIntegrationTest'`，确认 schemas 中保留 v13 与 v14。

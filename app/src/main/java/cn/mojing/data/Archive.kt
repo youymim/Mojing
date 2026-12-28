@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=14
+    private val version=15
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -190,6 +190,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                         }
                     }
                     writeStudy(dao,d.id)
+                    writeProofs(dao,d.id)
                 }
                 writeInt(memberships.size)
                 memberships.forEach { writeUTF(it.doc);writeUTF(it.tag) }
@@ -445,6 +446,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                 }
             }
             if(format>=14) readStudy(dao,d)
+            if(format>=15) readProofs(dao,d)
         }
         repeat(count(1000000)) { dao.assign(Membership(docs.getValue(key()).id,tags.getValue(key()))) }
         val pairs=hashSetOf<Pair<String,String>>()

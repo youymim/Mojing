@@ -57,7 +57,7 @@ class TextSelection(private val view:SheetView,private val session:Session,
         clear()
         loading=CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                val result=PdfText(view.context.applicationContext,plan=session.plan).read(requireNotNull(session.pdf),page)
+                val result=session.readText(view.context.applicationContext,page)
                 result.warning?.let(view.onError)
                 val text=result.layout ?: return@launch
                 if(text.spans.isEmpty()) return@launch

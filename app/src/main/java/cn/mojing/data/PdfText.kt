@@ -120,8 +120,8 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null,privat
                 job.ensureActive()
                 val warning=when {
                     missing -> "部分字形缺少文字映射，复制或检索可能不完整"
-                    term.isEmpty() && layout?.text.isNullOrBlank() -> "本页无可提取文字，扫描件暂不支持识别"
-                    empty -> "部分页面无文字层，扫描件暂不支持识别"
+                    term.isEmpty() && layout?.text.isNullOrBlank() -> "本页无可提取文字，扫描件请在「离线识别」中建立索引"
+                    empty -> "部分页面无文字层，请在「离线识别」中建立索引"
                     else -> null
                 }
                 TextResult(layout,results.sortedBy { plan?.position(it.page) ?: it.page },truncated,warning)
