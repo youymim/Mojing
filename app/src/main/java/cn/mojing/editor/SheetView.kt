@@ -566,6 +566,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int) {
         super.onSizeChanged(w,h,ow,oh)
+        session.lens.end()
         if (w<=0 || h<=0) return
         cancelStroke()
         shapes.reset()
@@ -892,7 +893,35 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if(abs(delta)>abs(other) && abs(delta-used)>min(64*density,(if(mode.vertical) height else width)*.2f))
             session.seek(session.plan.next(session.page,if(delta>0) 1 else -1))
     }
+    fun toggleLens() {
+        cancelStroke()
+        session.lens.end()
+        session.lens.open=!session.lens.open
+        invalidate()
+    }
+    override fun onDescendantInvalidated(child:View,target:View) {
+        super.onDescendantInvalidated(child,target)
+        if(session.lens.open) invalidate()
+    }
+    private fun hasLens()=session.lens.open && ::cam.isInitialized && !exporting && !selecting &&
+        width>0 && height>0 && study.mode==StudyMode.OFF
+    override fun dispatchDraw(canvas:Canvas) {
+        super.dispatchDraw(canvas)
+        if(hasLens()) {
+            session.lens.place(cam,visible,density)
+            session.lens.draw(canvas,density) { base.draw(canvas);overlay.draw(canvas) }
+        }
+    }
     override fun onTouchEvent(e:MotionEvent):Boolean {
+        if((hasLens() || session.lens.consuming) && session.lens.route(e,cam,visible,density) { handleTouch(it) }) {
+            if(e.actionMasked==MotionEvent.ACTION_DOWN) onActive()
+            parent?.requestDisallowInterceptTouchEvent(e.actionMasked!=MotionEvent.ACTION_UP && e.actionMasked!=MotionEvent.ACTION_CANCEL)
+            invalidate()
+            return true
+        }
+        return handleTouch(e)
+    }
+    private fun handleTouch(e:MotionEvent):Boolean {
         performance?.event(e)
         if (!::cam.isInitialized) return true
         if(session.cutting) { taps.cancel();return true }

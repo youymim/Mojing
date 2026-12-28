@@ -33,6 +33,12 @@ import java.util.Date
     AlertDialog(onDismissRequest=dismiss,title={Text("学习工具")},text={
         LazyColumn(Modifier.heightIn(max=460.dp)) {
             item {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TimerButton(vm,s.doc.id,s.doc.name,leave=dismiss)
+                    TextButton({layer.select(StudyMode.OFF,null);view.toggleLens();dismiss()}) {
+                        Text(if(s.lens.open) "关闭放大窗" else "放大书写")
+                    }
+                }
                 Text("草稿 · "+drafts.size+" 笔",style=MaterialTheme.typography.titleMedium)
                 Text("退出学习后恢复正常书写与缩放。草稿保存在工程中，默认不进入图片和 PDF 导出。")
                 Row {
@@ -76,6 +82,8 @@ import java.util.Date
 }
 
 @Composable internal fun QuestionBook(vm:Workspace,s:Session?,dismiss:()->Unit) {
+    var practice by remember { mutableStateOf(false) }
+    if(practice) { Practice(vm,s,{practice=false},dismiss);return }
     val list by remember(vm) { vm.studyStore.questions() }.collectAsStateWithLifecycle(emptyList())
     var chosen by remember { mutableStateOf<StudyItem?>(null) }
     var query by remember { mutableStateOf("") }
@@ -86,6 +94,7 @@ import java.util.Date
     }
     AlertDialog(onDismissRequest=dismiss,title={Text("错题本")},text={
         Column {
+            TextButton({practice=true}) {Text("组卷、解析与计时")}
             OutlinedTextField(query,{query=it},label={Text("题目、分类或标签")},singleLine=true)
             if(list.isEmpty()) Text("在文档内打开「学习」，框选题目或手工补录。")
             LazyColumn(Modifier.heightIn(max=360.dp)) {
@@ -140,6 +149,7 @@ import java.util.Date
         LazyColumn(Modifier.heightIn(max=480.dp)) {
             item {
                 if(error.isNotEmpty()) Text(error,color=colors.error)
+                if(exists) TimerButton(vm,q.doc,q.title,q.id,leave)
                 if(source==null) Text("来源不可用，保留题目和快照。",color=colors.error)
                 else TextButton({leave();vm.showSource(q)},enabled=!busy) {Text("返回来源 · "+source!!.name)}
                 picture?.let { Image(it,"题目快照",Modifier.fillMaxWidth().heightIn(max=240.dp)) }

@@ -474,6 +474,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
     }
 
     internal val studyStore get()=catalog
+    internal val planner=Planner(app)
+    internal fun clock(before:ClockRun?,next:ClockRun?)=perform { planner.change(before,next) }
+    internal fun writeSheet(sheet:Worksheet,uri:Uri)=transition {
+        require(uri.scheme=="content")
+        val ctx=getApplication<Application>()
+        sheet.export(ctx) { requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")) }
+        message.value="已导出 "+sheet.size+" 页"+if(sheet.answers) "答案解析" else "练习卷"
+    }
     internal val indexing=MutableStateFlow("")
     internal val paused=MutableStateFlow(false)
     internal val indexStatus=MutableStateFlow("")

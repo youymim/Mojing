@@ -72,6 +72,26 @@ class GestureTest {
         drain()
     }
     private fun all()=s.space.query(Box(-2000.0,-2000.0,2000.0,2000.0))
+    @Test fun lensWritesOnlyOnceAndErasesThroughHistory() {
+        view.toggleLens()
+        fun write() {
+            send(ACTION_DOWN,x=280f,y0=308f,tool=TOOL_TYPE_STYLUS)
+            send(ACTION_MOVE,x=310f,y0=308f,tool=TOOL_TYPE_STYLUS)
+            send(ACTION_UP,x=340f,y0=308f,tool=TOOL_TYPE_STYLUS)
+            drain()
+        }
+        write()
+        val single=all().single()
+        val scale=ctx.resources.displayMetrics.density
+        assertEquals(-84.0/scale,single.points.first().y,1.0)
+        view.brush=Brush(erase=true)
+        write()
+        assertTrue(all().isEmpty())
+        s.history(true);drain()
+        assertEquals(single,all().single())
+        s.history(false);drain()
+        assertTrue(all().isEmpty())
+    }
     @Test fun draftAndQuestionFollowTouchWithoutWritingToFormalLayer() {
         val study=view.study
         val watching=scope.launch { study.observe() }

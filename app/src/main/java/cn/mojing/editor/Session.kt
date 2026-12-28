@@ -19,6 +19,7 @@ class Session(
     val plan:PagePlan=PagePlan(doc.pages),partner:Pair<Int,PageSize>?=null,val access:PdfAccess?=null
 ) {
     internal val catalog get()=db
+    internal val lens=WritingLens()
     internal suspend fun readText(ctx:android.content.Context,n:Int,term:String="",progress:(Int)->Unit={}):TextResult {
         val original=PdfText(ctx,plan=plan).read(requireNotNull(pdf),n,term,progress)
         if(term.isBlank() && original.pageText.isBlank()) {

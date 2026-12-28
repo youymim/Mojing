@@ -32,6 +32,8 @@ interface StudyAccess {
     fun hasDraft(doc:String):Flow<Boolean>
     @Query("SELECT id,doc,page,kind,l,t,r,b,parent,title,answer,category,tags,at,X'' AS payload FROM StudyItem WHERE kind=2 ORDER BY at DESC")
     fun questions():Flow<List<StudyItem>>
+    @Query("SELECT DISTINCT parent FROM StudyItem WHERE kind=3")
+    fun practiced():Flow<List<String>>
     @Query("SELECT * FROM StudyItem WHERE parent=:question ORDER BY at DESC")
     fun attempts(question:String):Flow<List<StudyItem>>
 }

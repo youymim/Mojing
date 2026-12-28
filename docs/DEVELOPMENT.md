@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.3.0 本地验证
+
+全量主机测试后运行 `python tools/check-practice.py`，依赖 pypdf、Pillow 及 Poppler。样本使用蓝色题干和红色答案。用原有 check-export、check-reading 和 check-ocr-package 覆盖历史功能。
+
 ## 1.2.0 本地验证
 
 使用 JitPack 固定 Tesseract4Android 4.9.0。完整检查增加 `python tools/check-ocr-package.py` 核对 Debug 与未签名 Release 的模型哈希和 64 位 ELF 对齐。可选主机评测依赖 tesserocr 和 Pillow，步骤见[模型记录](离线识别.md)。
