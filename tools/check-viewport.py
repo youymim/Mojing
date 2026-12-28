@@ -1,5 +1,7 @@
 """Compare the 1.4.1 Room viewport query with the current batched reader on synthetic rows."""
+import csv
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -68,10 +70,40 @@ def run(db):
         print(f.__name__, "median_ms", round(median(times), 2), "samples_ms", [round(t, 2) for t in times])
 
 
+def verify_margins(db):
+    """Check the 16 final views from the tablet endurance trajectory against the saved counts."""
+    keys = query("objectKeys")
+    with (ROOT / "docs/checks/1.4.6/viewport.csv").open(encoding="utf8") as source:
+        expected = [tuple(map(int, row)) for row in list(csv.reader(source))[1:]]
+    actual = []
+    for written in range(0, 320, 20):
+        x = 4600 * math.sin(written * .01)
+        y = 2800 * math.cos(written * .015)
+        zoom = 1.25 if written % 40 == 0 else 1.0
+        w, h = 1280 / zoom, 854.4 / zoom
+
+        def window(horizontal, vertical):
+            params = dict(doc="board", page=0, layer="base", offset=0,
+                          l=x-w/2-horizontal, r=x+w/2+horizontal,
+                          t=y-h/2-vertical, b=y+h/2+vertical)
+            return db.execute(keys, params).fetchall()
+
+        old = window(w*.45, w*.45)
+        new = window(w*.35, h*.35)
+        visible = window(0, 0)
+        wanted = set(visible)
+        assert len(old) < 8192 and set(new) <= set(old)
+        assert [row for row in new if row in wanted] == visible
+        actual.append((written, len(old), len(new), len(visible)))
+    assert actual == expected
+    print("16 windows: old, new, visible rows", [sum(col) for col in zip(*actual)][1:])
+
+
 if __name__ == "__main__":
     connection = sqlite3.connect(":memory:")
     try:
         populate(connection)
         run(connection)
+        verify_margins(connection)
     finally:
         connection.close()

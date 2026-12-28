@@ -12,6 +12,18 @@ data class SaveState(val pending:Int=0,val error:String?=null,val loading:Boolea
     val busy get() = loading || pending>0 || error!=null
 }
 
+// Keep a margin for the next gesture, but avoid decoding a long side's worth of
+// offscreen strokes along the short axis on dense boards and in split windows.
+internal fun Box.boardWindow(dense:Boolean):Box {
+    val width=r-l
+    val height=b-t
+    val longest=maxOf(width,height)
+    if(!dense) return expand(longest*.45)
+    val x=maxOf(width*.35,longest*.12)
+    val y=maxOf(height*.35,longest*.12)
+    return Box(l-x,t-y,r+x,b+y)
+}
+
 /** Public mutations are confined to Main. An error stalls the FIFO at the failed operation. */
 class Session(
     doc:Document, val pdf:File?, private val db:Catalog, private val scope:CoroutineScope,
@@ -246,10 +258,12 @@ class Session(
         state.value=state.value.copy(loading=true)
         scope.launch {
             try {
+                val dense=space.size+below.size+above.size>=512
+                // A pan followed by a zoom in the same dispatch needs just the final window.
+                if(dense && !force) yield()
                 writer?.join()
                 if (closed) return@launch
-                val box = requireNotNull(wanted)
-                val padded = box.expand(maxOf(box.r-box.l,box.b-box.t)*.45)
+                val padded=requireNotNull(wanted).boardWindow(dense)
                 val result = withContext(Dispatchers.IO) {
                     val stack=db.layers(doc.id).ifEmpty { listOf(Layer(doc.id)) }
                     validateLayers(doc.id,stack)

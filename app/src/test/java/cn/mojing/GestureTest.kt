@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent.*
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
+import androidx.room.withTransaction
 import cn.mojing.core.*
 import cn.mojing.data.*
 import cn.mojing.editor.*
@@ -262,6 +263,43 @@ class GestureTest {
         assertTrue(s.pose!!.zoom>1.1)
         assertEquals(1,s.space.size)
         assertNull(runBlocking { db.catalog().redoTop(doc.id,0) })
+    }
+    @Test fun denseBoardWindowDropsDistantRowsAndReloadsOnReturn() {
+        val area=Box(-300.0,-200.0,300.0,200.0)
+        assertEquals(Box(-570.0,-470.0,570.0,470.0),area.boardWindow(false))
+        assertEquals(Box(-510.0,-340.0,510.0,340.0),area.boardWindow(true))
+        assertEquals(Box(-340.0,-510.0,340.0,510.0),Box(-200.0,-300.0,200.0,300.0).boardWindow(true))
+        assertEquals(Box(-120.0,-350.0,220.0,1350.0),Box(0.0,0.0,100.0,1000.0).boardWindow(true))
+        val dao=db.catalog()
+        runBlocking {
+            db.withTransaction {
+                val tip=Tip(Pen.BALL,-123,2f)
+                for(i in 0 until 520) {
+                    val p=Dot((i%40)*10.0-200.0,(i/40)*10.0-75.0)
+                    dao.insertStroke(Stroke("seed-$i",tip,listOf(p)).row(doc.id,0))
+                }
+                for((id,y) in listOf("up" to -409.0,"down" to 409.0,"edge" to 341.0)) {
+                    dao.insertStroke(Stroke(id,tip,listOf(Dot(0.0,y))).row(doc.id,0))
+                }
+            }
+        }
+        s.request(area,true);drain()
+        assertEquals(523,s.space.size)
+        s.request(area,true);drain()
+        assertEquals(521,s.space.size)
+        assertNotNull(s.space["edge"])
+        assertNull(s.space["up"])
+        assertNull(s.space["down"])
+        val above=Box(-300.0,-480.0,300.0,-80.0)
+        val below=Box(-300.0,80.0,300.0,480.0)
+        s.request(above);s.request(below);drain()
+        assertNotNull(s.space["down"])
+        assertNull(s.space["up"])
+        s.request(above);drain()
+        assertNotNull(s.space["up"])
+        s.request(area);drain()
+        for(i in 0 until 520) assertNotNull(s.space["seed-$i"])
+        assertEquals(523,runBlocking { dao.objectKeys(doc.id,0,"base",-500.0,-500.0,500.0,500.0,0).size })
     }
     @Test fun standalonePressAndButtonStateAreOneShortcut() {
         var opens=0

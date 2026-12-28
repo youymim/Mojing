@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.6 视口复核
+
+GestureTest.denseBoardWindowDropsDistantRowsAndReloadsOnReturn 检查 523 笔的边缘、切换与回返。MixedTest 检查排序与范围。EnduranceDeviceTest 的 waits 统计每 20 笔平移缩放后等待 Session 就绪的耗时，其中包含待写队列，与物理笔尖延迟分开报告。
+
 ## 1.4.5 悬停复核
 
 HoverDeviceTest 只在独立 testOnly 包中显式传入 -e mojingHover synthetic 时运行。自动生成空白画布，覆盖默认关闭、移动重新计时、持续停留只触发一次、取消和鼠标过滤。合成悬停与真人操作须分开报告。
