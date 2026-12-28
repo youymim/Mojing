@@ -422,6 +422,21 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             canvas.restore()
         }
     }
+    // A large board can have thousands of paths even in a single screen. Cache the
+    // background only during a burst of writing. Moving the camera always drops it.
+    private val releaseSurface=Runnable {
+        if(base.layerType!=LAYER_TYPE_NONE) base.setLayerType(LAYER_TYPE_NONE,null)
+    }
+    private fun stopSurface() {
+        removeCallbacks(releaseSurface)
+        releaseSurface.run()
+    }
+    private fun holdSurface() {
+        if(session.pdf!=null || session.lens.open || !isHardwareAccelerated ||
+            session.space.size<512 || width.toLong()*height !in 1L..8000000L) return
+        removeCallbacks(releaseSurface)
+        if(base.layerType!=LAYER_TYPE_HARDWARE) base.setLayerType(LAYER_TYPE_HARDWARE,null)
+    }
     private val updateRegion:(Int,Box)->Unit={ page,b ->
         if(brush.lasso) lasso.clear()
         overlay.invalidate()
@@ -482,11 +497,11 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 }
                 paint.style=Paint.Style.FILL
             } else {
-                if(session.pdf==null) live?.draw(canvas,paint)
+                if(session.pdf==null) live?.drawLive(canvas,paint,points)
                 else for(frame in visible) {
                     canvas.save()
                     clipPaper(canvas,frame)
-                    live?.draw(canvas,paint)
+                    live?.drawLive(canvas,paint,points)
                     canvas.restore()
                 }
             }
@@ -535,6 +550,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             overlay.invalidate()
         } else {
             pendingTime=-1L
+            stopSurface()
             removeCallbacks(resumePdf)
             resumeAt=0L
             pdf?.trim()
@@ -543,6 +559,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
     }
     override fun onDetachedFromWindow() {
+        stopSurface()
         if(session.studyHistory===study) study.select(StudyMode.OFF)
         cancelStroke()
         endObjectGesture()
@@ -581,6 +598,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         if(target!=null) locate(target) else changed()
     }
     private fun changed(drag:Boolean=false) {
+        if(base.layerType!=LAYER_TYPE_NONE) stopSurface()
         if (brush.lasso) lasso.clear()
         if(session.pdf!=null) layoutPages(drag)
         else {
@@ -750,6 +768,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             return
         }
         if (!eraser) {
+            holdSurface()
             val origin=cam.world(0f,0f)
             live=Ribbon(brush.tip(session.pdf!=null),origin.x,origin.y,cam.scale)
         } else {
@@ -859,6 +878,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         last=null
         points=ArrayList()
         live=null
+        if(base.layerType!=LAYER_TYPE_NONE) postDelayed(releaseSurface,650L)
         if(session.pdf!=null && isAttachedToWindow && !session.cutting) layoutPages()
         overlay.invalidate()
     }

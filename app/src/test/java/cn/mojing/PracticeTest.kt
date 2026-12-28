@@ -63,7 +63,11 @@ class PracticeTest {
         assertTrue(runCatching { Worksheet.create(p,bank,emptyMap(),false) }.isFailure)
         assertTrue(runCatching { q.approve(Crop(bottom=100)) }.isFailure)
         assertTrue(runCatching { q.copy(title="答案：123").approve(null) }.isFailure)
+        for(stem in listOf("答 \u200b案", "ＡＮＳＷＥＲ", "值为 １ ２ ３")) {
+            assertTrue(runCatching { q.copy(title=stem,answer="123").approve(null) }.isFailure)
+        }
         val allowed=bank.associate { it.id to it.approve(Crop()) }
+        assertTrue(runCatching { Worksheet.create(p,bank+q.copy(answer="新答案"),allowed,false) }.isFailure)
         assertTrue(runCatching { Worksheet.create(p,bank+q.copy(title="已变更"),allowed,false) }.isFailure)
         val folder=File("build/verification").apply { mkdirs() }
         for(answer in listOf(false,true)) {

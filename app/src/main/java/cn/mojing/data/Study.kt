@@ -70,8 +70,9 @@ interface StudyAccess {
     fun questions():Flow<List<StudyItem>>
     @Query("SELECT DISTINCT parent FROM StudyItem WHERE kind=3")
     fun practiced():Flow<List<String>>
-    @Query("SELECT * FROM StudyItem WHERE parent=:question ORDER BY at DESC")
-    fun attempts(question:String):Flow<List<StudyItem>>
+    // Answer drawings can be much larger than the list. Decode only visible rows.
+    @Query("SELECT id FROM StudyItem WHERE kind=3 AND parent=:question ORDER BY at DESC,rowid DESC")
+    fun attemptIds(question:String):Flow<List<String>>
 }
 
 internal fun answerBytes(lines:List<Stroke>):ByteArray {

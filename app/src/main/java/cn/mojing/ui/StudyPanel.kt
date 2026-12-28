@@ -135,7 +135,7 @@ import java.util.Date
     var reveal by remember { mutableStateOf(false) }
     var solution by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(false) }
-    val attempts by remember(q.id) { vm.studyStore.attempts(q.id) }.collectAsStateWithLifecycle(emptyList())
+    val attempts by remember(q.id) { vm.studyStore.attemptIds(q.id) }.collectAsStateWithLifecycle(emptyList())
     val lines=remember { mutableStateListOf<Stroke>() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -183,14 +183,22 @@ import java.util.Date
                     TextButton({history=!history}) {Text("历史对照 · "+attempts.size+" 次")}
                 }
             }
-            if(history && !editing) items(attempts,key={it.id}) { item->
+            if(history && !editing) items(attempts,key={it}) { id->
                 HorizontalDivider()
-                Text(DateFormat.getDateTimeInstance().format(Date(item.at)))
-                Text(item.answer)
-                val previous by produceState(emptyList<Stroke>(),item.id) {
-                    value=withContext(Dispatchers.Default) { answerLines(item.payload) }
+                val entry by produceState<Pair<StudyItem,List<Stroke>>?>(null,id) {
+                    val row=vm.studyStore.studyItem(id) ?: return@produceState
+                    if(row.parent==q.id && row.kind==ATTEMPT) value=withContext(Dispatchers.Default) {
+                        row.copy(payload=byteArrayOf()) to answerLines(row.payload)
+                    }
                 }
-                if(previous.isNotEmpty()) ScratchPad(previous)
+                // Reserve height during loading so the lazy list does not fetch every item at once.
+                Column(Modifier.heightIn(min=72.dp)) {
+                    entry?.let { (item,previous)->
+                        Text(DateFormat.getDateTimeInstance().format(Date(item.at)))
+                        Text(item.answer)
+                        if(previous.isNotEmpty()) ScratchPad(previous)
+                    }
+                }
             }
         }
     },confirmButton={TextButton({save {

@@ -33,6 +33,28 @@ class CutTest {
         Ribbon(s.tip,0.0,0.0,scale.toDouble()).load(s).draw(Canvas(bitmap),Paint(Paint.ANTI_ALIAS_FLAG))
         return bitmap
     }
+    @Test fun transientPreviewPreservesTaperAndRestoresPaint() {
+        val pts=List(10) { i->Dot(10.0+8*i,32.0+(i%2)*3,.12f+.09f*i,10*i) }
+        val tip=Tip(Pen.FOUNTAIN,0xff173e67.toInt(),3f,dynamic=true)
+        val live=Ribbon(tip,0.0,0.0,3.0)
+        pts.forEachIndexed { i,p->live.append(p,tip.sizeAt(pts,i,false)) }
+        val before=Bitmap.createBitmap(300,300,Bitmap.Config.ARGB_8888)
+        val after=Bitmap.createBitmap(300,300,Bitmap.Config.ARGB_8888)
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth=5f }
+        live.draw(Canvas(before),paint)
+        assertTrue(live.drawPreview(Canvas(after),paint,pts))
+        assertEquals(Paint.Style.FILL,paint.style)
+        assertEquals(Paint.Cap.BUTT,paint.strokeCap)
+        assertEquals(5f,paint.strokeWidth,0f)
+        for(y in 80..120) for(x in 0..280) {
+            val a=before.getPixel(x,y) ushr 24
+            val b=after.getPixel(x,y) ushr 24
+            assertFalse(a>220 && b<32 || b>220 && a<32)
+        }
+        assertFalse(Ribbon(marker,0.0,0.0,3.0).drawPreview(Canvas(after),paint,pts))
+        assertFalse(live.drawPreview(Canvas(after),paint,pts.take(1)))
+    }
+
     @Test fun rotatedFigureCutCannotRestoreHiddenGeometry()=runBlocking {
         val s=Figure(ShapeKind.ELLIPSE,Dot(50.0,50.0),38.0,24.0,.6).stroke(uid(),across.tip)
         val point=s.points.first()

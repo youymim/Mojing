@@ -50,7 +50,7 @@ class Archive(private val ctx:Context,private val lib:Library,
         val sink=BufferedOutputStream(output,128*1024)
         val data=DataOutputStream(DigestOutputStream(sink,digest))
         val total=lib.withTransaction {
-            val graph=dao.references().first()
+            val graph=dao.documentLinks()
             val pairs=rel.pairs().first()
             val all=dao.documents().first()
             val include=if (roots==null) all.mapTo(hashSetOf()){it.id} else roots.toHashSet()
@@ -63,8 +63,9 @@ class Archive(private val ctx:Context,private val lib:Library,
                     neighbors.getOrPut(it.board){mutableListOf()}.add(it.pdf)
                 }
                 for(e in graph) {
-                    neighbors.getOrPut(e.start.doc){mutableListOf()}.add(e.end.doc)
-                    neighbors.getOrPut(e.end.doc){mutableListOf()}.add(e.start.doc)
+                    if(e.a==e.b) continue
+                    neighbors.getOrPut(e.a){mutableListOf()}.add(e.b)
+                    neighbors.getOrPut(e.b){mutableListOf()}.add(e.a)
                 }
                 val queue=ArrayDeque<String>()
                 queue.addAll(roots)
@@ -197,7 +198,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                 writeInt(connections.size)
                 connections.forEach {writeUTF(it.pdf);writeUTF(it.board);writeLong(it.used)}
                 writeInt(0) // Legacy excerpts have moved into the versioned object stream.
-                val edges=graph.filter { it.start.doc in include && it.end.doc in include }
+                val edgeCount=graph.sumOf { if(it.a in include && it.b in include) it.total else 0 }
                 for(d in docs.filter { it.kind!=Kind.PDF }) {
                     val topics=dao.topics(d.id).first()
                     require(topics.size<=200000)
@@ -207,15 +208,27 @@ class Archive(private val ctx:Context,private val lib:Library,
                         key(t.parent);writeBoolean(t.folded)
                     }
                 }
-                require(edges.size<=200000)
-                writeInt(edges.size)
-                for(edge in edges.asReversed()) {
+                require(edgeCount in 0..200000)
+                writeInt(edgeCount)
+                // Match the v16 ascending row order inside this single snapshot.
+                var cursor=0L
+                var remaining=edgeCount
+                while(remaining>0) {
                     currentCoroutineContext().ensureActive()
-                    for(ref in listOf(edge.start,edge.end)) {
-                        writeUTF(ref.doc);writeUTF(ref.key);writeUTF(ref.type.name)
-                        writeDouble(ref.x);writeDouble(ref.y)
+                    val batch=dao.archiveEdges(cursor)
+                    check(batch.isNotEmpty()) { "关联数量不一致" }
+                    for(row in batch) {
+                        val edge=row.edge
+                        if(edge.start.doc !in include || edge.end.doc !in include) continue
+                        check(remaining>0)
+                        for(ref in listOf(edge.start,edge.end)) {
+                            writeUTF(ref.doc);writeUTF(ref.key);writeUTF(ref.type.name)
+                            writeDouble(ref.x);writeDouble(ref.y)
+                        }
+                        writeUTF(edge.label);writeUTF(edge.wire.name);writeDouble(edge.dx);writeDouble(edge.dy)
+                        remaining--
                     }
-                    writeUTF(edge.label);writeUTF(edge.wire.name);writeDouble(edge.dx);writeDouble(edge.dy)
+                    cursor=batch.last().ordinal
                 }
                 writeInt(photos.size)
                 for(key in photos) {

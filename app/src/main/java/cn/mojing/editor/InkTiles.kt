@@ -45,6 +45,48 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
         path.addCircle(u,v,s,Path.Direction.CW)
         x=u; y=v; r=s
     }
+    // Only the transient opaque overlay may use line primitives. This avoids creating
+    // a different large GPU coverage mask on every motion sample. The final ink,
+    // exports, highlighters and cut contours always keep the filled outline.
+    internal fun drawLive(canvas:Canvas,paint:Paint,points:List<Dot>) {
+        if(!canvas.isHardwareAccelerated || !drawPreview(canvas,paint,points)) draw(canvas,paint)
+    }
+    internal fun drawPreview(canvas:Canvas,paint:Paint,points:List<Dot>):Boolean {
+        if(tip.argb ushr 24!=255 || tip.pen==Pen.MARKER || points.size !in 2..96 ||
+            tip.mark!=null || k*tip.width>20 || k*tip.width<2) return false
+        val cap=paint.strokeCap
+        val previousWidth=paint.strokeWidth
+        val style=paint.style
+        paint.color=tip.argb
+        paint.strokeCap=Paint.Cap.ROUND
+        paint.style=Paint.Style.STROKE
+        try {
+            var from=points[0]
+            var w=tip.sizeAt(points,0,false)*k
+            for(i in 1 until points.size) {
+                val to=points[i]
+                val next=tip.sizeAt(points,i,false)*k
+                // Bound radius error to 1/16 pixel as pressure changes.
+                val count=ceil(abs(next-w)*4).toInt().coerceAtLeast(1)
+                val x0=(from.x-ox)*k
+                val y0=(from.y-oy)*k
+                val dx=(to.x-from.x)*k/count
+                val dy=(to.y-from.y)*k/count
+                for(n in 0 until count) {
+                    paint.strokeWidth=(w+(next-w)*(n+.5)/count).toFloat()
+                    canvas.drawLine((x0+dx*n).toFloat(),(y0+dy*n).toFloat(),
+                        (x0+dx*(n+1)).toFloat(),(y0+dy*(n+1)).toFloat(),paint)
+                }
+                w=next
+                from=to
+            }
+        } finally {
+            paint.strokeCap=cap
+            paint.strokeWidth=previousWidth
+            paint.style=style
+        }
+        return true
+    }
     fun draw(canvas:Canvas,paint:Paint) {
         paint.color=tip.argb
         canvas.drawPath(path,paint)

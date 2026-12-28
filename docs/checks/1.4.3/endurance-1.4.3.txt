@@ -1,0 +1,10 @@
+cn.mojing.EnduranceDeviceTest:elapsedMs=762 pssKiB=374030 written=1 pending=0
+elapsedMs=30250 pssKiB=459605 written=103 pending=0
+elapsedMs=60067 pssKiB=477058 written=210 pending=0
+elapsedMs=90269 pssKiB=492274 written=316 pending=0
+MOJING_TOTAL durationSeconds=90 elapsedMs=90270 written=316 verifiedRows=100316 waits=16 medianWaitMs=358 maxWaitMs=486
+.
+
+Time: 101.197
+
+OK (1 test)

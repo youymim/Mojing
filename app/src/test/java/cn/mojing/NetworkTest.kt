@@ -61,6 +61,26 @@ class NetworkTest {
         d.setTrash(note.id,true)
         assertEquals(0,d.graphWindow(first,0,"练习",mapOf(board.id to board.name),count).count)
     }
+    @Test fun streamingArchiveRetainsOrderAndExcludesUnconnectedDocuments()=runBlocking {
+        val other=Document("c","独立",Kind.BOARD)
+        d.create(other)
+        fun point(doc:String,key:String)=Ref(doc,key,ObjectType.POINT,3.0,4.0)
+        db.withTransaction {
+            repeat(530) { i->
+                if(i%3==0) d.insertReference(Reference(point("c","only$i"),point("c","isolated")))
+                d.insertReference(Reference(point("a","a$i"),point("b","b$i"),"关系$i"))
+            }
+        }
+        val target=Library.open(ctx,uid())
+        try {
+            assertEquals(256,d.archiveEdges(0).size)
+            val bytes=java.io.ByteArrayOutputStream()
+            assertEquals(2,Archive(ctx,db).save(bytes,"a"))
+            assertEquals(2,Archive(ctx,target).restore(bytes.toByteArray().inputStream()))
+            assertEquals((529 downTo 0).map { "关系$it" },target.catalog().references().first().map { it.label })
+        } finally { target.close() }
+    }
+
     @Test fun largeCyclicWindows() {
         val size=50000
         val edges=List(size) { i-> Reference(Ref("a",i.toString()),Ref("b",(i%50).toString()),id=i.toString()) }

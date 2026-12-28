@@ -24,23 +24,32 @@ internal fun StudyItem.cut(crop:Crop):Bitmap {
     val b=requireNotNull(BitmapFactory.decodeByteArray(payload,0,payload.size)) { "快照损坏，请重新选区" }
     try {
         val r=crop.pixels(b)
-        val pixels=IntArray(r.width()*r.height())
-        b.getPixels(pixels,0,r.width(),r.left,r.top,r.width(),r.height())
-        return Bitmap.createBitmap(pixels,r.width(),r.height(),Bitmap.Config.ARGB_8888)
+        // Materialize only the reviewed pixels and flatten transparency on white.
+        val output=Bitmap.createBitmap(r.width(),r.height(),Bitmap.Config.ARGB_8888)
+        Canvas(output).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(b,r,Rect(0,0,r.width(),r.height()),null)
+        }
+        return output
     } finally { b.recycle() }
 }
 
 // Freeze reviewed pixels, not a reference to mutable source content.
-internal data class Approved(val title:String,val image:ByteArray)
+internal data class Approved(val title:String,val image:ByteArray,val reviewedAnswer:String="")
+
+private fun reviewText(text:String)=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC)
+    .filterNot { it.isWhitespace() || it.category==CharCategory.FORMAT }.lowercase()
 internal fun StudyItem.approve(crop:Crop?):Approved {
-    require(kind==QUESTION && title.isNotBlank() && !Regex("答案|解析|参考解|answer|solution",RegexOption.IGNORE_CASE).containsMatchIn(title) &&
-        (answer.isBlank() || !title.contains(answer.trim(),true))) { "题目可能含答案，请先编辑题干" }
-    if(crop==null) return Approved(title,byteArrayOf())
+    val stem=reviewText(title)
+    val solution=reviewText(answer)
+    require(kind==QUESTION && stem.isNotBlank() && !Regex("答案|解析|参考解|answer|solution").containsMatchIn(stem) &&
+        (solution.isBlank() || !stem.contains(solution))) { "题目可能含答案，请先编辑题干" }
+    if(crop==null) return Approved(title,byteArrayOf(),answer)
     val image=cut(crop)
     try {
         val bytes=java.io.ByteArrayOutputStream()
         check(image.compress(Bitmap.CompressFormat.PNG,100,bytes))
-        return Approved(title,bytes.toByteArray())
+        return Approved(title,bytes.toByteArray(),answer)
     } finally { image.recycle() }
 }
 
@@ -148,7 +157,7 @@ internal class Worksheet private constructor(val answers:Boolean) {
                 if(answers) paper.question(i+1,Approved(q.answer.ifBlank { "未填写" },byteArrayOf()),0)
                 else {
                     val item=requireNotNull(approved[id]) { "请逐题确认纯题干和安全选区" }
-                    require(q.title==item.title) { "题干已修改，请重新检查" }
+                    require(q.title==item.title && q.answer==item.reviewedAnswer) { "题干或答案已修改，请重新检查" }
                     paper.question(i+1,item,plan.blank)
                 }
             }

@@ -1,5 +1,11 @@
 # 从新环境开始开发
 
+## 1.4.3 内存对照
+
+用 EnduranceDeviceTest 的 isolated 模式加 mojingSampleSeconds=90，只在测试包上运行。每轮重新生成十万笔，另每五秒对该包执行 dumpsys meminfo，记录 Java Heap、Native Heap、Graphics 和 TOTAL PSS。外部采样包含准备和结束，内部采样仅在书写区间。比较写入笔数与核实总行数，分开报告峰值和中位数。隔离包与常规构建共用输出目录，归档前须重建常规包并确认包名、版本、签名与对齐。
+
+回归关注 CutTest、StudyTest、PracticeTest、NetworkTest 和 tools/check-viewport.py。瞬时预览仅覆盖不透明短笔迹，抬笔后必须保留原矢量轮廓。
+
 ## 1.4.2 画布与设备复核
 
 执行 `python tools/check-viewport.py` 比较相同 SQLite 库上的两种空间查询，同时校验完整排序结果。运行 `python tools/performance.py --endurance-log 路径` 读取长测日志，工具不会连接设备。对照测试需用同一次 `-PcompareInk` 构建的目标和测试 APK，避免运行时 AndroidX Core 版本不匹配。普通构建和发布不启用该参数。

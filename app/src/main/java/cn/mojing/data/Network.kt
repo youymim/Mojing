@@ -108,7 +108,14 @@ private const val graphScope=""" FROM Reference WHERE :doc='' OR
     (a_doc=:doc AND a_key=:key AND a_type=:type) OR
     (b_doc=:doc AND b_key=:key AND b_type=:type) """
 
+data class DocumentLinks(val a:String,val b:String,val total:Int)
+data class SavedEdge(val ordinal:Long,@Embedded val edge:Reference)
+
 interface Network {
+    @Query("SELECT a_doc AS a,b_doc AS b,count(*) AS total FROM Reference GROUP BY a_doc,b_doc")
+    suspend fun documentLinks():List<DocumentLinks>
+    @Query("SELECT rowid AS ordinal,* FROM Reference WHERE rowid>:after ORDER BY rowid LIMIT 256")
+    suspend fun archiveEdges(after:Long):List<SavedEdge>
     @Query("SELECT count(*)"+graphScope)
     fun referenceCount(doc:String,key:String,type:ObjectType):Flow<Int>
     @Query("SELECT *"+graphScope+" ORDER BY rowid DESC LIMIT :limit OFFSET :skip")

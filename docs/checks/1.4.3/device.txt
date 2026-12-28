@@ -1,0 +1,10 @@
+cn.mojing.PdfDeviceTest:.
+cn.mojing.PdfExportDeviceTest:.
+cn.mojing.PrivateFolderDeviceTest:.
+cn.mojing.OcrDeviceTest:..
+cn.mojing.ReadingDeviceTest:.
+cn.mojing.PdfEdgeDeviceTest:......
+
+Time: 11.819
+
+OK (12 tests)

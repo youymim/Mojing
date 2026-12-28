@@ -63,7 +63,7 @@ class StudyTest {
             val copy=other.questions().first().single()
             assertNotEquals(q.id,copy.id);assertNotEquals(d.id,copy.doc)
             assertEquals("参考值",copy.answer)
-            val attempts=other.attempts(copy.id).first()
+            val attempts=other.attemptIds(copy.id).first().map { requireNotNull(other.studyItem(it)) }
             assertEquals(listOf("作答2","作答1"),attempts.map { it.answer })
             assertEquals(listOf(2,1),attempts.map { answerLines(it.payload).size })
             assertEquals(2,other.overlays(copy.doc).first().size)
