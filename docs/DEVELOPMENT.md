@@ -1,5 +1,17 @@
 # 从新环境开始开发
 
+## 1.4.7 · GitHub 测试环境修复
+
+应用 JVM 测试按测试类隔离进程，最多并发两个。不要在本机额外覆盖 forkEvery。复现界面组合时，在仓库根运行以下命令。
+
+~~~sh
+./gradlew :app:testDebugUnitTest --tests '*ActivitySmokeTest' --tests '*LibrarySelectionTest' --tests '*ToolKitTest' --rerun
+~~~
+
+两个 Actions 构建均由 Gradle 的 prepareTestFrameworks 先准备 Robolectric 4.14.1 所需的 Android 14 和 15 框架。使用 Maven Central，下载失败或摘要不符则换用 Google 镜像。通过 SHA-256 校验后才替换缓存，原版工作流沿用现有 Maven 缓存目录。独立 PDF 和进程恢复检查通过 recoveryClasspath 导出的 host-robo-dir.txt 复用该目录。下载只用于构建机上的测试，不进入应用或签名任务。
+
+手动准备可运行 python3 tools/robo_cache.py .mojing/robo。加 --offline 仅核验，缺少或损坏时直接失败。升级 Robolectric 或测试 SDK 时同时核对版本、官方制品摘要和两条工作流。测试工具自检使用 python3 tools/test_dev.py。
+
 ## 1.4.7 知识图谱
 
 运行 NetworkTest 验证五万条引用的 Room 检索，另用 python tools/check-graph.py 按 Room v15 表和索引定义检查非连续行号下的结果、顺序和查询步数。后者只对照 SQL，场景包含全库、从起点查和从终点反查。
@@ -70,7 +82,7 @@ python tools/check-notebook.py
 python tools/check-reading.py
 ```
 
-Windows 如遇 Robolectric 的原生 SQLite 释放异常，可用本机 Gradle 初始化脚本为 app 的 Test 任务设置 `forkEvery = 3`、`maxParallelForks = 2`，通过 `-I` 加载后重跑全部测试。Linux 运行 `./build.sh full` 后另执行 `python3 tools/check-editable.py` 和 `python3 tools/check-notebook.py`。
+应用测试隔离已写入 app/build.gradle，旧版用于覆盖进程设置的初始化脚本应停用。Linux 运行 `./build.sh full` 后另执行 `python3 tools/check-editable.py` 和 `python3 tools/check-notebook.py`。
 
 0.18.0 恢复测试可定向运行 `./gradlew :app:testDebugUnitTest --tests "*BackupFlowTest" --tests "*RecoverySuiteTest" --tests "*ProcessRecoveryTest"`。用模拟的密钥提供方做主机测试，Android Keystore 实机验证使用独立测试安装。
 

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import dev
+import robo_cache
 from next import current, version
 
 
@@ -118,6 +119,43 @@ class ToolingTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "校验失败"):
                 dev.install(dev.JDK, self.directory / "jdk")
         self.assertFalse((self.directory / "jdk").exists())
+
+    def test_framework_retry_and_cache_hit(self):
+        good = b"framework"
+        expected = hashlib.sha256(good).hexdigest()
+        version = "example"
+        dest = self.directory / "android-all-instrumented-example.jar"
+        for first in ("interrupted", "corrupt"):
+            with self.subTest(first=first):
+                dest.write_bytes(b"old")
+                def fetch(args):
+                    self.assertEqual(dest.read_bytes(), b"old")
+                    output = Path(args[args.index("--output")+1])
+                    if args[-1].startswith(robo_cache.SOURCES[0]):
+                        output.write_bytes(b"partial")
+                        return robo_cache.subprocess.CompletedProcess(args, 1 if first == "interrupted" else 0)
+                    self.assertTrue(args[-1].startswith(robo_cache.SOURCES[1]))
+                    output.write_bytes(good)
+                    return robo_cache.subprocess.CompletedProcess(args, 0)
+                with patch.object(robo_cache.subprocess, "run", side_effect=fetch) as download:
+                    robo_cache.prepare(self.directory, version, expected, False)
+                    self.assertEqual(dest.read_bytes(), good)
+                    robo_cache.prepare(self.directory, version, expected, True)
+                    self.assertEqual(download.call_count, 2)
+
+    def test_framework_invalid_offline_or_all_sources_fail(self):
+        dest = self.directory / "android-all-instrumented-example.jar"
+        dest.write_bytes(b"old")
+        with patch.object(robo_cache.subprocess, "run") as download:
+            with self.assertRaisesRegex(SystemExit, "offline"):
+                robo_cache.prepare(self.directory, "example", "0"*64, True)
+            download.assert_not_called()
+            download.return_value.returncode = 1
+            with self.assertRaisesRegex(SystemExit, "verified"):
+                robo_cache.prepare(self.directory, "example", "0"*64, False)
+            self.assertEqual(download.call_count, len(robo_cache.SOURCES))
+        self.assertEqual(dest.read_bytes(), b"old")
+        self.assertEqual(list(self.directory.iterdir()), [dest])
 
     def test_workflow_pin(self):
         workflow = (dev.ROOT / ".github/workflows/original.yml").read_bytes().replace(b"\r\n", b"\n")

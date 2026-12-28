@@ -64,12 +64,40 @@ dependencies {
 }
 
 
+// Compose activities and native Robolectric state must not leak between test classes.
+tasks.withType(Test).configureEach {
+    forkEvery = 1
+    maxParallelForks = 2
+    maxHeapSize = '1024m'
+    jvmArgs '-XX:TieredStopAtLevel=1'
+    testLogging { exceptionFormat = 'full' }
+}
+
+// Both GitHub jobs run Gradle. Resolve the framework once before starting workers.
+if (System.getenv('GITHUB_ACTIONS') == 'true') {
+    def supplied = System.getenv('MOJING_ROBOLECTRIC')
+    def frameworks = supplied ? rootProject.file(supplied) : new File(System.getProperty('user.home'),
+        '.m2/repository/org/robolectric/android-all-instrumented/mojing-i7')
+    def prepare = tasks.register('prepareTestFrameworks', Exec) {
+        def python = System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'
+        commandLine python, rootProject.file('tools/robo_cache.py'), frameworks
+        if (supplied || gradle.startParameter.offline) args '--offline'
+    }
+    tasks.withType(Test).configureEach {
+        dependsOn prepare
+        systemProperty 'robolectric.dependency.dir', frameworks.absolutePath
+    }
+}
+
 // Supply the isolated two-process recovery driver with the same classpath as Robolectric.
 tasks.register('recoveryClasspath') {
     dependsOn 'testDebugUnitTest'
     doLast {
         def out = layout.buildDirectory.file('verification/host-classpath.txt').get().asFile
         out.parentFile.mkdirs()
-        out.text = tasks.named('testDebugUnitTest').get().classpath.asPath
+        def tests = tasks.named('testDebugUnitTest').get()
+        out.text = tests.classpath.asPath
+        new File(out.parentFile, 'host-robo-dir.txt').setText(
+            tests.systemProperties['robolectric.dependency.dir'] ?: '', 'UTF-8')
     }
 }

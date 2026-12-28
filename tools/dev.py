@@ -239,6 +239,10 @@ def main():
         tasks += [":app:recoveryClasspath"]
     run(*gradle, "--console=plain", *tasks)
     if args.mode == "full":
+        # Standalone recovery and PDF verification JVMs need the same local SDK jars.
+        frameworks = (ROOT / "app/build/verification/host-robo-dir.txt").read_text(encoding="utf8").strip()
+        if frameworks:
+            os.environ["MOJING_ROBOLECTRIC"] = frameworks
         run(sys.executable, "tools/performance.py")
         run(sys.executable, "tools/check-ocr-package.py")
         run(sys.executable, "tools/check-matrix.py")
