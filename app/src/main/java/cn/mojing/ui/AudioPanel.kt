@@ -92,14 +92,10 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
     var total by remember(track.id) { mutableLongStateOf(0L) }
     var frames by remember(track.id) { mutableStateOf(emptyList<Timed>()) }
     var silent by remember(track.id) { mutableStateOf(false) }
-    var batch by remember(track.id) { mutableIntStateOf(0) }
-    val times by produceState(emptyList<Long>(),track.id) {value=vm.studyStore.cueTimes(track.id)}
-    LaunchedEffect(position,times) {
-        if(times.isNotEmpty()) {
-            val result=times.binarySearch(position)
-            batch=(if(result>=0) result else (-result-2).coerceAtLeast(0))/300
-        }
-    }
+    var requested by remember(track.id) { mutableStateOf<Int?>(null) }
+    var times by remember(track.id) { mutableStateOf(longArrayOf()) }
+    LaunchedEffect(track.id) { times=vm.studyStore.cueTimes(track.id) }
+    val batch=times.cueBatch(position,requested)
     var more by remember(track.id) { mutableStateOf(false) }
     val db=vm.studyStore
     LaunchedEffect(track.id,batch,current?.writing) {
@@ -122,7 +118,9 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
             silent=false
         }
     }
-    fun seek(ms:Long) { silent=false;vm.voice.stop();position=ms.coerceIn(0,total) }
+    fun seek(ms:Long,target:Int?=null) {
+        silent=false;vm.voice.stop();requested=target;position=ms.coerceIn(0,total)
+    }
     Text(track.title+" · "+position/1000+" / "+total/1000+" 秒")
     if(frames.isEmpty()) Text("本段无可见时间标记，旧笔迹没有录音时间。")
     else {
@@ -180,12 +178,12 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
         }
     }
     if(more || batch>0) Row {
-        TextButton({seek(times[(batch-1)*300])},enabled=batch>0 && times.isNotEmpty()) {Text("前段")}
-        TextButton({seek(times[(batch+1)*300])},enabled=more && times.size>(batch+1)*300) {Text("后段")}
+        TextButton({seek(times[(batch-1)*300],batch-1)},enabled=batch>0 && times.isNotEmpty()) {Text("前段")}
+        TextButton({seek(times[(batch+1)*300],batch+1)},enabled=more && times.size>(batch+1)*300) {Text("后段")}
     }
     Slider(position.toFloat().coerceIn(0f,maxOf(1f,total.toFloat())),{seek(it.toLong())},valueRange=0f..maxOf(1f,total.toFloat()))
     Row {
-        TextButton({silent=false;vm.voice.play(track,if(position>=total) 0 else position)},enabled=current==null && total>0) {Text("从此播放")}
-        TextButton({if(position>=total) position=0;silent=!silent},enabled=current==null && total>0) {Text(if(silent) "暂停回放" else "仅笔迹")}
+        TextButton({requested=null;silent=false;vm.voice.play(track,if(position>=total) 0 else position)},enabled=current==null && total>0) {Text("从此播放")}
+        TextButton({requested=null;if(position>=total) position=0;silent=!silent},enabled=current==null && total>0) {Text(if(silent) "暂停回放" else "仅笔迹")}
     }
 }

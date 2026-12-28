@@ -484,6 +484,7 @@ class Session(
         queueDraw(e,false) { emptyList() }
         state.value=state.value.copy(undo=true,redo=false)
     }
+    internal var onPenKey:((android.view.KeyEvent?)->Boolean)?=null
     internal var studyHistory:StudyLayer?=null
     fun history(undo:Boolean) {
         studyHistory?.let {

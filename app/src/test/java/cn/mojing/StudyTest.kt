@@ -98,6 +98,18 @@ class StudyTest {
         assertNull(MathText.latex("1/(2"))
     }
 
+    @Test fun simultaneousStrokesAcrossPlaybackBatches() {
+        val times=LongArray(604) { if(it<299) 100L else if(it<603) 200L else 300L }
+        assertEquals(0,longArrayOf().cueBatch(0))
+        assertEquals(0,times.cueBatch(99))
+        assertEquals(0,times.cueBatch(199))
+        assertEquals(2,times.cueBatch(200))
+        assertEquals(1,times.cueBatch(200,1))
+        assertEquals(2,times.cueBatch(200,2))
+        assertEquals(2,times.cueBatch(201,1))
+        assertEquals(2,times.cueBatch(300,Int.MAX_VALUE))
+    }
+
     @Test fun audioAndFormulaArchive()=runBlocking {
         val a=Library.open(context,uid())
         val b=Library.open(context,uid())
@@ -132,7 +144,7 @@ class StudyTest {
             assertNull(other.segment(clip.id,2500))
             other.insertCue(uid(),clip.id,math.doc,0,uid(),2500,"end")
             other.trimStaleCues(clip.id,2500)
-            assertEquals(listOf(2090L),other.cueTimes(clip.id))
+            assertArrayEquals(longArrayOf(2090L),other.cueTimes(clip.id))
             assertEquals("11000",other.segment(clip.id,2000)!!.category)
             val cue=other.cues(clip.id,0).single()
             assertNotEquals(ink.item.key,cue.title)

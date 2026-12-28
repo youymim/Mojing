@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.4 手写笔检测
+
+PenProbeDeviceTest 仅供人工协作。用专门的 testOnly 隔离目标，指定类和 -e mojingPen manual。默认跳过，原版包名强制跳过。五分钟内按画面完成六步，结束后还原窗口回调。不保存轨迹、坐标或文本。不要使用全局输入监听。用 GestureTest 和 ToolKitTest 复核标准按键和映射，用 StudyTest 复核时间索引。
+
 ## 1.4.3 内存对照
 
 用 EnduranceDeviceTest 的 isolated 模式加 mojingSampleSeconds=90，只在测试包上运行。每轮重新生成十万笔，另每五秒对该包执行 dumpsys meminfo，记录 Java Heap、Native Heap、Graphics 和 TOTAL PSS。外部采样包含准备和结束，内部采样仅在书写区间。比较写入笔数与核实总行数，分开报告峰值和中位数。隔离包与常规构建共用输出目录，归档前须重建常规包并确认包名、版本、签名与对齐。

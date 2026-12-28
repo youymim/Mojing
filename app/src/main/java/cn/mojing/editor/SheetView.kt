@@ -525,6 +525,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        session.onPenKey=keyHandler
         session.onChange=updateTiles
         session.onRegion=updateRegion
         cards=CardCache(context,{ s ->
@@ -549,6 +550,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             base.invalidate()
             overlay.invalidate()
         } else {
+            heldKey=null
             pendingTime=-1L
             stopSurface()
             removeCallbacks(resumePdf)
@@ -560,6 +562,8 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onDetachedFromWindow() {
         stopSurface()
+        heldKey=null
+        if(session.onPenKey===keyHandler) session.onPenKey=null
         if(session.studyHistory===study) study.select(StudyMode.OFF)
         cancelStroke()
         endObjectGesture()
@@ -744,20 +748,65 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         changed()
     }
 
+    // Some pens send standalone KeyEvents, some only set buttonState, some send both.
+    private data class Held(val code:Int,val action:PenAction)
+    private var heldKey:Held?=null
+    private val keyHandler:(KeyEvent?)->Boolean=::penKey
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        if(!hasWindowFocus) heldKey=null
+        super.onWindowFocusChanged(hasWindowFocus)
+    }
+    private fun invokePen(action:PenAction,x:Float,y:Float) {
+        when(action) {
+            PenAction.MENU -> {
+                val at=IntArray(2)
+                getLocationInWindow(at)
+                onPalette(at[0]+x,at[1]+y)
+            }
+            PenAction.UNDO,PenAction.REDO -> if(showInk) session.history(action==PenAction.UNDO)
+            else -> Unit
+        }
+    }
+    internal fun penKey(e:KeyEvent?):Boolean {
+        if(e==null) { heldKey=null;return false }
+        if(e.action==KeyEvent.ACTION_UP) {
+            if(heldKey?.code!=e.keyCode) return false
+            heldKey=null
+            return true
+        }
+        if(e.action!=KeyEvent.ACTION_DOWN) return false
+        if(heldKey!=null || e.repeatCount>0) return heldKey?.code==e.keyCode
+        if(!::cam.isInitialized || !showInk || exporting || selecting || study.mode!=StudyMode.OFF ||
+            session.access!=null || session.cutting || session.penDown || active>=0 || actionGesture) return false
+        val keys=options.tools
+        val action=when(e.keyCode) {
+            KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY -> keys.primary
+            KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY -> keys.secondary
+            KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY -> keys.tertiary
+            KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL -> keys.tail
+            else -> return false
+        }
+        heldKey=Held(e.keyCode,action)
+        performance?.key(e.keyCode)
+        invokePen(action,width*.5f,height*.5f)
+        return true
+    }
+    private fun rubber(e:MotionEvent,i:Int)=e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER ||
+        e.buttonState and SIDE_KEYS!=0 ||
+        (e.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS && heldKey?.action==PenAction.ERASE)
+
     private fun start(e:MotionEvent,i:Int,stylus:Boolean) {
         if (session.state.value.error!=null) return
-        if (session.state.value.loading && (session.pdf==null || brush.erase ||
-            e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER || e.buttonState and SIDE_KEYS!=0)) return
+        val temporary=rubber(e,i)
+        if (session.state.value.loading && (session.pdf==null || brush.erase || temporary)) return
         val p=cam.world(e.getX(i),e.getY(i))
-        val handle=brush.ruler && e.getToolType(i)!=MotionEvent.TOOL_TYPE_ERASER &&
-            e.buttonState and SIDE_KEYS==0 && shapes.handle(cam,e.getX(i),e.getY(i))
+        val handle=brush.ruler && !temporary && shapes.handle(cam,e.getX(i),e.getY(i))
         if(session.pdf!=null && !handle && visible.none { it.contains(p) }) return
         active=e.getPointerId(i)
         session.penDown=true
         isPen=stylus
         started=e.eventTime
-        eraser=brush.erase || e.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER ||
-            e.buttonState and SIDE_KEYS != 0
+        eraser=brush.erase || temporary
         if (!eraser && !selecting && shapes.begin(cam,visible,Dot(e.getX(i).toDouble(),e.getY(i).toDouble()),brush)) {
             shapes.prior?.let {
                 hidden.add(it.id)
@@ -966,6 +1015,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             if(stylus && !selecting) {
                 val keys=options.tools
                 val action=when {
+                    heldKey!=null -> if(heldKey?.action==PenAction.ERASE) PenAction.ERASE else PenAction.IGNORE
                     tool==MotionEvent.TOOL_TYPE_ERASER -> keys.tail
                     e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY!=0 -> keys.primary
                     e.buttonState and MotionEvent.BUTTON_STYLUS_SECONDARY!=0 -> keys.secondary
@@ -974,15 +1024,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 if(action!=null && action!=PenAction.ERASE) {
                     actionGesture=true
                     taps.cancel();pan=false;onActive()
-                    when(action) {
-                        PenAction.MENU -> {
-                            val at=IntArray(2)
-                            getLocationInWindow(at)
-                            onPalette(at[0]+e.x,at[1]+e.y)
-                        }
-                        PenAction.UNDO,PenAction.REDO -> if(showInk) session.history(action==PenAction.UNDO)
-                        else -> Unit
-                    }
+                    invokePen(action,e.x,e.y)
                 }
             }
         }
@@ -1019,7 +1061,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             return true
         }
         if(e.actionMasked==MotionEvent.ACTION_DOWN && !selecting && !brush.lasso && !brush.hand &&
-            !brush.erase && tool!=MotionEvent.TOOL_TYPE_ERASER && e.buttonState and SIDE_KEYS==0 &&
+            !brush.erase && !rubber(e,i) &&
             brush.ruler && showInk && session.currentLayer.editable && shapes.handle(cam,e.x,e.y)) {
             onActive()
             parent?.requestDisallowInterceptTouchEvent(true)
@@ -1028,7 +1070,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             return true
         }
         if(session.pdf!=null && !selecting && !brush.lasso && active<0 && !brush.erase &&
-            tool!=MotionEvent.TOOL_TYPE_ERASER && e.buttonState and SIDE_KEYS==0) {
+            !rubber(e,i)) {
             val eligible=session.access==null && (brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER))
             if(textSelection.touch(e,cam,visible,eligible)) { pan=false;return true }
         }

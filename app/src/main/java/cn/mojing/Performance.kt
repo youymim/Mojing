@@ -40,10 +40,11 @@ internal class Performance {
     private var points=0L
     private var cancel=0L
     private var keys=0
+    private var third=false
     private var tail=false
     fun clear() {
         frame=Samples();first=Samples();move=Samples();up=Samples();gpu=Samples()
-        min=Float.POSITIVE_INFINITY;max=0f;points=0;cancel=0;keys=0;tail=false
+        min=Float.POSITIVE_INFINITY;max=0f;points=0;cancel=0;keys=0;tail=false;third=false
         lost=0;missed=0;requested=0f;observed=0f
     }
     fun metrics(data:FrameMetrics,missing:Int,rate:Float) {
@@ -53,6 +54,15 @@ internal class Performance {
         lost+=missing
         if(rate>0f && duration>1e9/rate) missed++
         if(android.os.Build.VERSION.SDK_INT>=31) gpu.add(data.getMetric(FrameMetrics.GPU_DURATION))
+    }
+    fun key(code:Int) {
+        if(!enabled) return
+        when(code) {
+            android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY -> keys=keys or MotionEvent.BUTTON_STYLUS_PRIMARY
+            android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY -> keys=keys or MotionEvent.BUTTON_STYLUS_SECONDARY
+            android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY -> third=true
+            android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL -> tail=true
+        }
     }
     fun event(e:MotionEvent) {
         if(!enabled) return
@@ -86,6 +96,7 @@ internal class Performance {
         "检测到的按键 "+listOfNotNull(
             "主键".takeIf { keys and MotionEvent.BUTTON_STYLUS_PRIMARY!=0 },
             "副键".takeIf { keys and MotionEvent.BUTTON_STYLUS_SECONDARY!=0 },
+            "第三侧键".takeIf { third },
             "笔尾".takeIf { tail }).joinToString().ifEmpty { "—" },
         "最近 2048 次 · P50 / P95 / P99",
         "窗口帧 "+frame.summary(),"GPU "+gpu.summary(),

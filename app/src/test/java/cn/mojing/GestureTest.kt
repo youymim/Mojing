@@ -3,6 +3,7 @@ package cn.mojing
 import android.content.Context
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.KeyEvent
 import android.view.MotionEvent.*
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
@@ -261,6 +262,57 @@ class GestureTest {
         assertTrue(s.pose!!.zoom>1.1)
         assertEquals(1,s.space.size)
         assertNull(runBlocking { db.catalog().redoTop(doc.id,0) })
+    }
+    @Test fun standalonePressAndButtonStateAreOneShortcut() {
+        var opens=0
+        view.onPalette={_,_->opens++}
+        view.options=view.options.copy(tools=ToolKit(primary=PenAction.MENU))
+        val code=KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY
+        fun press()=view.penKey(KeyEvent(KeyEvent.ACTION_DOWN,code))
+        assertTrue(press())
+        assertTrue(press())
+        for(a in listOf(ACTION_DOWN,ACTION_UP)) send(a,tool=TOOL_TYPE_STYLUS,buttons=BUTTON_STYLUS_PRIMARY)
+        assertEquals(1,opens)
+        assertEquals(0,s.space.size)
+        assertTrue(view.penKey(KeyEvent(KeyEvent.ACTION_UP,code)))
+        for(a in listOf(ACTION_DOWN,ACTION_UP)) send(a,tool=TOOL_TYPE_STYLUS,buttons=BUTTON_STYLUS_PRIMARY)
+        assertEquals(2,opens)
+        assertFalse(view.penKey(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_A)))
+        view.showInk=false
+        assertFalse(press())
+        view.showInk=true
+        view.exporting=true
+        assertFalse(press())
+        view.exporting=false
+        assertTrue(view.penKey(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY)))
+        assertEquals(3,opens)
+    }
+    @Test fun temporaryEraseOnlyAtContactAndClearsOnLostFocus() {
+        val code=KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL
+        fun key(action:Int)=view.penKey(KeyEvent(action,code))
+        fun line() {
+            send(ACTION_DOWN,x=270f,tool=TOOL_TYPE_STYLUS)
+            send(ACTION_UP,x=340f,tool=TOOL_TYPE_STYLUS)
+            drain()
+        }
+        line()
+        assertEquals(1,s.space.size)
+        assertTrue(key(KeyEvent.ACTION_DOWN))
+        send(ACTION_DOWN,tool=TOOL_TYPE_STYLUS)
+        assertTrue(key(KeyEvent.ACTION_UP))
+        send(ACTION_UP,tool=TOOL_TYPE_STYLUS)
+        drain()
+        assertEquals(0,s.space.size)
+        assertFalse(view.brush.erase)
+        assertTrue(key(KeyEvent.ACTION_DOWN))
+        view.onWindowFocusChanged(false)
+        line()
+        assertEquals(1,s.space.size)
+        send(ACTION_DOWN,x=240f,tool=TOOL_TYPE_STYLUS)
+        assertFalse(key(KeyEvent.ACTION_DOWN))
+        send(ACTION_UP,x=360f,tool=TOOL_TYPE_STYLUS)
+        drain()
+        assertEquals(2,s.space.size)
     }
     @Test fun penPalmSideKeyAndTail() {
         send(ACTION_DOWN,tool=TOOL_TYPE_STYLUS)

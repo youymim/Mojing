@@ -75,6 +75,8 @@ class MainActivity:ComponentActivity() {
         super.onStop()
     }
     override fun onPause() {
+        vm.session.value?.onPenKey?.invoke(null)
+        vm.secondary.value?.onPenKey?.invoke(null)
         window.decorView.removeCallbacks(idle)
         restoreRate()
         stopTracking()
@@ -82,6 +84,20 @@ class MainActivity:ComponentActivity() {
         super.onPause()
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(event.keyCode in KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY..KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL) {
+            val main=vm.session.value
+            val other=vm.secondary.value
+            if(event.action==KeyEvent.ACTION_UP) {
+                // A press can outlive a pane change or opening a menu.
+                val a=main?.onPenKey?.invoke(event)==true
+                val b=other?.onPenKey?.invoke(event)==true
+                if(a || b) return true
+            } else if(event.action==KeyEvent.ACTION_DOWN && currentFocus?.onCheckIsTextEditor()!=true &&
+                !vm.busy.value && vm.selection.value==null && main?.penDown!=true && other?.penDown!=true) {
+                val target=other?.takeIf { it.doc.id==vm.activeId.value } ?: main
+                if(target?.onPenKey?.invoke(event)==true) return true
+            }
+        }
         // Give focused Compose text fields and platform editors first refusal.
         if(super.dispatchKeyEvent(event)) return true
         if(currentFocus?.onCheckIsTextEditor()==true || vm.busy.value) return false

@@ -22,6 +22,19 @@ data class StudyItem(@PrimaryKey val id:String=uid(),val doc:String,val page:Int
     val category:String="",val tags:String="",val at:Long=System.currentTimeMillis(),
     val payload:ByteArray=byteArrayOf())
 
+// A single contact can create several fragments at exactly the same timestamp.
+// Preserve a manually requested page for that instant. Otherwise follow the last cue.
+internal fun LongArray.cueBatch(ms:Long,requested:Int?=null):Int {
+    if(requested!=null && requested in 0..lastIndex/300 && getOrNull(requested*300)==ms) return requested
+    var low=0
+    var high=size
+    while(low<high) {
+        val mid=low+(high-low)/2
+        if(this[mid]<=ms) low=mid+1 else high=mid
+    }
+    return (low-1).coerceAtLeast(0)/300
+}
+
 interface StudyAccess {
     @Query("SELECT * FROM StudyItem WHERE doc=:doc AND kind=5 ORDER BY at DESC")
     fun tracks(doc:String):Flow<List<StudyItem>>
@@ -32,7 +45,7 @@ interface StudyAccess {
     @Query("SELECT * FROM StudyItem WHERE parent=:track AND kind=7 ORDER BY at,rowid LIMIT 301 OFFSET :offset")
     suspend fun cues(track:String,offset:Int):List<StudyItem>
     @Query("SELECT at FROM StudyItem WHERE parent=:track AND kind=7 ORDER BY at,rowid")
-    suspend fun cueTimes(track:String):List<Long>
+    suspend fun cueTimes(track:String):LongArray
     @Query("DELETE FROM StudyItem WHERE parent=:track AND kind=7 AND at>=:duration")
     suspend fun trimStaleCues(track:String,duration:Long)
     @Query("""SELECT * FROM StudyItem WHERE rowid=(

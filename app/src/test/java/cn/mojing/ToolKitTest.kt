@@ -44,6 +44,9 @@ class ToolKitTest {
             mapOf(WindowKind.SMALL to Dock(.3f,1f)))
         assertEquals(kit,ToolKit.decode(kit.encode()))
         assertEquals(ToolKit(),ToolKit.decode("broken"))
+        assertEquals(PenAction.MENU,ToolKit.decode("{}").tertiary)
+        val third=kit.copy(tertiary=PenAction.REDO)
+        assertEquals(third,ToolKit.decode(third.encode()))
         val recovered=ToolKit.decode(kit.encode().replace("PENCIL","UNKNOWN"))
         assertTrue(recovered.pens.isEmpty())
         assertEquals(kit.order,recovered.order)
@@ -153,6 +156,12 @@ class ToolKitTest {
         assertFalse(vm.brush.value.erase)
         ui.onNodeWithContentDescription("拖动悬浮栏").performTouchInput { swipeLeft() }
         waitFor { vm.options.value.tools.positions.isNotEmpty() }
+        ui.runOnIdle {
+            for(action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
+                assertTrue(ui.activity.dispatchKeyEvent(KeyEvent(action,KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY)))
+            }
+        }
+        icon("收起快捷盘")
         icon("展开悬浮快捷盘")
         icon("收起快捷盘")
     }

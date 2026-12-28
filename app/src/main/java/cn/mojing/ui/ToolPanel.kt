@@ -123,12 +123,13 @@ private fun <T> List<T>.moved(from:Int,to:Int)=toMutableList().apply { add(to,re
                         }
                         Mapping("第一侧键",draft.primary) { draft=draft.copy(primary=it) }
                         Mapping("第二侧键",draft.secondary) { draft=draft.copy(secondary=it) }
+                        Mapping("第三侧键",draft.tertiary) { draft=draft.copy(tertiary=it) }
                         Mapping("笔尾",draft.tail) { draft=draft.copy(tail=it) }
-                        Text("先按侧键再落笔。若系统不报告按键，可点顶部快捷盘或启用悬浮栏。临时橡皮用于书写模式。")
+                        Text("临时橡皮需按住再落笔。支持独立按键的设备可直接唤起快捷盘或撤销，部分设备需要按住再点画布。系统保留的手势可能无法传给墨境。")
                         HorizontalDivider(Modifier.padding(vertical=12.dp))
                         Text("键盘快捷键",style=MaterialTheme.typography.titleMedium)
                         Text("Ctrl + 1 / 2 / 3 / 4　钢笔、圆珠笔、铅笔、荧光笔\nCtrl + E / H / L　橡皮、移动、套索\nCtrl + Z　撤销\nCtrl + Shift + Z 或 Ctrl + Y　重做\nCtrl + S　保存\nPage Up / Down　PDF 上一组、下一组")
-                        TextButton({draft=draft.handed(false).copy(primary=PenAction.ERASE,secondary=PenAction.ERASE,tail=PenAction.ERASE)}) { Text("恢复默认操作") }
+                        TextButton({draft=draft.handed(false).copy(primary=PenAction.ERASE,secondary=PenAction.ERASE,tertiary=PenAction.MENU,tail=PenAction.ERASE)}) { Text("恢复默认操作") }
                     }
                 }
             }
