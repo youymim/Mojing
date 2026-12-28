@@ -48,6 +48,20 @@ class ToolingTest(unittest.TestCase):
         path.write_text(prefix + "完成")
         self.assertIn("路线已结束", current(self.directory))
 
+    def test_patch_review_uses_milestone(self):
+        docs = self.directory / "docs"
+        shutil.copytree(dev.ROOT / "docs/prompts", docs / "prompts")
+        (self.directory / "app").mkdir()
+        (self.directory / "app/build.gradle").write_text("versionName '1.4.1'\nversionCode 26")
+        status = ("- 当前原版：0.14.0\n- 当前版本码：15\n- 本地版本：1.4.1（26）\n"
+                  "- 下一版本：复核\n- 当前任务：[复核](prompts/1.4.0.md)")
+        path = docs / "PROJECT_STATUS.md"
+        path.write_text(status, encoding="utf8")
+        self.assertIn("docs/prompts/1.4.0.md", current(self.directory))
+        path.write_text(status.replace("1.4.0.md", "1.4.1.md"), encoding="utf8")
+        with self.assertRaises(ValueError):
+            current(self.directory)
+
     def test_local_milestone(self):
         docs = self.directory / "docs"
         shutil.copytree(dev.ROOT / "docs/prompts", docs / "prompts")

@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.1 复核
+
+全量主机构建后检查测试 XML、包内资源与三种 APK。独立运行 test_dev、test_delivery、test_performance、performance、check-ocr-package、check-matrix、check-practice、check-editable、check-notebook、check-export、check-process 和 check-reading 的 Python 脚本。见[验证记录](验证记录.md)。带 `-PcompareInk` 的测试变体另行构建，命令见[性能基线](性能基线.md)。默认测试包不含这组依赖。设备要求见[验收场景](验收场景.md)。
+
 ## 1.4.0 本地验证
 
 全量测试后运行 `python tools/check-matrix.py`、`python tools/check-practice.py` 和 `python tools/check-ocr-package.py`。公式样本复现与录音行为见[录音与图谱](录音与图谱.md)。

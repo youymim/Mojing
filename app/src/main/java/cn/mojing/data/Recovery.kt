@@ -36,8 +36,11 @@ internal class StrokeJournal(context:Context) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val writer=Dispatchers.IO.limitedParallelism(1)
     private val dir=File(context.filesDir,"pending-ink")
-    @Synchronized fun stage(e:Edit,rows:List<InkRow>):File {
-        require(e.draw && e.priorIds.isEmpty() && rows.isNotEmpty() && e.token.matches(Regex("[a-zA-Z0-9-]{1,80}")))
+    @Synchronized fun stage(e:Edit,rows:List<InkRow>,cue:CueTime?=null):File {
+        require(e.draw==rows.isNotEmpty() && e.ids.isNotEmpty() && e.batch.isEmpty() &&
+            !e.undone && e.token.matches(Regex("[a-zA-Z0-9-]{1,80}")))
+        require(rows.all { it.layer==e.layer && it.doc==e.doc })
+        if(e.draw) require(rows.joinToString(",") { it.id }==e.ids)
         check(dir.isDirectory || dir.mkdirs())
         val stem=System.currentTimeMillis().toString()+"-"+System.nanoTime()+"-"+e.token
         val temp=File(dir,stem+".part")
@@ -46,10 +49,17 @@ internal class StrokeJournal(context:Context) {
         try {
             FileOutputStream(temp).use { raw->
                 val out=DataOutputStream(DigestOutputStream(BufferedOutputStream(raw),digest))
-                out.writeUTF("MJ-STROKE-1");out.writeUTF(e.doc);out.writeUTF(e.token);out.writeUTF(e.layer)
-                out.writeLong(e.time);out.writeInt(rows.size)
+                out.writeUTF("MJ-STROKE-2");out.writeUTF(e.doc);out.writeUTF(e.token);out.writeUTF(e.layer)
+                out.writeLong(e.time)
+                out.writeInt(e.page);out.writeBoolean(e.draw);out.writeBoolean(e.cut)
+                val original=if(e.draw) e.priorIds else e.ids
+                val ids=if(original.isEmpty()) emptyList() else original.split(',')
+                out.writeInt(ids.size);ids.forEach(out::writeUTF)
+                out.writeUTF(cue?.id.orEmpty());out.writeLong(cue?.time ?: 0);out.writeLong(cue?.elapsed ?: 0)
+                out.writeInt(rows.size)
                 for(row in rows) {
                     out.writeUTF(row.id);out.writeInt(row.page)
+                    out.writeUTF(row.objectKey);out.writeUTF(row.bundle);out.writeLong(row.zIndex);out.writeBoolean(row.frozen)
                     out.writeInt(row.data.size);out.write(row.data)
                 }
                 out.write(digest.digest());out.flush();raw.fd.sync()
@@ -81,27 +91,45 @@ internal class StrokeJournal(context:Context) {
     private suspend fun restoreStroke(db:Catalog,file:File) {
         val digest=MessageDigest.getInstance("SHA-256")
         DataInputStream(DigestInputStream(file.inputStream().buffered(),digest)).use { input->
-            require(input.readUTF()=="MJ-STROKE-1")
+            val format=input.readUTF()
+            require(format=="MJ-STROKE-1" || format=="MJ-STROKE-2")
+            val modern=format=="MJ-STROKE-2"
             val doc=input.readUTF();val token=input.readUTF();val layer=input.readUTF()
             val at=input.readLong()
-            val rows=List(input.readInt().also { require(it in 1..56000) }) {
+            val page=if(modern) input.readInt() else null
+            val draw=!modern || input.readBoolean()
+            val cut=modern && input.readBoolean()
+            val originals=if(!modern) "" else List(input.readInt().also { require(it in 0..56000) }) {
+                input.readUTF().also { key->require(key.length in 1..80 && ',' !in key) }
+            }.joinToString(",")
+            val track=if(modern) input.readUTF() else ""
+            val ms=if(modern) input.readLong() else 0
+            val elapsed=if(modern) input.readLong() else 0
+            require(ms in 0..86400000 && track.length<=80 && (draw || originals.isNotEmpty()))
+            val rows=List(input.readInt().also { require(it in 0..56000 && draw==(it!=0)) }) {
                 val id=input.readUTF()
                 val n=input.readInt()
+                val identity=if(modern) input.readUTF() else ""
+                val group=if(modern) input.readUTF() else ""
+                val z=if(modern) input.readLong() else 0L
+                val frozen=modern && input.readBoolean()
                 val size=input.readInt().also { require(it in 1..InkCodec.MAX_BYTES) }
                 val bytes=ByteArray(size).also { input.readFully(it) }
-                InkCodec.decode(id,bytes).row(doc,n,layer)
+                val row=InkCodec.decode(id,bytes).row(doc,n,layer)
+                if(modern) row.copy(objectKey=identity,bundle=group,zIndex=z,frozen=frozen) else row
             }
             val expected=digest.digest()
             val actual=ByteArray(32).also { input.readFully(it) }
             if(input.read()!=-1 || !MessageDigest.isEqual(expected,actual)) throw InvalidStroke()
             val d=requireNotNull(db.find(doc)) { "待保存笔迹的文档不存在" }
-            val op=Edit(token=token,doc=doc,page=rows.first().page,draw=true,ids=rows.joinToString(","){it.id},layer=layer,time=at)
-            if(d.kind==Kind.PDF) db.recordPdf(op,rows)
-            else {
+            val op=Edit(token=token,doc=doc,page=page ?: rows.first().page,draw=draw,cut=cut,
+                ids=if(draw) rows.joinToString(",") { it.id } else originals,
+                priorIds=if(draw) originals else "",layer=layer,time=at)
+            if(d.kind!=Kind.PDF) {
                 val layers=db.layers(doc)
                 require(layer=="base" || layers.any { it.id==layer }) { "待恢复图层尚未提交" }
-                db.record(op,rows.single())
             }
+            db.recordInk(op,rows,d.kind==Kind.PDF,track,ms,elapsed)
         }
     }
 }

@@ -47,7 +47,7 @@ import cn.mojing.editor.Session
     AlertDialog(onDismissRequest=dismiss,title={Text(if(s==null) "离线识别与全文搜索" else "文档索引")},text={
         LazyColumn(Modifier.heightIn(max=480.dp)) {
             item {
-                Text("中英文模型随包提供。优先提取 PDF 文字，扫描页和图片可离线识别。手写识别为实验功能。加密区不参与。")
+                Text("中英文模型随包提供。保留 PDF 原生文字，在混排页遮去已有文字后识别图片。扫描件自动检测小角度倾斜。手写识别为实验功能。加密区不参与。")
                 if(job.isEmpty()) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         if(s!=null) TextButton({vm.recognize(s.doc,s.page,true)}) {Text("识别本页")}

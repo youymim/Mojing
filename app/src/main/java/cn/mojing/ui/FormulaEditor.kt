@@ -20,6 +20,7 @@ import kotlinx.coroutines.*
 @Composable internal fun FormulaList(vm:Workspace,close:()->Unit) {
     var query by remember { mutableStateOf("") }
     val items by remember(query) { vm.studyStore.formulas(query) }.collectAsStateWithLifecycle(emptyList())
+    val listScope=rememberCoroutineScope()
     var edit by remember { mutableStateOf<StudyItem?>(null) }
     edit?.let { FormulaEditor(vm,it) {edit=null};return }
     AlertDialog(onDismissRequest=close,title={Text("本地公式")},text={
@@ -30,7 +31,7 @@ import kotlinx.coroutines.*
                     Text(item.title)
                     Text(item.answer)
                     Row {
-                        TextButton({edit=item}) {Text("校对与复制")}
+                        TextButton({listScope.launch { edit=vm.studyStore.studyItem(item.id) }}) {Text("校对与复制")}
                         TextButton({close();vm.showSource(item)}) {Text("定位")}
                     }
                 }
@@ -51,16 +52,18 @@ import kotlinx.coroutines.*
         value=withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(row.payload,0,row.payload.size) }
     }
     val tex=remember(expression) { MathText.latex(expression) }
-    fun recognize() {
+    fun recognize(matrix:Boolean) {
         val b=picture ?: return
         busy=true
         scope.launch {
             try {
-                val words=withContext(Dispatchers.IO) { LocalOcr(ctx).use { it.symbols(b) } }
-                if(words.isNotEmpty()) {
-                    raw=words.joinToString("") { it.text }.take(240)
-                    expression=MathText.suggest(words).take(240)
-                    score="OCR 最低置信度 "+words.minOf { it.score }
+                val guess=withContext(Dispatchers.IO) {
+                    LocalOcr(ctx).use { FormulaScan(b).read(matrix,it::symbols) }
+                }
+                if(guess!=null && guess.expression.length<=240 && guess.raw.length<=240) {
+                    raw=guess.raw
+                    expression=guess.expression
+                    score="OCR 最低置信度 "+guess.score
                     failure=""
                 } else failure="没有可靠文字，请手动输入"
             } catch(e:CancellationException) {throw e}
@@ -72,7 +75,11 @@ import kotlinx.coroutines.*
     AlertDialog(onDismissRequest=close,title={Text("公式校对")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             picture?.let { Image(it.asImageBitmap(),"原始选区",Modifier.fillMaxWidth().heightIn(max=180.dp)) }
-            TextButton({recognize()},enabled=picture!=null && !busy) {Text(if(busy) "识别中…" else "离线识别单行公式")}
+            Row {
+                TextButton({recognize(false)},enabled=picture!=null && !busy) {Text(if(busy) "识别中…" else "算式与分式")}
+                TextButton({recognize(true)},enabled=picture!=null && !busy) {Text("矩阵")}
+            }
+            Text("请框紧分式或等间距矩阵。矩阵可手填 [1,2;3,4]。")
             if(raw.isNotEmpty()) {
                 Text("原始识别  "+raw)
                 if(raw!=expression) TextButton({expression=raw}) {Text("改用原始文字")}

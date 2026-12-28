@@ -15,7 +15,7 @@ import java.io.StringWriter
 import kotlin.math.*
 
 data class TextMatch(val hit:Passage,val snippet:String) { val page get()=hit.page }
-data class TextResult(val layout:TextPage?,val matches:List<TextMatch>,val truncated:Boolean,val warning:String?) {
+data class TextResult(val layout:TextPage?,val matches:List<TextMatch>,val truncated:Boolean,val warning:String?,val hasImages:Boolean=false) {
     val pageText get()=layout?.text.orEmpty()
 }
 fun interface OcrSource { fun recognize(file:File,page:Int):TextPage? }
@@ -69,6 +69,7 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null,privat
                 val results=mutableListOf<TextMatch>()
                 var layout:TextPage?=null
                 var truncated=false
+                var hasImages=false
                 var missing=false
                 var empty=false
                 val reader=object:PDFTextStripper() {
@@ -80,6 +81,21 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null,privat
                         if(truncated || currentPageNo !in startPage..endPage) return
                         if(term.isNotEmpty() && currentPageNo%8==1) progress(currentPageNo)
                         geo=item.geometry()
+                        if(term.isEmpty()) {
+                            // Inspect the resource dictionaries, never decode a source image at full size.
+                            val seen=hashSetOf<com.tom_roush.pdfbox.cos.COSDictionary>()
+                            fun images(resources:PDResources?,depth:Int):Boolean {
+                                if(resources==null || !seen.add(resources.cosObject)) return false
+                                if(depth>8 || seen.size>128) return true
+                                for(name in resources.xObjectNames) {
+                                    if(resources.isImageXObject(name)) return true
+                                    val form=resources.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+                                    if(images(form?.resources,depth+1)) return true
+                                }
+                                return false
+                            }
+                            hasImages=try { images(item.resources,0) } catch(_:java.io.IOException) { true }
+                        }
                         glyphs.clear()
                         chars=0
                         super.processPage(item)
@@ -124,7 +140,7 @@ class PdfText(private val context:Context,private val ocr:OcrSource?=null,privat
                     empty -> "部分页面无文字层，请在「离线识别」中建立索引"
                     else -> null
                 }
-                TextResult(layout,results.sortedBy { plan?.position(it.page) ?: it.page },truncated,warning)
+                TextResult(layout,results.sortedBy { plan?.position(it.page) ?: it.page },truncated,warning,hasImages)
             }
         }
 }

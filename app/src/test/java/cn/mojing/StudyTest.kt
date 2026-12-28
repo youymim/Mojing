@@ -126,6 +126,13 @@ class StudyTest {
             val clip=other.tracks(math.doc).first().single()
             assertNotEquals(track.id,clip.id)
             assertEquals(2500L,other.duration(clip.id))
+            val head=other.segment(clip.id,1999)!!
+            assertEquals(0L,head.at)
+            assertEquals(2000L,other.nextAudio(clip.id,other.studyOrdinal(head.id))!!.at)
+            assertNull(other.segment(clip.id,2500))
+            other.insertCue(uid(),clip.id,math.doc,0,uid(),2500,"end")
+            other.trimStaleCues(clip.id,2500)
+            assertEquals(listOf(2090L),other.cueTimes(clip.id))
             assertEquals("11000",other.segment(clip.id,2000)!!.category)
             val cue=other.cues(clip.id,0).single()
             assertNotEquals(ink.item.key,cue.title)

@@ -104,7 +104,21 @@ private const val OBJECTS="SELECT "+IDENTITY+""" AS identity,hex(substr(data,5,2
     coalesce(layers.shown,1) AS shown FROM strokes AS s LEFT JOIN layers ON s.doc=layers.doc AND s.layer=layers.id
     WHERE s.doc=:doc AND s.visible=1 """
 
+private const val graphScope=""" FROM Reference WHERE :doc='' OR
+    (a_doc=:doc AND a_key=:key AND a_type=:type) OR
+    (b_doc=:doc AND b_key=:key AND b_type=:type) """
+
 interface Network {
+    @Query("SELECT count(*)"+graphScope)
+    fun referenceCount(doc:String,key:String,type:ObjectType):Flow<Int>
+    @Query("SELECT *"+graphScope+" ORDER BY rowid DESC LIMIT :limit OFFSET :skip")
+    suspend fun referenceBatch(doc:String,key:String,type:ObjectType,skip:Int,limit:Int):List<Reference>
+    @Query("""SELECT EXISTS(SELECT 1 FROM Reference WHERE id!=:except AND
+        a_doc=:a AND a_key=:ak AND a_type=:at AND b_doc=:b AND b_key=:bk AND b_type=:bt)""")
+    fun duplicateReference(a:String,ak:String,at:ObjectType,b:String,bk:String,bt:ObjectType,except:String):Flow<Boolean>
+    @Query("SELECT * FROM NamedArea WHERE doc=:doc AND id IN (:ids)")
+    suspend fun linkedAreas(doc:String,ids:List<String>):List<NamedArea>
+
     @Query("SELECT * FROM Reference ORDER BY rowid DESC") fun references():Flow<List<Reference>>
     @Query("SELECT * FROM Reference WHERE a_doc=:doc AND b_doc=:doc AND wire!='NONE'")
     fun wires(doc:String):Flow<List<Reference>>
@@ -150,13 +164,54 @@ suspend fun Catalog.resolve(refs:Collection<Ref>):Map<Ref,LinkTarget> = withCont
         byType[ObjectType.STUDY]?.map { it.key }?.chunked(250)?.forEach { keys->
             studyAnchors(doc,keys).forEach { put(it.target(pages)) }
         }
-        if(ObjectType.AREA in byType) regions(doc).first().forEach { put(it.target()) }
+        byType[ObjectType.AREA]?.map { it.key }?.chunked(400)?.forEach { keys->
+            linkedAreas(doc,keys).forEach { put(it.target()) }
+        }
         if(ObjectType.TOPIC in byType) {
             val tree=Mind(topics(doc).first())
             val visible=tree.visible.toHashSet()
-            tree.all.forEach { put(it.target(it in visible)) }
+            val selected=byType.getValue(ObjectType.TOPIC).mapTo(hashSetOf()) { it.key }
+            tree.all.filter { it.id in selected }.forEach { put(it.target(it in visible)) }
         }
         byType[ObjectType.POINT]?.forEach { put(LinkTarget(it,"自由端点",0,Box(it.x,it.y,it.x,it.y).expand(.5))) }
     }
     result
 }
+
+internal data class GraphWindow(val rows:List<Reference>,val targets:Map<Ref,LinkTarget>,val count:Int)
+
+internal fun Map<Ref,LinkTarget>.describe(ref:Ref,names:Map<String,String>):String {
+    val target=get(ref)
+    return names[ref.doc].orEmpty()+" · "+(target?.label ?: "已删除或在回收站")+
+        if(target?.shown==false) "（隐藏或折叠）" else ""
+}
+
+/** Search in cancellable batches. Only the displayed page retains resolved objects. */
+internal suspend fun Catalog.graphWindow(source:Ref?,page:Int,query:String,names:Map<String,String>,count:Int):GraphWindow=
+    withContext(Dispatchers.IO) {
+        val limit=48
+        val first=page*limit
+        val result=mutableListOf<Reference>()
+        val targets=mutableMapOf<Ref,LinkTarget>()
+        val term=query.trim()
+        var offset=if(term.isEmpty()) first else 0
+        var matched=if(term.isEmpty()) first else 0
+        while(offset<count) {
+            ensureActive()
+            val batch=referenceBatch(source?.doc.orEmpty(),source?.key.orEmpty(),source?.type ?: ObjectType.INK,
+                offset,if(term.isEmpty()) limit else 192)
+            if(batch.isEmpty()) break
+            val nodes=resolve(batch.flatMap { listOf(it.start,it.end) })
+            for(edge in batch) {
+                if(term.isNotEmpty() && !edge.label.contains(term,true) &&
+                    !nodes.describe(edge.start,names).contains(term,true) &&
+                    !nodes.describe(edge.end,names).contains(term,true)) continue
+                if(matched++ !in first until first+limit) continue
+                result+=edge
+                for(ref in listOf(edge.start,edge.end)) nodes[ref]?.let { targets[ref]=it }
+            }
+            if(term.isEmpty()) break
+            offset+=batch.size
+        }
+        GraphWindow(result,targets,if(term.isEmpty()) count else matched)
+    }

@@ -22,6 +22,7 @@ import cn.mojing.data.*
 import cn.mojing.editor.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.*
 
 @Composable private fun GraphFrame(vm:Workspace,title:String,close:()->Unit,body:@Composable ColumnScope.()->Unit) {
@@ -49,7 +50,6 @@ import kotlin.math.*
 @Composable internal fun NetworkPanel(vm:Workspace,s:Session,viewport:Bounds,close:()->Unit) {
     val db=vm.graph
     val docs by vm.documents.collectAsStateWithLifecycle()
-    val links by remember { db.references() }.collectAsStateWithLifecycle(emptyList())
     var source by remember { mutableStateOf<LinkTarget?>(null) }
     var target by remember { mutableStateOf<LinkTarget?>(null) }
     var doc by remember { mutableStateOf(s.doc) }
@@ -64,22 +64,22 @@ import kotlin.math.*
     var menu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val names=remember(docs) { docs.filterNot { it.trash }.associate { it.id to it.name } }
-    val resolved by produceState(emptyMap<Ref,LinkTarget>(),links,docs,list,source,page,query) {
-        if(list) {
-            val local=source?.ref
-            val filtered=query.isNotEmpty()
-            value=withContext(Dispatchers.Default) {
-                val rows=if(!filtered) links.windowFor(local,page)
-                    else links.filter { local==null || it.start==local || it.end==local }
-                db.resolve(rows.flatMap { listOf(it.start,it.end) })
+    var window by remember { mutableStateOf(GraphWindow(emptyList(),emptyMap(),0)) }
+    var searching by remember { mutableStateOf(true) }
+    LaunchedEffect(source,list,page,query,names) {
+        if(!list) return@LaunchedEffect
+        val ref=source?.ref
+        db.referenceCount(ref?.doc.orEmpty(),ref?.key.orEmpty(),ref?.type ?: ObjectType.INK)
+            .collectLatest { count->
+                searching=true
+                if(query.isNotEmpty()) delay(180)
+                val found=db.graphWindow(ref,page,query,names,count)
+                if(found.rows.isEmpty() && page>0) page=((found.count-1)/48).coerceAtLeast(0)
+                else { window=found;searching=false }
             }
-        }
     }
-    fun describe(ref:Ref):String {
-        val t=resolved[ref]
-        return names[ref.doc].orEmpty()+" · "+(t?.label ?: "已删除或在回收站")+
-            (if(t?.shown==false) "（隐藏或折叠）" else "")
-    }
+    val resolved=window.targets
+    fun describe(ref:Ref)=resolved.describe(ref,names)
     fun choose(item:LinkTarget) {
         if(source==null) source=item else if(source?.ref!=item.ref) target=item
     }
@@ -101,7 +101,9 @@ import kotlin.math.*
                 val bend=wire==Wire.CURVE || wire==Wire.ARROW
                 val x=if(bend) dx.toDoubleOrNull() else 0.0
                 val y=if(bend) dy.toDoubleOrNull() else 0.0
-                val duplicate=links.any { it.id!=old?.id && it.start==first && it.end==last }
+                val duplicate by remember(first,last,old) {
+                    db.duplicateReference(first.doc,first.key,first.type,last.doc,last.key,last.type,old?.id.orEmpty())
+                }.collectAsStateWithLifecycle(false)
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text((a?.label ?: describe(first))+" → "+(b?.label ?: describe(last)))
                     OutlinedTextField(label,{label=it.take(120)},label={Text("关系说明")},singleLine=true)
@@ -134,20 +136,15 @@ import kotlin.math.*
                 }
                 if(a!=null) Text("引用与反向引用 · "+a.label)
                 OutlinedTextField(query,{query=it;page=0},label={Text("搜索说明、文档或对象")},singleLine=true)
-                val scopeRows=links.filter { (a==null || a.ref==it.start || a.ref==it.end) &&
-                    (query.isEmpty() || (it.label+describe(it.start)+describe(it.end)).contains(query,true)) }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    TextButton({page--},enabled=page>0) {Text("上批")}
-                    Text("第 "+(page+1)+" 批 · 共 "+scopeRows.size+" 条")
-                    TextButton({page++},enabled=(page+1)*48<scopeRows.size) {Text("下批")}
+                    TextButton({page--},enabled=!searching && page>0) {Text("上批")}
+                    Text(if(searching) "正在查找…" else "第 "+(page+1)+" 批 · 共 "+window.count+" 条")
+                    TextButton({page++},enabled=!searching && (page+1)*48<window.count) {Text("下批")}
                 }
-                val matches=scopeRows.drop(page*48).take(48).filter {
-                    (a==null || it.start==a.ref || it.end==a.ref) &&
-                        (it.label+describe(it.start)+describe(it.end)).contains(query,true)
-                }
+                val matches=if(searching) emptyList() else window.rows
                 if(chart) KnowledgeMap(matches,resolved) {source=it;page=0;query=""}
                 LazyColumn {
-                    if(matches.isEmpty()) item { Text("暂无引用。可连接笔迹、摘录、区域和知识点。",Modifier.padding(12.dp)) }
+                    if(!searching && matches.isEmpty()) item { Text("暂无引用。可连接笔迹、摘录、区域和知识点。",Modifier.padding(12.dp)) }
                     items(matches,key={it.id}) { edge->
                         Text((if(a?.ref==edge.end) "反向引用 · " else "")+edge.label.ifBlank { edge.wire.label },
                             color=MaterialTheme.colorScheme.primary)

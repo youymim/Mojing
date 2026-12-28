@@ -36,7 +36,12 @@ def current(root):
     if actual != base or number != code:
         raise ValueError(f"源码 {actual} ({number}) 与交接基线 {base} ({code}) 不同。请核对在途改动与已发布版本，勿自动跳版。")
     if target == "复核":
-        return f"当前基线 {base}（{code}），待复核。请按 docs/ROADMAP_STATUS.md 及 docs/prompts/{base}.md 第六节继续补测与修复，未通过前不发布。"
+        # A patch may be reviewed against the final numbered milestone.
+        link = re.search(r"^- 当前任务：[^\n]*?\(prompts/(\d+\.\d+\.\d+)\.md\)", status, re.MULTILINE)
+        review = link[1] if link else base
+        if not (docs / "prompts" / (review + ".md")).is_file():
+            raise ValueError("复核任务文件不存在，请核对当前任务链接")
+        return f"当前基线 {base}（{code}），待复核。请按 docs/ROADMAP_STATUS.md 及 docs/prompts/{review}.md 第六节继续补测与修复，未通过前不发布。"
     if target == "完成":
         return "路线已结束，请检查持续清单中的未结项。"
     if version(target) <= version(base):

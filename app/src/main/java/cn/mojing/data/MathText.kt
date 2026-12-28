@@ -35,7 +35,13 @@ internal object MathText {
         require(input.length in 1..240)
         val s=input.filterNot { it.isWhitespace() }.replace('−','-').replace('×','*')
             .replace('÷','/').replace("²","^2").replace("³","^3").replace("sqrt","√")
-        Parser(s).parse()
+        if(s.startsWith('[') && s.endsWith(']')) {
+            val rows=s.drop(1).dropLast(1).split(';').map { it.split(',') }
+            require(rows.size in 1..6 && rows.first().size in 1..6 && rows.all { it.size==rows.first().size })
+            "\\begin{bmatrix}"+rows.joinToString("\\\\") { row->
+                row.joinToString(" & ") { cell->Parser(cell).parse() }
+            }+"\\end{bmatrix}"
+        } else Parser(s).parse()
     }.getOrNull()
 
     private class Parser(val text:String) {

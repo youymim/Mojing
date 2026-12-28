@@ -1,6 +1,7 @@
 package cn.mojing
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
 import cn.mojing.core.*
@@ -33,6 +34,32 @@ class NetworkTest {
         d.create(board);d.create(note)
         d.replaceTopics("a",listOf(root,leaf))
         d.saveRegion(area)
+    }
+    @Test fun graphReadsOnlyVisibleBatchAndSearchesLaterPages()=runBlocking {
+        val names=mapOf(board.id to board.name,note.id to note.name)
+        val first=area.target().ref
+        db.withTransaction {
+            repeat(420) { i->
+                val q=StudyItem(doc=note.id,page=0,kind=QUESTION,title="练习"+i,
+                    area=Box(1.0,1.0,3.0,3.0),payload=ByteArray(9000))
+                d.insertStudy(q)
+                val end=q.target(null).ref
+                d.insertReference(if(i%2==0) Reference(first,end) else Reference(end,first))
+            }
+        }
+        val count=d.referenceCount(first.doc,first.key,first.type).first()
+        assertEquals(420,count)
+        val page=d.graphWindow(first,5,"",names,count)
+        assertEquals(48,page.rows.size)
+        assertEquals(49,page.targets.size)
+        assertTrue(d.studyTargets(note.id,0).all {it.payload.isEmpty()})
+        val found=d.graphWindow(first,0,"练习0",names,count)
+        assertEquals(1,found.count)
+        val hit=found.rows.single()
+        assertTrue(d.duplicateReference(first.doc,first.key,first.type,hit.end.doc,hit.end.key,hit.end.type,"").first())
+        assertFalse(d.duplicateReference(first.doc,first.key,first.type,hit.end.doc,hit.end.key,hit.end.type,hit.id).first())
+        d.setTrash(note.id,true)
+        assertEquals(0,d.graphWindow(first,0,"练习",mapOf(board.id to board.name),count).count)
     }
     @Test fun largeCyclicWindows() {
         val size=50000

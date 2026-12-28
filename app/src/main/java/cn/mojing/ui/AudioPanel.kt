@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposePath
+import cn.mojing.editor.Ribbon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,7 +107,7 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
             val end=db.duration(track.id)
             val cues=db.cues(track.id,batch*300)
             val rows=db.timedRows(track.doc,cues.map { it.title }).associateBy { it.objectKey }
-            val points=cues.take(300).mapNotNull { cue->rows[cue.title]?.let { Timed(cue,it.stroke(),it.page) } }
+            val points=cues.take(300).filter { it.at<end }.mapNotNull { cue->rows[cue.title]?.let { Timed(cue,it.stroke(),it.page) } }
             withContext(Dispatchers.Main) { total=end;frames=points;more=cues.size>300 }
         }
     }
@@ -127,6 +129,12 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
         val page=frames.lastOrNull { it.cue.at<=position }?.page ?: frames.first().page
         val visible=remember(frames,page) {frames.filter { it.page==page }}
         val box=remember(visible) { visible.map { it.stroke.bounds }.reduce { a,b->a.union(b) }.expand(5.0) }
+        val traces=remember(visible,box) {
+            visible.map { line->
+                val stroke=line.stroke
+                Ribbon(stroke.tip,box.l,box.t,1.0).load(stroke).path.asComposePath()
+            }
+        }
         fun xy(p:Dot,w:Float,h:Float):Offset {
             val f=min(w/(box.r-box.l),h/(box.b-box.t))
             return Offset(((p.x-box.l)*f).toFloat(),((p.y-box.t)*f).toFloat())
@@ -134,20 +142,34 @@ private data class Timed(val cue:StudyItem,val stroke:Stroke,val page:Int)
         Text("点按笔迹定位，灰色表示尚未写到")
         Canvas(Modifier.fillMaxWidth().height(165.dp).background(Color.White).pointerInput(visible) {
             detectTapGestures { p->
-                visible.minByOrNull { line-> line.stroke.points.minOf {
-                    (xy(it,size.width.toFloat(),size.height.toFloat())-p).getDistance()
-                } }?.let { seek(it.cue.at) }
+                fun distance(line:Timed):Float {
+                    val stroke=line.stroke
+                    val rings=stroke.contours.ifEmpty { listOf(stroke.points) }
+                    return rings.minOf { points->
+                        var best=Float.MAX_VALUE
+                        var a=xy(points.first(),size.width.toFloat(),size.height.toFloat())
+                        for(dot in points) {
+                            val b=xy(dot,size.width.toFloat(),size.height.toFloat())
+                            val d=b-a
+                            val u=p-a
+                            val t=((u.x*d.x+u.y*d.y)/(d.x*d.x+d.y*d.y).coerceAtLeast(.001f)).coerceIn(0f,1f)
+                            best=min(best,(u-d*t).getDistance())
+                            a=b
+                        }
+                        best
+                    }
+                }
+                visible.minByOrNull(::distance)?.takeIf { distance(it)<22.dp.toPx() }?.let { seek(it.cue.at) }
             }
         }) {
-            for(line in visible) {
+            val factor=min(size.width/(box.r-box.l),size.height/(box.b-box.t)).toFloat()
+            drawContext.canvas.save()
+            drawContext.canvas.scale(factor,factor)
+            for((i,line) in visible.withIndex()) {
                 val color=if(line.cue.at<=position) Color(0xff173f69) else Color.LightGray
-                var last=xy(line.stroke.points.first(),size.width,size.height)
-                for(dot in line.stroke.points) {
-                    val next=xy(dot,size.width,size.height)
-                    drawLine(color,last,next,3f,androidx.compose.ui.graphics.StrokeCap.Round)
-                    last=next
-                }
+                drawPath(traces[i],color)
             }
+            drawContext.canvas.restore()
         }
         Row {
 

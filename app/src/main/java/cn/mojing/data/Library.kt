@@ -328,6 +328,29 @@ abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
             check(positionInk(edit.doc,edit.layer,old,b)==1)
         }
     }
+    /** One durable edit, including its recording pointer. Duplicate recovery is a no-op. */
+    @Transaction
+    open suspend fun recordInk(e:Edit,rows:List<InkRow>,pdf:Boolean,track:String,ms:Long,elapsed:Long) {
+        if(logged(e.token)) return
+        val prior=if(e.draw) e.priorIds else e.ids
+        if(prior.isNotEmpty()) {
+            for(ids in prior.split(',').chunked(400)) {
+                require(presentInk(e.doc,e.layer,if(pdf) -1 else e.page,ids)==ids.size) { "待恢复编辑缺少原笔迹" }
+            }
+        }
+        when {
+            pdf->recordPdf(e,rows)
+            !e.draw->record(e,null)
+            rows.size==1 && e.priorIds.isEmpty()->record(e,rows.single())
+            else->recordGroup(e,rows)
+        }
+        if(track.isNotEmpty()) for(row in rows) {
+            insertCue(uid(),track,row.doc,row.page,row.objectKey.ifEmpty {row.id},ms,elapsed.toString())
+        }
+    }
+    @Query("SELECT count(*) FROM strokes WHERE doc=:doc AND layer=:layer AND (:page=-1 OR page=:page) AND visible=1 AND id IN (:ids)")
+    protected abstract suspend fun presentInk(doc:String,layer:String,page:Int,ids:List<String>):Int
+
     private suspend fun setPdf(doc:String,ids:String,show:Boolean) {
         ids.split(',').chunked(400).forEach { check(pdfVisibility(doc,it,show)==it.size) { "批注记录不完整" } }
     }

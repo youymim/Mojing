@@ -33,17 +33,25 @@ interface StudyAccess {
     suspend fun cues(track:String,offset:Int):List<StudyItem>
     @Query("SELECT at FROM StudyItem WHERE parent=:track AND kind=7 ORDER BY at,rowid")
     suspend fun cueTimes(track:String):List<Long>
-    @Query("SELECT * FROM StudyItem WHERE parent=:track AND kind=6 AND at+length(payload)/32>:ms ORDER BY at LIMIT 1")
+    @Query("DELETE FROM StudyItem WHERE parent=:track AND kind=7 AND at>=:duration")
+    suspend fun trimStaleCues(track:String,duration:Long)
+    @Query("""SELECT * FROM StudyItem WHERE rowid=(
+        SELECT rowid FROM StudyItem WHERE parent=:track AND kind=6 AND at<=:ms AND at+length(payload)/32>:ms
+        ORDER BY rowid DESC LIMIT 1)""")
     suspend fun segment(track:String,ms:Long):StudyItem?
+    @Query("SELECT * FROM StudyItem WHERE parent=:track AND kind=6 AND rowid>:after ORDER BY rowid LIMIT 1")
+    suspend fun nextAudio(track:String,after:Long):StudyItem?
+    @Query("SELECT rowid FROM StudyItem WHERE id=:id")
+    suspend fun studyOrdinal(id:String):Long
     @Query("SELECT COALESCE(MAX(at+length(payload)/32),0) FROM StudyItem WHERE parent=:track AND kind=6")
     suspend fun duration(track:String):Long
     @Query("DELETE FROM StudyItem WHERE (id=:track AND kind=5) OR (parent=:track AND kind IN (6,7))")
     suspend fun deleteTrack(track:String)
-    @Query("SELECT * FROM StudyItem WHERE doc=:doc AND kind IN (2,4) ORDER BY at DESC LIMIT 50 OFFSET :offset")
+    @Query("SELECT id,doc,page,kind,l,t,r,b,parent,title,answer,category,tags,at,X'' AS payload FROM StudyItem WHERE doc=:doc AND kind IN (2,4) ORDER BY at DESC LIMIT 50 OFFSET :offset")
     suspend fun studyTargets(doc:String,offset:Int):List<StudyItem>
-    @Query("SELECT * FROM StudyItem WHERE doc=:doc AND kind IN (2,4) AND id IN (:keys)")
+    @Query("SELECT id,doc,page,kind,l,t,r,b,parent,title,answer,category,tags,at,X'' AS payload FROM StudyItem WHERE doc=:doc AND kind IN (2,4) AND id IN (:keys)")
     suspend fun studyAnchors(doc:String,keys:List<String>):List<StudyItem>
-    @Query("SELECT * FROM StudyItem WHERE kind=4 AND doc IN (SELECT id FROM documents WHERE trash=0) AND (instr(lower(title),lower(:term))>0 OR instr(lower(answer),lower(:term))>0) ORDER BY at DESC LIMIT 100")
+    @Query("SELECT id,doc,page,kind,l,t,r,b,parent,title,answer,category,tags,at,X'' AS payload FROM StudyItem WHERE kind=4 AND doc IN (SELECT id FROM documents WHERE trash=0) AND (instr(lower(title),lower(:term))>0 OR instr(lower(answer),lower(:term))>0) ORDER BY at DESC LIMIT 100")
     fun formulas(term:String):Flow<List<StudyItem>>
     @Query("SELECT * FROM strokes WHERE doc=:doc AND visible=1 AND objectKey IN (:keys) AND layer NOT IN (SELECT id FROM layers WHERE doc=:doc AND shown=0)")
     suspend fun timedRows(doc:String,keys:List<String>):List<InkRow>

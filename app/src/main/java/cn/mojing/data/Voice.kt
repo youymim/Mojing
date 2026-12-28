@@ -81,6 +81,9 @@ internal class Voice(private val ctx:Context,private val db:Catalog,private val 
             AudioFormat.ENCODING_PCM_16BIT,maxOf(rate,AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)))
         try {
             var ms=db.duration(track.id)
+            // A hard kill may have committed the pen but lost the last PCM buffer.
+            // Never let stale pointers jump into a newly appended session.
+            db.trimStaleCues(track.id,ms)
             require(ms<86400000) { "已达单条录音时长上限，请新建录音" }
             val buffer=ByteArray(2*rate*2)
             var used=0
@@ -127,10 +130,13 @@ internal class Voice(private val ctx:Context,private val db:Catalog,private val 
                 AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT))).build()
         try {
             var pos=at
+            var after=0L
             var frames=0L
             output.play()
             while(keep) {
-                val piece=db.segment(track.id,pos) ?: break
+                val piece=(if(after==0L) db.segment(track.id,pos) else db.nextAudio(track.id,after)) ?: break
+                check(piece.at<=pos && pos<piece.at+piece.payload.size/bytesPerMs)
+                after=db.studyOrdinal(piece.id)
                 val raw=piece.payload
                 var offset=((pos-piece.at).coerceAtLeast(0)*bytesPerMs).toInt()
                 while(keep && offset<raw.size) {
@@ -143,8 +149,12 @@ internal class Voice(private val ctx:Context,private val db:Catalog,private val 
                 pos=piece.at+raw.size/bytesPerMs
             }
             withTimeoutOrNull(1500) {
-                while(keep && output.playbackHeadPosition<frames) delay(16)
+                while(keep && output.playbackHeadPosition<frames) {
+                    state.value=Listening(track,false,at+output.playbackHeadPosition/16)
+                    delay(16)
+                }
             }
+            if(keep) state.value=Listening(track,false,pos)
             output.stop()
         } finally { output.release() }
     }

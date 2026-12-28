@@ -42,6 +42,62 @@ class RecoverySuiteTest {
         Unit
     }
 
+    @Test fun cueAndPartialEraseRecoverTogether()=checkDb { _,dao->
+        val d=Document(name="恢复样本",kind=Kind.BOARD)
+        dao.create(d)
+        val journal=StrokeJournal(ctx)
+        val s=line()
+        val track=StudyItem(doc=d.id,page=0,area=s.bounds,kind=TRACK,title="时间轴")
+        dao.insertStudy(track)
+        val op=Edit(token=uid(),doc=d.id,page=0,draw=true,ids=s.id)
+        val row=s.row(d.id,0).copy(zIndex=23,bundle="group")
+        val saved=journal.stage(op,listOf(row),CueTime(track.id,317,912))
+        val bytes=saved.readBytes()
+        val id=uid()
+        val replace=op.copy(ids=id,token=uid(),priorIds=s.id,cut=true)
+        journal.stage(replace,listOf(row.copy(id=id)))
+        assertEquals(2,journal.replay(dao))
+        assertNull(dao.annotation(d.id,s.id))
+        val cue=dao.cues(track.id,0).single()
+        assertEquals(317L,cue.at)
+        val current=dao.timedRows(d.id,listOf(cue.title)).single()
+        assertEquals(id,current.id)
+        assertEquals(23L,current.zIndex)
+        assertEquals("group",current.bundle)
+        saved.writeBytes(bytes)
+        journal.replay(dao)
+        assertEquals(1,dao.cues(track.id,0).size)
+        journal.stage(op.copy(ids=id,token=uid(),draw=false),emptyList())
+        journal.replay(dao)
+        assertTrue(dao.timedRows(d.id,listOf(cue.title)).isEmpty())
+        dao.step(dao.undoTop(d.id,0)!!,true)
+        assertEquals(id,dao.timedRows(d.id,listOf(cue.title)).single().id)
+        dao.step(dao.undoTop(d.id,0)!!,true)
+        assertEquals(s.id,dao.timedRows(d.id,listOf(cue.title)).single().id)
+    }
+    @Test fun legacyPendingStrokeAndMissingBase()=checkDb { _,dao->
+        val journal=StrokeJournal(ctx)
+        val d=Document(name="旧版日志",kind=Kind.BOARD)
+        dao.create(d)
+        val s=line()
+        val e=Edit(token=uid(),doc=d.id,page=0,draw=true,ids=s.id)
+        val file=journal.stage(e,listOf(s.row(d.id,0)))
+        val data=java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(data).use {
+            it.writeUTF("MJ-STROKE-1");it.writeUTF(d.id);it.writeUTF(e.token);it.writeUTF("base")
+            it.writeLong(e.time);it.writeInt(1);it.writeUTF(s.id);it.writeInt(0)
+            val payload=InkCodec.encode(s)
+            it.writeInt(payload.size);it.write(payload)
+        }
+        val bytes=data.toByteArray()
+        file.writeBytes(bytes+java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+        assertEquals(1,journal.replay(dao))
+        journal.stage(e.copy(token=uid(),draw=false,ids=uid()),emptyList())
+        var rejected=0
+        assertEquals(0,journal.replay(dao) { rejected++ })
+        assertEquals(1,rejected)
+        assertNotNull(dao.annotation(d.id,s.id))
+    }
     @Test fun journalSurvivesBeforeAndAfterCommit()=checkDb { _,dao->
         assertTrue(lowStorage(20000))
         assertFalse(lowStorage(1024L*1024*1024))

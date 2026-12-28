@@ -22,9 +22,10 @@ class Session(
     internal val lens=WritingLens()
     internal suspend fun readText(ctx:android.content.Context,n:Int,term:String="",progress:(Int)->Unit={}):TextResult {
         val original=PdfText(ctx,plan=plan).read(requireNotNull(pdf),n,term,progress)
-        if(term.isBlank() && original.pageText.isBlank()) {
+        if(term.isBlank()) {
             val blocks=db.scan(doc.id,n)
-            if(blocks.isNotEmpty()) return TextResult(scanLayout(n,blocks),emptyList(),false,"来自离线识别，请核对原页")
+            if(blocks.isNotEmpty()) return original.copy(layout=combinedLayout(original.layout,scanLayout(n,blocks)),
+                warning=listOfNotNull(original.warning?.takeIf { original.pageText.isNotBlank() },"含离线识别文字，请核对原页").joinToString("。"))
         } else if(term.isNotBlank()) {
             val extra=db.scannedHits(doc.id,term).filter { plan.position(it.page)>=0 }.flatMap { row->
                 scanLayout(row.page,listOf(row)).matches(term).map { TextMatch(it.first,it.second) }.toList()
@@ -121,25 +122,19 @@ class Session(
     internal var voice:Voice?=null
     internal var journal:StrokeJournal?=null
     private fun queueDraw(op:Edit,paged:Boolean,encode:()->List<InkRow>) {
-        val stamp=voice?.stamp(doc.id)
+        val stamp=if(op.draw && op.priorIds.isEmpty()) voice?.stamp(doc.id) else null
         val store=journal
         val staged=store?.let {
             scope.async(it.writer) {
-                runCatching { val rows=encode(); rows to it.stage(op,rows) }
+                runCatching { val rows=encode(); rows to it.stage(op,rows,stamp) }
             }
         }
         enqueue {
             val first=staged?.await()?.getOrNull()
             val rows=first?.first ?: encode()
-            val file=first?.second?.takeIf { it.isFile } ?: store?.stage(op,rows)
-            if(paged) db.recordPdf(op,rows) else db.record(op,rows.single())
+            val file=first?.second?.takeIf { it.isFile } ?: store?.stage(op,rows,stamp)
+            db.recordInk(op,rows,paged,stamp?.id.orEmpty(),stamp?.time ?: 0,stamp?.elapsed ?: 0)
             file?.delete()
-            if(stamp!=null) {
-                try {
-                    for(row in rows) db.insertCue(uid(),stamp.id,row.doc,row.page,row.objectKey,stamp.time,stamp.elapsed.toString())
-                } catch(e:CancellationException) {throw e}
-                catch(_:Exception) {voice?.message?.value="笔迹已保存，录音定位写入失败"}
-            }
         }
     }
     private val queue = ArrayDeque<suspend ()->Unit>()
@@ -425,10 +420,7 @@ class Session(
         result.strokes.forEach { space.add(it) }
         previous?.let { onChange?.invoke(it.bounds) }
         onChange?.invoke(result.bounds)
-        enqueue {
-            val rows=result.strokes.map { it.row(op.doc,op.page,op.layer) }
-            if(pdf!=null) db.recordPdf(op,rows) else db.recordGroup(op,rows)
-        }
+        queueDraw(op,pdf!=null) { result.strokes.map { it.row(op.doc,op.page,op.layer) } }
         state.value=state.value.copy(undo=true,redo=false)
     }
     internal var cutting=false
@@ -474,14 +466,8 @@ class Session(
                     if(c.after==null) part.remove(c.before.id) else part.replace(c.before.id,c.after)
                     dirty(c.page,c.dirty)
                 }
-                enqueue {
-                    val rows=kept.map { c ->
-                        val s=requireNotNull(c.after)
-                        s.row(op.doc,c.page,layer)
-                    }
-                    if(pdf!=null) db.recordPdf(op,rows)
-                    else if(rows.isEmpty()) db.record(op,null)
-                    else db.recordGroup(op,rows)
+                queueDraw(op,pdf!=null) {
+                    kept.map { c->requireNotNull(c.after).row(op.doc,c.page,layer) }
                 }
                 state.value=state.value.copy(undo=true,redo=false)
             } catch(e:CancellationException) { throw e }
@@ -499,12 +485,12 @@ class Session(
         if(pdf!=null) {
             revision++
             for((n,part) in spaces) ids.forEach { id->part.remove(id)?.let { dirty(n,it.bounds) } }
-            enqueue { db.recordPdf(e,emptyList()) }
+            queueDraw(e,true) { emptyList() }
             state.value=state.value.copy(undo=true,redo=false)
             return
         }
         for (id in ids) space.remove(id)?.let { onChange?.invoke(it.bounds) }
-        enqueue { db.record(e,null) }
+        queueDraw(e,false) { emptyList() }
         state.value=state.value.copy(undo=true,redo=false)
     }
     internal var studyHistory:StudyLayer?=null

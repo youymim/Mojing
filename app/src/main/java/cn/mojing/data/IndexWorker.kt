@@ -91,37 +91,50 @@ internal fun nearestLabel(trace:ByteArray,examples:List<TextBlock>):String? {
     return best.first.takeIf { best.second<=5.0 && ranked.none { it.first!=best.first && it.second<best.second+2 } }
 }
 
-internal class IndexWorker(private val ctx:Context,private val lib:Library,private val ocr:Recognizer) {
+internal data class ScanPage(val bitmap:Bitmap,val width:Int,val height:Int)
+internal fun rasterPage(file:File,source:Int)=file.openPdf().use { pdf->pdf.openPage(source).use { page->
+    val k=min(3.0,2048.0/max(page.width,page.height))
+    val bitmap=Bitmap.createBitmap(max(1,(page.width*k).toInt()),max(1,(page.height*k).toInt()),Bitmap.Config.ARGB_8888)
+    try {
+        bitmap.eraseColor(Color.WHITE)
+        page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        ScanPage(bitmap,page.width,page.height)
+    } catch(e:Exception) {bitmap.recycle();throw e}
+} }
+
+internal class IndexWorker(private val ctx:Context,private val lib:Library,private val ocr:Recognizer,
+    private val raster:(File,Int)->ScanPage=::rasterPage) {
     private val db=lib.catalog()
     private val version="v1-fast-87416418"
+    private val completion="v2-mixed-87416418"
     private val empty=Box(.0,.0,.0,.0)
     private suspend fun original(d:Document,p:Int,plan:PagePlan,out:MutableList<TextBlock>) {
         val source=plan.byId.getValue(p).source
         if(source<0) return
         val file=Originals(ctx,db).file(d.id)
         val key=version+"-pdf-"+source
-        val native=PdfText(ctx,plan=plan).read(file,p).layout
+        val result=PdfText(ctx,plan=plan).read(file,p)
+        val native=result.layout
         if(native!=null && native.text.isNotBlank() && native.spans.isNotEmpty()) {
             for((n,span) in native.spans.groupBy { it.line }.values.flatMap { it.chunked(500) }.withIndex()) {
                 val value=native.text.substring(span.first().start,span.last().end).take(16000)
                 out.add(TextBlock(doc=d.id,page=p,type=TextBlock.PDF,stamp=key+"-"+n,value=value,
                     score=-1,box=span.map { it.quad.bounds }.reduce(Box::union)))
             }
-            return
+            if(!result.hasImages) return
         }
-        file.openPdf().use { pdf->pdf.openPage(source).use { page->
-            val k=min(3.0,2048.0/max(page.width,page.height))
-            val bitmap=Bitmap.createBitmap(max(1,(page.width*k).toInt()),max(1,(page.height*k).toInt()),Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(Color.WHITE)
-                page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                val scaleX=page.width.toDouble()/bitmap.width
-                val scaleY=page.height.toDouble()/bitmap.height
-                out+=words(d.id,p,TextBlock.SCAN,key,ocr.read(bitmap,false)) { x,y->Dot(x*scaleX,y*scaleY) }
-            } finally { bitmap.recycle() }
-        } }
+        val page=raster(file,source)
+        val bitmap=page.bitmap
+        try {
+            val scaleX=page.width.toDouble()/bitmap.width
+            val scaleY=page.height.toDouble()/bitmap.height
+            val spans=native?.spans.orEmpty()
+            if(spans.isNotEmpty()) maskNative(bitmap,spans,scaleX,scaleY)
+            val scanKey=if(spans.isEmpty()) key else "$key-mixed"
+            out+=readScan(bitmap,ocr,d.id,p,scanKey,scaleX,scaleY)
+        } finally { bitmap.recycle() }
     }
-    private fun picture(d:Document,p:Int,s:Stroke,out:MutableList<TextBlock>) {
+    private suspend fun picture(d:Document,p:Int,s:Stroke,out:MutableList<TextBlock>) {
         val card=requireNotNull(s.card)
         val key=version+"-card-"+signature(listOf(s))
         if(card.text.isNotBlank()) {
@@ -130,7 +143,7 @@ internal class IndexWorker(private val ctx:Context,private val lib:Library,priva
         }
         val b=renderCard(ctx,s,1600)
         try {
-            out+=words(d.id,p,TextBlock.IMAGE,key,ocr.read(b,false)) { x,y->
+            out+=readScan(b,ocr,d.id,p,key,1.0,1.0,TextBlock.IMAGE) { x,y->
                 val u=(x/b.width-.5)*card.width
                 val v=(y/b.height-.5)*card.height
                 Dot(card.center.x+u*cos(card.angle)-v*sin(card.angle),card.center.y+u*sin(card.angle)+v*cos(card.angle))
@@ -173,8 +186,8 @@ internal class IndexWorker(private val ctx:Context,private val lib:Library,priva
     }
     suspend fun index(d:Document,p:Int,plan:PagePlan?,rebuild:Boolean=false):Boolean=withContext(Dispatchers.IO) {
         require(!d.trash && p in 0 until d.pages)
-        if(!rebuild && db.indexed(d.id,p,version)) return@withContext false
-        val token=TextBlock(doc=d.id,page=p,type=0,stamp=version,value="",score=0,box=empty,active=false)
+        if(!rebuild && db.indexed(d.id,p,completion)) return@withContext false
+        val token=TextBlock(doc=d.id,page=p,type=0,stamp=completion,value="",score=0,box=empty,active=false)
         lib.withTransaction { db.clearPending(d.id,p);db.addBlocks(listOf(token)) }
         val rows=mutableListOf<TextBlock>()
         if(plan!=null) original(d,p,plan,rows)
