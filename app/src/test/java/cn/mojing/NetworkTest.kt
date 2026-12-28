@@ -81,6 +81,42 @@ class NetworkTest {
         } finally { target.close() }
     }
 
+    @Test fun databaseGraphSearchBeyondThousandthPage()=runBlocking {
+        val names=mapOf(board.id to board.name,note.id to note.name)
+        val first=area.target().ref
+        val other=root.target().ref
+        val size=50000
+        db.withTransaction {
+            // Use the real table, indexes and converters, without 50k coroutine dispatches.
+            val sql=db.openHelper.writableDatabase.compileStatement("""
+                INSERT INTO Reference(id,a_doc,a_key,a_type,a_x,a_y,b_doc,b_key,b_type,b_x,b_y,label,wire,dx,dy)
+                VALUES (?,'a','same',?,0,0,'b',?,'POINT',0,0,?,'NONE',0,0)
+            """.trimIndent())
+            sql.use {
+                repeat(size) { i->
+                    it.bindString(1,i.toString())
+                    it.bindString(2,if(i%2==0) "AREA" else "TOPIC")
+                    it.bindString(3,"p$i")
+                    it.bindString(4,if(i%100==0) "Test" else "关系")
+                    it.executeInsert()
+                }
+            }
+        }
+        val page=d.graphWindow(null,1041,"笔记",names,size)
+        assertEquals(size,page.count)
+        assertEquals((31 downTo 0).map { it.toString() },page.rows.map { it.id })
+        assertEquals(34,page.targets.size)
+        val last=d.graphWindow(first,10,"tEsT",names,size/2)
+        assertEquals(500,last.count)
+        assertEquals((1900 downTo 0 step 100).map { it.toString() },last.rows.map { it.id })
+        assertTrue(last.rows.all { it.start==first })
+        assertEquals(21,last.targets.size)
+        val byTopic=d.graphWindow(other,520,"中心",names,size/2)
+        assertEquals(size/2,byTopic.count)
+        assertEquals((79 downTo 1 step 2).map { it.toString() },byTopic.rows.map { it.id })
+        assertEquals(41,byTopic.targets.size)
+        assertTrue(byTopic.rows.all { it.start==other })
+    }
     @Test fun largeCyclicWindows() {
         val size=50000
         val edges=List(size) { i-> Reference(Ref("a",i.toString()),Ref("b",(i%50).toString()),id=i.toString()) }

@@ -104,9 +104,9 @@ private const val OBJECTS="SELECT "+IDENTITY+""" AS identity,hex(substr(data,5,2
     coalesce(layers.shown,1) AS shown FROM strokes AS s LEFT JOIN layers ON s.doc=layers.doc AND s.layer=layers.id
     WHERE s.doc=:doc AND s.visible=1 """
 
-private const val graphScope=""" FROM Reference WHERE :doc='' OR
+private const val graphScope=""" FROM Reference WHERE (:doc='' OR
     (a_doc=:doc AND a_key=:key AND a_type=:type) OR
-    (b_doc=:doc AND b_key=:key AND b_type=:type) """
+    (b_doc=:doc AND b_key=:key AND b_type=:type)) """
 
 data class DocumentLinks(val a:String,val b:String,val total:Int)
 data class SavedEdge(val ordinal:Long,@Embedded val edge:Reference)
@@ -116,6 +116,8 @@ interface Network {
     suspend fun documentLinks():List<DocumentLinks>
     @Query("SELECT rowid AS ordinal,* FROM Reference WHERE rowid>:after ORDER BY rowid LIMIT 256")
     suspend fun archiveEdges(after:Long):List<SavedEdge>
+    @Query("SELECT rowid AS ordinal,*"+graphScope+" AND rowid<=:ceiling ORDER BY rowid DESC LIMIT 192")
+    suspend fun searchEdges(doc:String,key:String,type:ObjectType,ceiling:Long):List<SavedEdge>
     @Query("SELECT count(*)"+graphScope)
     fun referenceCount(doc:String,key:String,type:ObjectType):Flow<Int>
     @Query("SELECT *"+graphScope+" ORDER BY rowid DESC LIMIT :limit OFFSET :skip")
@@ -198,27 +200,61 @@ internal suspend fun Catalog.graphWindow(source:Ref?,page:Int,query:String,names
     withContext(Dispatchers.IO) {
         val limit=48
         val first=page*limit
-        val result=mutableListOf<Reference>()
-        val targets=mutableMapOf<Ref,LinkTarget>()
         val term=query.trim()
-        var offset=if(term.isEmpty()) first else 0
-        var matched=if(term.isEmpty()) first else 0
-        while(offset<count) {
-            ensureActive()
-            val batch=referenceBatch(source?.doc.orEmpty(),source?.key.orEmpty(),source?.type ?: ObjectType.INK,
-                offset,if(term.isEmpty()) limit else 192)
-            if(batch.isEmpty()) break
-            val nodes=resolve(batch.flatMap { listOf(it.start,it.end) })
-            for(edge in batch) {
-                if(term.isNotEmpty() && !edge.label.contains(term,true) &&
-                    !nodes.describe(edge.start,names).contains(term,true) &&
-                    !nodes.describe(edge.end,names).contains(term,true)) continue
-                if(matched++ !in first until first+limit) continue
-                result+=edge
-                for(ref in listOf(edge.start,edge.end)) nodes[ref]?.let { targets[ref]=it }
-            }
-            if(term.isEmpty()) break
-            offset+=batch.size
+        val doc=source?.doc.orEmpty()
+        val key=source?.key.orEmpty()
+        val type=source?.type ?: ObjectType.INK
+        if(term.isEmpty()) {
+            val rows=referenceBatch(doc,key,type,first,limit)
+            return@withContext GraphWindow(rows,resolve(rows.flatMap { listOf(it.start,it.end) }),count)
         }
-        GraphWindow(result,targets,if(term.isEmpty()) count else matched)
+        val result=mutableListOf<Reference>()
+        // Cache only matches and misses without retaining node payloads or page plans.
+        // Search-local lifetime prevents stale hits after edits or moving a document to trash.
+        val hits=object:LinkedHashMap<Ref,Boolean>(1024,.75f,true) {
+            override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Ref,Boolean>?)=size>1024
+        }
+        var ceiling=Long.MAX_VALUE
+        var matched=0
+        while(count>0) {
+            ensureActive()
+            val batch=searchEdges(doc,key,type,ceiling)
+            if(batch.isEmpty()) break
+            val todo=linkedSetOf<Ref>()
+            val checks=mutableMapOf<Ref,Boolean>()
+            fun known(ref:Ref):Boolean {
+                val found=hits[ref] ?: return false
+                checks[ref]=found
+                return found
+            }
+            val direct=BooleanArray(batch.size)
+            for((i,row) in batch.withIndex()) {
+                val e=row.edge
+                direct[i]=e.label.contains(term,true) ||
+                    names[e.start.doc]?.contains(term,true)==true ||
+                    names[e.end.doc]?.contains(term,true)==true ||
+                    known(e.start) || known(e.end)
+                if(!direct[i]) {
+                    if(e.start !in checks) todo.add(e.start)
+                    if(e.end !in checks) todo.add(e.end)
+                }
+            }
+            if(todo.isNotEmpty()) {
+                val nodes=resolve(todo)
+                for(ref in todo) {
+                    val ok=nodes.describe(ref,names).contains(term,true)
+                    hits[ref]=ok
+                    checks[ref]=ok
+                }
+            }
+            for((i,row) in batch.withIndex()) {
+                val e=row.edge
+                if(!direct[i] && checks[e.start]!=true && checks[e.end]!=true) continue
+                if(matched++ in first until first+limit) result+=e
+            }
+            val last=batch.last().ordinal
+            if(last==Long.MIN_VALUE) break
+            ceiling=last-1
+        }
+        GraphWindow(result,resolve(result.flatMap { listOf(it.start,it.end) }),matched)
     }

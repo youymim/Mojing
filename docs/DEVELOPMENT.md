@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.7 知识图谱
+
+运行 NetworkTest 验证五万条引用的 Room 检索，另用 python tools/check-graph.py 按 Room v15 表和索引定义检查非连续行号下的结果、顺序和查询步数。后者只对照 SQL，场景包含全库、从起点查和从终点反查。
+
 ## 1.4.6 视口复核
 
 GestureTest.denseBoardWindowDropsDistantRowsAndReloadsOnReturn 检查 523 笔的边缘、切换与回返。MixedTest 检查排序与范围。EnduranceDeviceTest 的 waits 统计每 20 笔平移缩放后等待 Session 就绪的耗时，其中包含待写队列，与物理笔尖延迟分开报告。
