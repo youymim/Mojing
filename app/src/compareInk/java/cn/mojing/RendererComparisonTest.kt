@@ -44,7 +44,8 @@ class RendererComparisonTest {
         try {
             for(path in listOf("canvas","front","ink")) {
                 val delays=linkedMapOf<Int,Long>()
-                val sent=linkedMapOf<Long,Int>()
+                val sent=linkedMapOf<Long,Sample>()
+                val drawTimes=linkedMapOf<Int,Long>()
                 val finished=CountDownLatch(1)
                 val ready=CountDownLatch(1)
                 val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK }
@@ -98,9 +99,18 @@ class RendererComparisonTest {
                             target=ink
                             val brush=Brush.createWithColorIntArgb(StockBrushes.pressurePen(),Color.BLACK,4f,.1f)
                             ink.setLatencyDataCallback(LatencyDataCallback { data->
+                                val received=System.nanoTime()
                                 val start=data.osDetectsEvent
-                                val index=synchronized(sent) { sent[start/1000000] }
-                                if(index!=null) record(index,data.strokesViewFinishesDrawCalls-start)
+                                val sample=synchronized(sent) { sent[start/1000000] }
+                                if(sample!=null) {
+                                    // Some render helpers leave the draw timestamp at Long.MIN_VALUE.
+                                    // Subtracting first would overflow into a huge positive latency.
+                                    record(sample.i,received-sample.sent)
+                                    val end=data.strokesViewFinishesDrawCalls
+                                    if(end in start..received) synchronized(drawTimes) {
+                                        drawTimes.putIfAbsent(sample.i,(end-start)/1000)
+                                    }
+                                }
                             })
                             ink.addFinishedStrokesListener(object:InProgressStrokesFinishedListener {
                                 override fun onStrokesFinished(strokes:Map<InProgressStrokeId,Stroke>) {
@@ -114,7 +124,7 @@ class RendererComparisonTest {
                             submit={ s->
                                 val now=SystemClock.uptimeMillis()
                                 if(s.i==0) down=now
-                                synchronized(sent) { sent[now]=s.i }
+                                synchronized(sent) { sent[now]=s }
                                 val a=when(s.i) { 0->MotionEvent.ACTION_DOWN;last->MotionEvent.ACTION_UP;else->MotionEvent.ACTION_MOVE }
                                 val props=MotionEvent.PointerProperties().apply { this.id=0;toolType=MotionEvent.TOOL_TYPE_STYLUS }
                                 val coords=MotionEvent.PointerCoords().apply { x=s.x;y=s.y;pressure=s.pressure }
@@ -149,8 +159,11 @@ class RendererComparisonTest {
                     val data=synchronized(delays) { delays.toMap() }
                     val moves=data.filterKeys { it in 1 until last }.values.sorted()
                     fun p(n:Int)=moves.getOrNull((moves.size-1)*n/100) ?: -1
-                    android.util.Log.i("MojingCompare","$path sent=${last+1} callbacks=${data.size} first_us=${data[0] ?: -1} p50_us=${p(50)} p95_us=${p(95)} p99_us=${p(99)} handoff_us=$handoff")
+                    val drawCount=if(path=="ink") synchronized(drawTimes) { drawTimes.size } else data.size
+                    val event=if(path=="ink") "latencyCallback" else "drawCallback"
+                    android.util.Log.i("MojingCompare","$path event=$event drawCount=$drawCount sent=${last+1} callbacks=${data.size} first_us=${data[0] ?: -1} p50_us=${p(50)} p95_us=${p(95)} p99_us=${p(99)} handoff_us=$handoff")
                     assertTrue("$path did not report moves",moves.isNotEmpty())
+                    assertTrue("$path invalid callback delay",data.values.all { it in 0..30000000L })
                 } finally { ui(close) }
             }
         } finally {ui { activity.finish() }}

@@ -90,9 +90,13 @@ class RecoveryDeviceTest {
             assertEquals(pdfPose,pdf.pose)
             assertEquals(boardPose,board.pose)
             assertEquals(268.0,pdf.space.query(pdfArea).single().points.first().x,0.0)
-            assertEquals(-90.0,board.space.query(boardArea).single().points.first().x,0.0)
+            val items=board.space.query(boardArea)
+            assertEquals(2,items.size)
+            assertEquals(-90.0,items.single { it.card==null }.points.first().x,0.0)
+            val card=items.single { it.card?.kind==CardKind.CLIP }
             val clip=withTimeout(180000) { vm.excerpts.first { all -> all.any { it.pdf==pdf.doc.id } } }
                 .single { it.pdf==pdf.doc.id }
+            assertEquals(clip.id,card.item.key)
             assertEquals(board.doc.id,clip.board)
             assertEquals(1000,clip.page)
             assertEquals(Box(180.0,320.0,420.0,480.0),clip.crop)

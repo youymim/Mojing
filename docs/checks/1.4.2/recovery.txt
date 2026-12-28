@@ -1,0 +1,19 @@
+seed (force-stop after MOJING_COMMITTED)
+cn.mojing.RecoveryDeviceTest:MOJING_COMMITTED
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+
+verify
+cn.mojing.RecoveryDeviceTest:.
+
+Time: 0.434
+
+OK (1 test)
+
+startup
+cn.mojing.StartupDeviceTest:MOJING_START launchMs=1678 readyMs=1924 sheets=2 page=1001
+.
+
+Time: 3.071
+
+OK (1 test)

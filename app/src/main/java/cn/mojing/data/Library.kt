@@ -161,9 +161,31 @@ abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
     @Query("SELECT * FROM layers WHERE doc=:doc ORDER BY rank")
     abstract suspend fun layers(doc:String):List<Layer>
     @Upsert abstract suspend fun putLayers(stack:List<Layer>)
-    @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:page AND layer=:layer AND visible=1
-        AND r>=:l AND l<=:r AND b>=:t AND t<=:b ORDER BY zIndex,rowid LIMIT 32 OFFSET :offset""")
-    abstract suspend fun objectBatch(doc:String,page:Int,layer:String,l:Double,t:Double,r:Double,b:Double,offset:Int):List<InkRow>
+    // Sort only keys for a large viewport. Repeating the spatial scan and sorting BLOBs
+    // for each small OFFSET batch makes dense boards stall on every pan.
+    @Query("""SELECT rowid FROM strokes WHERE doc=:doc AND page=:page AND layer=:layer AND visible=1
+        AND r>=:l AND l<=:r AND b>=:t AND t<=:b ORDER BY zIndex,rowid LIMIT 8192 OFFSET :offset""")
+    abstract suspend fun objectKeys(doc:String,page:Int,layer:String,l:Double,t:Double,r:Double,b:Double,offset:Int):LongArray
+    @Query("""SELECT * FROM strokes NOT INDEXED WHERE rowid IN (:keys)
+        AND doc=:doc AND page=:page AND layer=:layer AND visible=1 ORDER BY zIndex,rowid""")
+    abstract suspend fun objectRows(doc:String,page:Int,layer:String,keys:LongArray):List<InkRow>
+    suspend fun visitObjects(doc:String,page:Int,layer:String,area:Box,visit:suspend (InkRow)->Unit) {
+        var offset=0
+        while(true) {
+            currentCoroutineContext().ensureActive()
+            val keys=objectKeys(doc,page,layer,area.l,area.t,area.r,area.b,offset)
+            for(i in keys.indices step 128) {
+                currentCoroutineContext().ensureActive()
+                val batch=keys.copyOfRange(i,minOf(keys.size,i+128))
+                for(row in objectRows(doc,page,layer,batch)) {
+                    currentCoroutineContext().ensureActive()
+                    visit(row)
+                }
+            }
+            if(keys.size<8192) return
+            offset+=keys.size
+        }
+    }
     @Query("""SELECT * FROM strokes WHERE doc=:doc AND page=:page AND bundle IN (:groups) AND visible=1
         ORDER BY zIndex,rowid LIMIT 32 OFFSET :offset""")
     abstract suspend fun members(doc:String,page:Int,groups:List<String>,offset:Int):List<InkRow>
@@ -187,20 +209,13 @@ abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
             val dest=stack.single { it.active }.id
             require(old.any { it.id==source } && old.none { it.id==dest })
             val groups=hashMapOf<String,String>()
-            var offset=0
-            while(true) {
-                val batch=objectBatch(doc,0,source,-2e12,-2e12,2e12,2e12,offset)
-                if(batch.isEmpty()) break
-                for(row in batch) {
-                    currentCoroutineContext().ensureActive()
-                    val s=row.stroke()
-                    val f=s.figure?.copy(id=UUID.randomUUID())
-                    val key=f?.id?.toString() ?: uid()
-                    val group=if(row.bundle.isEmpty()) "" else groups.getOrPut(row.bundle,::uid)
-                    insertStroke(row.copy(id=uid(),layer=dest,objectKey=key,bundle=group,
-                        data=if(f==null) row.data else InkCodec.encode(s.copy(figure=f))))
-                }
-                offset+=batch.size
+            visitObjects(doc,0,source,Box(-2e12,-2e12,2e12,2e12)) { row->
+                val s=row.stroke()
+                val f=s.figure?.copy(id=UUID.randomUUID())
+                val key=f?.id?.toString() ?: uid()
+                val group=if(row.bundle.isEmpty()) "" else groups.getOrPut(row.bundle,::uid)
+                insertStroke(row.copy(id=uid(),layer=dest,objectKey=key,bundle=group,
+                    data=if(f==null) row.data else InkCodec.encode(s.copy(figure=f))))
             }
         }
         putLayers(stack)

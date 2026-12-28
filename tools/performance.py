@@ -11,6 +11,41 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def endurance(text):
+    """A progress line can predate the last write. Never promote a partial run to a pass."""
+    samples = [tuple(map(int, match)) for match in re.findall(
+        r"elapsedMs=(\d+) pssKiB=(\d+) written=(\d+) pending=(\d+)", text)]
+    if not samples:
+        raise ValueError("No endurance samples")
+    prior = (-1, 0, 0, 0)
+    for sample in samples:
+        elapsed, pss, written, pending = sample
+        if elapsed <= prior[0] or pss < 1 or written <= prior[2]:
+            raise ValueError("Invalid or overlapping device runs")
+        prior = sample
+    result = dict(samples=len(samples), last_ms=elapsed, last_sample_writes=written,
+                  peak_pss_kib=max(s[1] for s in samples), peak_pending=max(s[3] for s in samples))
+    if "FAILURES!!!" in text or "INSTRUMENTATION_FAILED" in text or "shortMsg=" in text:
+        raise ValueError("Device test failed or was interrupted")
+    passed = "OK (1 test)" in text.splitlines()
+    totals = re.findall(r"MOJING_TOTAL durationSeconds=(\d+) elapsedMs=(\d+) written=(\d+) "
+                        r"verifiedRows=(\d+) waits=(\d+) medianWaitMs=(\d+) maxWaitMs=(\d+)", text)
+    if len(totals) > 1:
+        raise ValueError("Multiple summaries")
+    if totals:
+        seconds, end, count, rows, waits, median, worst = map(int, totals[0])
+        if not (30 <= seconds <= 3600 and end >= max(seconds*1000, elapsed)
+                and count >= written and rows == 100000+count and waits == (count+19)//20
+                and median <= worst):
+            raise ValueError("Unexpected totals")
+        result.update(duration_seconds=seconds, elapsed_ms=end, written=count, verified_rows=rows,
+                      median_wait_ms=median, max_wait_ms=worst)
+    # Older drivers emit no summary. Their success still requires a row-count assertion.
+    result.update(passed=passed, hour_passed=passed and (
+        result.get("duration_seconds") == 3600 if totals else elapsed >= 3570000))
+    return result
+
+
 def host():
     xml = ROOT / "core/build/test-results/test/TEST-cn.mojing.core.ViewportTest.xml"
     suite = ElementTree.parse(xml).getroot()
@@ -87,14 +122,18 @@ def collect(serial, duration, interval, pen, scenario, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--isolated-serial")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--isolated-serial")
+    source.add_argument("--endurance-log", type=Path)
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--interval", type=int, default=5)
     parser.add_argument("--scenario", choices=["idle", "write", "zoom", "pan", "pdf"])
     parser.add_argument("--pen")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    if not args.isolated_serial:
+    if args.endurance_log:
+        print(json.dumps(endurance(args.endurance_log.read_text(encoding="utf-8-sig"))))
+    elif not args.isolated_serial:
         print(json.dumps(host()))
     else:
         if not (args.pen and args.scenario and args.out and args.seconds > 0 and args.interval > 0):

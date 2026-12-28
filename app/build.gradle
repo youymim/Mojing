@@ -12,8 +12,8 @@ android {
         minSdk 29
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionCode 26
-        versionName '1.4.1'
+        versionCode 27
+        versionName '1.4.2'
         manifestPlaceholders = [appLabel: '墨境']
         resourceConfigurations += ['zh','en']
     }
@@ -51,6 +51,9 @@ dependencies {
     // Optional device comparison, never linked into the application or signing builds.
     if(project.hasProperty('compareInk')) {
         android.sourceSets.androidTest.java.srcDir('src/compareInk/java')
+        // Ink calls ViewCompat.transformMatrixToGlobal from the target process.
+        // The host class loader precedes the test APK's class loader.
+        debugImplementation 'androidx.core:core:1.16.0'
         androidTestImplementation 'androidx.ink:ink-authoring:1.0.0'
         androidTestImplementation 'androidx.ink:ink-brush:1.0.0'
         androidTestImplementation 'androidx.ink:ink-strokes:1.0.0'

@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.2 画布与设备复核
+
+执行 `python tools/check-viewport.py` 比较相同 SQLite 库上的两种空间查询，同时校验完整排序结果。运行 `python tools/performance.py --endurance-log 路径` 读取长测日志，工具不会连接设备。对照测试需用同一次 `-PcompareInk` 构建的目标和测试 APK，避免运行时 AndroidX Core 版本不匹配。普通构建和发布不启用该参数。
+
 ## 1.4.1 复核
 
 全量主机构建后检查测试 XML、包内资源与三种 APK。独立运行 test_dev、test_delivery、test_performance、performance、check-ocr-package、check-matrix、check-practice、check-editable、check-notebook、check-export、check-process 和 check-reading 的 Python 脚本。见[验证记录](验证记录.md)。带 `-PcompareInk` 的测试变体另行构建，命令见[性能基线](性能基线.md)。默认测试包不含这组依赖。设备要求见[验收场景](验收场景.md)。

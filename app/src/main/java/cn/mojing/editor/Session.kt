@@ -169,16 +169,7 @@ class Session(
         else { readError=null; state.value=state.value.copy(error=null); if(pdf!=null) requestPdf(requested,true) else wanted?.let { request(it,true) } }
     }
     private suspend fun loadRegion(part:Space,n:Int,layer:String,b:Box) {
-        var offset=0
-        while(true) {
-            val rows=db.objectBatch(doc.id,n,layer,b.l,b.t,b.r,b.b,offset)
-            for(row in rows) {
-                currentCoroutineContext().ensureActive()
-                part.add(row.stroke())
-            }
-            if(rows.size<32) return
-            offset+=rows.size
-        }
+        db.visitObjects(doc.id,n,layer,b) { part.add(it.stroke()) }
     }
     private var windows=emptyMap<Int,Box>()
     private var requested=emptyMap<Int,Box>()

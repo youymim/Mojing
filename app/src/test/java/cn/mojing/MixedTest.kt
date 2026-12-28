@@ -1,6 +1,7 @@
 package cn.mojing
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.graphics.*
 import androidx.test.core.app.ApplicationProvider
 import cn.mojing.core.*
@@ -30,6 +31,24 @@ class MixedTest {
     private val all=rect(-100.0,-100.0,1400.0,1400.0)
     @Before fun start()=runBlocking { dao.create(doc);dao.putLayers(stack) }
     @After fun close()=db.close()
+
+    @Test fun denseViewportPreservesOrderAndScopeAcrossKeyPages()=runBlocking {
+        val area=Box(0.0,0.0,100.0,100.0)
+        val tip=Tip(Pen.BALL,Color.BLACK,2f)
+        val seed=Stroke(uid(),tip,listOf(Dot(25.0,25.0),Dot(32.0,50.0))).row(id,0)
+        val range=0 until 8257
+        db.withTransaction {
+            for(i in range) dao.insertStroke(seed.copy(id="pen-$i",zIndex=(i%7).toLong()))
+            dao.insertStroke(seed.copy(id="hidden",visible=false))
+            dao.insertStroke(seed.copy(id="other",layer="work"))
+            dao.insertStroke(seed.copy(id="outside",bounds=Box(200.0,200.0,240.0,260.0)))
+            dao.insertStroke(seed.copy(id="page",page=1))
+        }
+        val seen=mutableListOf<String>()
+        dao.visitObjects(id,0,"base",area) { seen+=it.id }
+        assertEquals(range.sortedBy { it%7 }.map { "pen-$it" },seen)
+        assertTrue(dao.objectRows(id,0,"work",dao.objectKeys(id,0,"base",0.0,0.0,100.0,100.0,0).take(100).toLongArray()).isEmpty())
+    }
 
     @Test fun multiLayerGroupRestoreAndProtection()=runBlocking {
         val note=textCard(CardKind.NOTE,"第一步\n推导",24,Dot(100.0,100.0),140.0).stroke(uid(),Color.BLUE)
@@ -91,7 +110,9 @@ class MixedTest {
         dao.mixed(id,0,listOf(b),listOf(locked))
         assertEquals(1,dao.selectObjects(id,0,all)!!.strokes.size)
         dao.changeLayers(id,stack.map { it.copy(active=false) }+Layer(id,"copy","副本",2),"work")
-        val copy=dao.objectBatch(id,0,"copy",-100.0,-100.0,800.0,800.0,0).single().stroke()
+        val copies=mutableListOf<InkRow>()
+        dao.visitObjects(id,0,"copy",Box(-100.0,-100.0,800.0,800.0)) { copies+=it }
+        val copy=copies.single().stroke()
         assertTrue(copy.item.locked)
         assertEquals(b.card,copy.card)
         assertNotEquals(b.item.key,copy.item.key)

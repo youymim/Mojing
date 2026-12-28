@@ -20,19 +20,12 @@ internal suspend fun Catalog.selectObjects(doc:String,page:Int,polygon:Lasso):In
         selected[s.id]=s.copy(meta=s.item)
     }
     for(layer in editable.keys) {
-        var offset=0
-        while(true) {
-            val batch=objectBatch(doc,page,layer,area.l,area.t,area.r,area.b,offset)
-            for(row in batch) {
-                currentCoroutineContext().ensureActive()
-                if(row.frozen) continue
-                val s=row.stroke()
-                if(s.tip.mark!=null || !polygon.selects(s)) continue
-                if(row.bundle.isNotEmpty()) groups.add(row.bundle)
-                include(row,s)
-            }
-            offset+=batch.size
-            if(batch.size<32) break
+        visitObjects(doc,page,layer,area) { row->
+            if(row.frozen) return@visitObjects
+            val s=row.stroke()
+            if(s.tip.mark!=null || !polygon.selects(s)) return@visitObjects
+            if(row.bundle.isNotEmpty()) groups.add(row.bundle)
+            include(row,s)
         }
     }
     val blocked=hashSetOf<String>()
