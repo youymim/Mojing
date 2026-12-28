@@ -57,7 +57,8 @@ data class ToolKit(
     val primary:PenAction=PenAction.ERASE,val secondary:PenAction=PenAction.ERASE,
     val tail:PenAction=PenAction.ERASE,
     val positions:Map<WindowKind,Dock> = emptyMap(),
-    val tertiary:PenAction=PenAction.MENU
+    val tertiary:PenAction=PenAction.MENU,
+    val hoverMenu:Boolean=false
 ) {
     fun dock(kind:WindowKind)=positions[kind] ?: Dock(if(left) 0f else 1f,.4f)
     fun handed(value:Boolean)=if(value==left) this else copy(left=value,
@@ -70,6 +71,7 @@ data class ToolKit(
         put("hidden",JSONArray(hidden.map { it.name }))
         put("left",left);put("floating",floating)
         put("primary",primary.name);put("secondary",secondary.name);put("tail",tail.name);put("tertiary",tertiary.name)
+        put("hoverMenu",hoverMenu)
         positions.forEach { (kind,point)->put(kind.name,JSONArray(listOf(point.x,point.y))) }
     }.toString()
 
@@ -98,7 +100,8 @@ data class ToolKit(
             }.toMap()
             return ToolKit(pens,(groups("order")+ToolGroup.entries).distinct(),groups("hidden").toSet(),
                 data.optBoolean("left"),data.optBoolean("floating"),action("primary"),action("secondary"),
-                action("tail"),positions,PenAction.entries.find { it.name==data.optString("tertiary") } ?: PenAction.MENU)
+                action("tail"),positions,PenAction.entries.find { it.name==data.optString("tertiary") } ?: PenAction.MENU,
+                data.optBoolean("hoverMenu",false))
         }
     }
 }

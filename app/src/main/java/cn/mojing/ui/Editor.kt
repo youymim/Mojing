@@ -673,7 +673,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Text("双指轻点撤销，三指轻点重做",Modifier.weight(1f))
                 Switch(shortcuts,{shortcuts=it})
             }
-            Text("双指移动或缩放。侧键与笔尾可在「常用笔与工具设置」的操作习惯中调整。",fontSize=13.sp,color=colors.onSurfaceVariant)
+            Text("双指移动或缩放。在「常用笔与工具设置 → 操作习惯」中调整笔键或开启悬停快捷盘。",fontSize=13.sp,color=colors.onSurfaceVariant)
         }
     },confirmButton={TextButton({
         vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,pressure=pressure,smoothing=smooth,erase=false,hand=false,lasso=false)

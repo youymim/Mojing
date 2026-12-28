@@ -121,6 +121,11 @@ private fun <T> List<T>.moved(from:Int,to:Int)=toMutableList().apply { add(to,re
                             Text("左手布局",Modifier.weight(1f))
                             Switch(draft.left,{draft=draft.handed(it)})
                         }
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text("悬停唤出快捷盘",Modifier.weight(1f))
+                            Switch(draft.hoverMenu,{draft=draft.copy(hoverMenu=it)})
+                        }
+                        Text("将笔尖悬在画布上方，停稳约 0.8 秒。出现圆环后继续停留即可打开，落笔或移开取消。")
                         Mapping("第一侧键",draft.primary) { draft=draft.copy(primary=it) }
                         Mapping("第二侧键",draft.secondary) { draft=draft.copy(secondary=it) }
                         Mapping("第三侧键",draft.tertiary) { draft=draft.copy(tertiary=it) }
@@ -129,7 +134,7 @@ private fun <T> List<T>.moved(from:Int,to:Int)=toMutableList().apply { add(to,re
                         HorizontalDivider(Modifier.padding(vertical=12.dp))
                         Text("键盘快捷键",style=MaterialTheme.typography.titleMedium)
                         Text("Ctrl + 1 / 2 / 3 / 4　钢笔、圆珠笔、铅笔、荧光笔\nCtrl + E / H / L　橡皮、移动、套索\nCtrl + Z　撤销\nCtrl + Shift + Z 或 Ctrl + Y　重做\nCtrl + S　保存\nPage Up / Down　PDF 上一组、下一组")
-                        TextButton({draft=draft.handed(false).copy(primary=PenAction.ERASE,secondary=PenAction.ERASE,tertiary=PenAction.MENU,tail=PenAction.ERASE)}) { Text("恢复默认操作") }
+                        TextButton({draft=draft.handed(false).copy(primary=PenAction.ERASE,secondary=PenAction.ERASE,tertiary=PenAction.MENU,tail=PenAction.ERASE,hoverMenu=false)}) { Text("恢复默认操作") }
                     }
                 }
             }

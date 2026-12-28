@@ -102,11 +102,15 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         set(value) {
             if (field==value) return
             field=value
-            if (!value) { cancelStroke(); lasso.clear(); shapes.clear() }
+            if (!value) { cancelHover();cancelStroke(); lasso.clear(); shapes.clear() }
             overlay.invalidate()
             base.invalidate()
         }
     var options=Options()
+        set(value) {
+            if(field.tools.hoverMenu && !value.tools.hoverMenu) cancelHover()
+            field=value
+        }
     var diagram=Diagram()
         set(value) { if(field!==value) { field=value; base.invalidate() } }
     var style:BoardStyle?=null
@@ -477,6 +481,14 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 canvas.restore()
             }
             if(showInk && !selecting && !brush.lasso && !brush.hand && !brush.erase) shapes.draw(canvas,cam,visible,brush)
+            if(hoverRing && hoverAllowed()) {
+                hoverPaint.color=0xc0ffffff.toInt()
+                hoverPaint.strokeWidth=3*density
+                canvas.drawCircle(hoverX,hoverY,11*density,hoverPaint)
+                hoverPaint.color=0xff12665c.toInt()
+                hoverPaint.strokeWidth=1.5f*density
+                canvas.drawCircle(hoverX,hoverY,11*density,hoverPaint)
+            }
             if (active<0 || shapes.active) return
             if (eraser) {
                 paint.color=0x88405c86.toInt()
@@ -550,6 +562,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             base.invalidate()
             overlay.invalidate()
         } else {
+            cancelHover()
             heldKey=null
             pendingTime=-1L
             stopSurface()
@@ -562,6 +575,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     }
     override fun onDetachedFromWindow() {
         stopSurface()
+        cancelHover()
         heldKey=null
         if(session.onPenKey===keyHandler) session.onPenKey=null
         if(session.studyHistory===study) study.select(StudyMode.OFF)
@@ -753,7 +767,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private var heldKey:Held?=null
     private val keyHandler:(KeyEvent?)->Boolean=::penKey
     override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
-        if(!hasWindowFocus) heldKey=null
+        if(!hasWindowFocus) { heldKey=null;cancelHover() }
         super.onWindowFocusChanged(hasWindowFocus)
     }
     private fun invokePen(action:PenAction,x:Float,y:Float) {
@@ -786,6 +800,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL -> keys.tail
             else -> return false
         }
+        cancelHover()
         heldKey=Held(e.keyCode,action)
         performance?.key(e.keyCode)
         invokePen(action,width*.5f,height*.5f)
@@ -982,6 +997,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
+        if(e.actionMasked==MotionEvent.ACTION_DOWN || e.actionMasked==MotionEvent.ACTION_CANCEL) cancelHover()
         if((hasLens() || session.lens.consuming) && session.lens.route(e,cam,visible,density) { handleTouch(it) }) {
             if(e.actionMasked==MotionEvent.ACTION_DOWN) onActive()
             parent?.requestDisallowInterceptTouchEvent(e.actionMasked!=MotionEvent.ACTION_UP && e.actionMasked!=MotionEvent.ACTION_CANCEL)
@@ -1148,10 +1164,62 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
         return true
     }
+    // Opt-in fallback for pens that deliver hover but no barrel keys. A stationary
+    // pointer schedules two callbacks, never a frame loop or a synthetic touch.
+    private val hoverPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
+    private var hoverX=0f
+    private var hoverY=0f
+    private var hoverPending=false
+    private var hoverRing=false
+    private var hoverOpened=false
+    private fun hoverAllowed()=options.tools.hoverMenu && showInk && !selecting && !exporting &&
+        heldKey==null && !session.penDown && active<0 && !actionGesture && !pan &&
+        !session.cutting && session.access==null && study.mode==StudyMode.OFF &&
+        isShown && hasWindowFocus() && ::cam.isInitialized
+    private val warnHover=Runnable {
+        if(hoverPending && hoverAllowed()) { hoverRing=true;overlay.invalidate() }
+    }
+    private val openHover=Runnable {
+        val ready=hoverPending && hoverAllowed()
+        cancelHover()
+        if(ready) {
+            hoverOpened=true
+            onActive()
+            invokePen(PenAction.MENU,hoverX,hoverY)
+        }
+    }
+    private fun cancelHover() {
+        if(hoverPending) {
+            removeCallbacks(warnHover)
+            removeCallbacks(openHover)
+            hoverPending=false
+        }
+        if(hoverRing) { hoverRing=false;overlay.invalidate() }
+        hoverOpened=false
+    }
     override fun onHoverEvent(event:MotionEvent):Boolean {
-        if(event.getToolType(0)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER) {
+        val tool=event.getToolType(0)
+        if(tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER) {
             lastPen=event.eventTime
             taps.cancel()
+        }
+        if(tool!=MotionEvent.TOOL_TYPE_STYLUS || event.buttonState!=0 ||
+            event.actionMasked==MotionEvent.ACTION_HOVER_EXIT || !hoverAllowed()) {
+            cancelHover()
+            return super.onHoverEvent(event)
+        }
+        if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER || event.actionMasked==MotionEvent.ACTION_HOVER_MOVE) {
+            val dx=event.x-hoverX
+            val dy=event.y-hoverY
+            val tolerance=(if(hoverOpened) 24f else 6f)*density
+            if((hoverOpened || hoverPending) && dx*dx+dy*dy<=tolerance*tolerance) return true
+            cancelHover()
+            hoverX=event.x
+            hoverY=event.y
+            hoverPending=true
+            postDelayed(warnHover,350L)
+            postDelayed(openHover,800L)
+            return true
         }
         return super.onHoverEvent(event)
     }

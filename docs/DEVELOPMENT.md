@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.5 悬停复核
+
+HoverDeviceTest 只在独立 testOnly 包中显式传入 -e mojingHover synthetic 时运行。自动生成空白画布，覆盖默认关闭、移动重新计时、持续停留只触发一次、取消和鼠标过滤。合成悬停与真人操作须分开报告。
+
 ## 1.4.4 手写笔检测
 
 PenProbeDeviceTest 仅供人工协作。用专门的 testOnly 隔离目标，指定类和 -e mojingPen manual。默认跳过，原版包名强制跳过。五分钟内按画面完成六步，结束后还原窗口回调。不保存轨迹、坐标或文本。不要使用全局输入监听。用 GestureTest 和 ToolKitTest 复核标准按键和映射，用 StudyTest 复核时间索引。
