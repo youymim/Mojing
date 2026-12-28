@@ -24,6 +24,10 @@ import java.util.Date
 
 @Composable internal fun StudyDialog(vm:Workspace,s:Session,view:SheetView,dismiss:()->Unit) {
     val layer=view.study
+    var audio by remember { mutableStateOf(false) }
+    var formulas by remember { mutableStateOf(false) }
+    if(audio) { AudioPanel(vm,s,dismiss);return }
+    if(formulas) { FormulaList(vm,dismiss);return }
     var book by remember { mutableStateOf(false) }
     val state by s.state.collectAsStateWithLifecycle()
     if(book) { QuestionBook(vm,s,dismiss);return }
@@ -34,10 +38,15 @@ import java.util.Date
         LazyColumn(Modifier.heightIn(max=460.dp)) {
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton({audio=true}) {Text("录音回放")}
                     TimerButton(vm,s.doc.id,s.doc.name,leave=dismiss)
                     TextButton({layer.select(StudyMode.OFF,null);view.toggleLens();dismiss()}) {
                         Text(if(s.lens.open) "关闭放大窗" else "放大书写")
                     }
+                }
+                Row {
+                    TextButton({mode(StudyMode.MATH)}) {Text("框选公式")}
+                    TextButton({formulas=true}) {Text("本地公式")}
                 }
                 Text("草稿 · "+drafts.size+" 笔",style=MaterialTheme.typography.titleMedium)
                 Text("退出学习后恢复正常书写与缩放。草稿保存在工程中，默认不进入图片和 PDF 导出。")
@@ -116,6 +125,8 @@ import java.util.Date
 
 @Composable internal fun QuestionEditor(vm:Workspace,q:StudyItem,exists:Boolean,dismiss:()->Unit,leave:()->Unit=dismiss,initialEdit:Boolean=true) {
     val scope=rememberCoroutineScope()
+    var math by remember { mutableStateOf(false) }
+    if(math) { FormulaEditor(vm,q.copy(id=uid(),kind=FORMULA,title="",answer="",tags="")) {math=false};return }
     var editing by remember(q.id) { mutableStateOf(!exists || initialEdit) }
     var title by remember(q.id) { mutableStateOf(q.title) }
     var category by remember(q.id) { mutableStateOf(q.category) }
@@ -149,6 +160,7 @@ import java.util.Date
         LazyColumn(Modifier.heightIn(max=480.dp)) {
             item {
                 if(error.isNotEmpty()) Text(error,color=colors.error)
+                if(q.payload.isNotEmpty()) TextButton({math=true}) {Text("从题图提取公式")}
                 if(exists) TimerButton(vm,q.doc,q.title,q.id,leave)
                 if(source==null) Text("来源不可用，保留题目和快照。",color=colors.error)
                 else TextButton({leave();vm.showSource(q)},enabled=!busy) {Text("返回来源 · "+source!!.name)}

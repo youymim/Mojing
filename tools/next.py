@@ -35,6 +35,8 @@ def current(root):
         base, code = local[1], int(local[2])
     if actual != base or number != code:
         raise ValueError(f"源码 {actual} ({number}) 与交接基线 {base} ({code}) 不同。请核对在途改动与已发布版本，勿自动跳版。")
+    if target == "复核":
+        return f"当前基线 {base}（{code}），待复核。请按 docs/ROADMAP_STATUS.md 及 docs/prompts/{base}.md 第六节继续补测与修复，未通过前不发布。"
     if target == "完成":
         return "路线已结束，请检查持续清单中的未结项。"
     if version(target) <= version(base):

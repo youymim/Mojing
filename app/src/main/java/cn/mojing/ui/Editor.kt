@@ -68,6 +68,8 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var bookmarks by rememberSaveable(active.doc.id) { mutableStateOf(false) }
     var managing by remember(active) { mutableStateOf(false) }
     val canEdit=active.access==null && active.doc.id!=hiddenPdf && layer.editable
+    val listening by vm.voice.state.collectAsStateWithLifecycle()
+    DisposableEffect(s.doc.id) { onDispose { vm.voice.stop() } }
     val state=if(active===s) primaryState else secondaryState
     val hasError=primaryState.error!=null || secondaryState.error!=null
     var firstView by remember { mutableStateOf<SheetView?>(null) }
@@ -96,7 +98,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             vm.leave()
         },enabled=!primaryState.busy && !secondaryState.busy) { Text("丢弃并离开") }})
     if(study!=null) {
-        study.editing?.let { q-> QuestionEditor(vm,q,true,{study.editing=null}) }
+        study.editing?.let { q->
+            if(q.kind==FORMULA) FormulaEditor(vm,q) {study.editing=null}
+            else QuestionEditor(vm,q,true,{study.editing=null})
+        }
         if(studyPanel) StudyDialog(vm,active,requireNotNull(view),{studyPanel=false})
     }
     var network by remember(active) { mutableStateOf(false) }
@@ -371,6 +376,13 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 }
             }
             HorizontalDivider()
+        }
+        listening?.let { audio->
+            Row(Modifier.fillMaxWidth().background(colors.errorContainer).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                Text((if(audio.paused) "已暂停" else if(audio.writing) "● 正在录音" else "正在播放")+" · "+audio.track.title.take(12)+" "+audio.ms/1000+" 秒",color=colors.onErrorContainer)
+                TextButton({vm.voice.stop()}) { Text("停止") }
+                if(audio.writing && !audio.paused) TextButton({vm.voice.stop(true)}) { Text("暂停") }
+            }
         }
         if(s.pdf!=null && !focus && display!=2 && !exporting && !selecting) {
             firstView?.let { SelectionBar(s,it.textSelection,hiddenPdf!=s.doc.id && !hasError,side!=null && display==0) }

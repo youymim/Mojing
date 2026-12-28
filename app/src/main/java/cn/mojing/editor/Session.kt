@@ -118,8 +118,10 @@ class Session(
     private var window: Box? = null
     private var wanted: Box? = null
     private val retry = Channel<Unit>(Channel.CONFLATED)
+    internal var voice:Voice?=null
     internal var journal:StrokeJournal?=null
     private fun queueDraw(op:Edit,paged:Boolean,encode:()->List<InkRow>) {
+        val stamp=voice?.stamp(doc.id)
         val store=journal
         val staged=store?.let {
             scope.async(it.writer) {
@@ -132,6 +134,12 @@ class Session(
             val file=first?.second?.takeIf { it.isFile } ?: store?.stage(op,rows)
             if(paged) db.recordPdf(op,rows) else db.record(op,rows.single())
             file?.delete()
+            if(stamp!=null) {
+                try {
+                    for(row in rows) db.insertCue(uid(),stamp.id,row.doc,row.page,row.objectKey,stamp.time,stamp.elapsed.toString())
+                } catch(e:CancellationException) {throw e}
+                catch(_:Exception) {voice?.message?.value="笔迹已保存，录音定位写入失败"}
+            }
         }
     }
     private val queue = ArrayDeque<suspend ()->Unit>()

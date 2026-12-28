@@ -5,7 +5,7 @@ import cn.mojing.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-enum class ObjectType { INK, AREA, TOPIC, POINT }
+enum class ObjectType { INK, AREA, TOPIC, POINT, STUDY }
 enum class Wire(val label:String) { NONE("仅引用"), LINE("直线"), CURVE("曲线"), ARROW("箭头") }
 
 data class Ref(val doc:String,val key:String,val type:ObjectType=ObjectType.INK,val x:Double=0.0,val y:Double=0.0) {
@@ -128,7 +128,13 @@ interface Network {
     suspend fun anchors(doc:String,keys:List<String>):List<LinkRow>
 }
 
+internal fun List<Reference>.windowFor(source:Ref?,page:Int)=asSequence()
+    .filter { source==null || it.start==source || it.end==source }
+    .drop(page*48).take(48).toList()
+
 fun Topic.target(visible:Boolean=true)=LinkTarget(ref,title,0,box,visible)
+fun StudyItem.target(plan:cn.mojing.core.PagePlan?)=LinkTarget(Ref(doc,id,ObjectType.STUDY),
+    (if(kind==FORMULA) "公式 · " else "错题 · ")+title.take(80),page,area,(plan?.position(page) ?: page)>=0)
 fun NamedArea.target()=LinkTarget(Ref(doc,id,ObjectType.AREA),name,0,area)
 
 suspend fun Catalog.resolve(refs:Collection<Ref>):Map<Ref,LinkTarget> = withContext(Dispatchers.IO) {
@@ -140,6 +146,9 @@ suspend fun Catalog.resolve(refs:Collection<Ref>):Map<Ref,LinkTarget> = withCont
         fun put(t:LinkTarget) { result[t.ref]=t }
         byType[ObjectType.INK]?.map { it.key }?.chunked(400)?.forEach { keys ->
             anchors(doc,keys).forEach { put(it.target(doc,pages)) }
+        }
+        byType[ObjectType.STUDY]?.map { it.key }?.chunked(250)?.forEach { keys->
+            studyAnchors(doc,keys).forEach { put(it.target(pages)) }
         }
         if(ObjectType.AREA in byType) regions(doc).first().forEach { put(it.target()) }
         if(ObjectType.TOPIC in byType) {

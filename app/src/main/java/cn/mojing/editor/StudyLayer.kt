@@ -15,7 +15,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.*
 
 internal enum class StudyMode(val label:String) {
-    OFF("学习"), SKETCH("写草稿"), RECT("矩形遮挡"), FREE("自由遮挡"), COLLECT("框选错题"), RECALL("背诵")
+    OFF("学习"), SKETCH("写草稿"), RECT("矩形遮挡"), FREE("自由遮挡"), COLLECT("框选错题"), MATH("框选公式"), RECALL("背诵")
 }
 
 internal fun insideMask(path:List<Dot>,point:Dot):Boolean {
@@ -145,18 +145,31 @@ internal class StudyLayer(private val s:Session,private val refresh:()->Unit,pri
             refresh()
             return true
         }
-        if(chosen==StudyMode.COLLECT) {
+        if(chosen==StudyMode.COLLECT || chosen==StudyMode.MATH) {
             val screen=screenBox(area,c,f)
             if(screen.r-screen.l<12 || screen.b-screen.t<12) { error("请框选更大的题目区域");return true }
             val bitmap=snap(screen)
-            val question=StudyItem(doc=s.doc.id,page=page,kind=QUESTION,area=area,title="错题 · "+s.doc.name.take(120))
+            val lines=if(chosen==StudyMode.MATH) {
+                val space=if(s.pdf==null) s.space else s.ink(page)
+                space?.query(area)?.filter { it.card==null && it.tip.mark==null && it.figure==null }
+                    ?.take(41).orEmpty()
+            } else emptyList()
+            val question=StudyItem(doc=s.doc.id,page=page,kind=if(chosen==StudyMode.MATH) FORMULA else QUESTION,area=area,title=if(chosen==StudyMode.MATH) "" else "错题 · "+s.doc.name.take(120))
             select(StudyMode.OFF)
             s.enqueue {
                 val out=ByteArrayOutputStream()
                 check(bitmap.compress(Bitmap.CompressFormat.JPEG,85,out))
-                val item=question.copy(payload=out.toByteArray())
-                item.validate()
-                s.catalog.insertStudy(item)
+                val example=if(lines.size in 1..40) {
+                    val box=lines.map { it.bounds }.reduce(Box::union)
+                    nearestLabel(penTrace(lines,box),s.catalog.samples(s.doc.id))
+                        ?.takeIf { MathText.latex(it)!=null }
+                } else null
+                val item=question.copy(payload=out.toByteArray(),title=example ?: question.title,
+                    tags=if(example!=null) "本机笔迹匹配，请复核" else "")
+                if(item.kind!=FORMULA) {
+                    item.validate()
+                    s.catalog.insertStudy(item)
+                }
                 withContext(Dispatchers.Main) { editing=item }
             }
             return true
@@ -211,7 +224,7 @@ internal class StudyLayer(private val s:Session,private val refresh:()->Unit,pri
             canvas.restore()
         }
         if(points.isEmpty() || mode==StudyMode.RECALL) return
-        val rect=mode==StudyMode.RECT || mode==StudyMode.COLLECT
+        val rect=mode==StudyMode.RECT || mode==StudyMode.COLLECT || mode==StudyMode.MATH
         render(if(rect) rectangle(Box.between(points.first(),points.last())) else points,frame,
             if(mode==StudyMode.SKETCH) brush.tip(s.pdf!=null) else null,outline=true)
     }

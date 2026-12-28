@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=15
+    private val version=16
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -445,7 +445,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                     dao.restoreEdit(Edit(token=uid(),doc=id,page=p,draw=draw,ids=remap(ids),undone=undone,time=at,priorIds=remap(prior),layer=layer,cut=cut,batch=batch))
                 }
             }
-            if(format>=14) readStudy(dao,d)
+            if(format>=14) readStudy(dao,d,format,objects,ids(old,ObjectType.STUDY))
             if(format>=15) readProofs(dao,d)
         }
         repeat(count(1000000)) { dao.assign(Membership(docs.getValue(key()).id,tags.getValue(key()))) }
@@ -495,7 +495,8 @@ class Archive(private val ctx:Context,private val lib:Library,
                 val doc=docs.getValue(old)
                 val objectKey=key()
                 val type=ObjectType.valueOf(readUTF())
-                require(doc.kind!=Kind.PDF || type==ObjectType.INK)
+                require(type!=ObjectType.STUDY || format>=16)
+                require(doc.kind!=Kind.PDF || type==ObjectType.INK || type==ObjectType.STUDY)
                 return Ref(doc.id,ids(old,type).getOrPut(objectKey,::uid),type,readDouble(),readDouble())
             }
             repeat(count()) {

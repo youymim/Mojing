@@ -70,6 +70,7 @@ class MainActivity:ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
     override fun onStop() {
+        vm.voice.stop()
         vm.covers.trim()
         super.onStop()
     }

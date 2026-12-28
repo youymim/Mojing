@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -56,11 +57,23 @@ import kotlin.math.*
     var list by remember { mutableStateOf(true) }
     var filterMode by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Reference?>(null) }
+    var repair by remember { mutableStateOf<Reference?>(null) }
+    var startSide by remember { mutableStateOf(false) }
+    var chart by remember { mutableStateOf(false) }
+    var page by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val names=remember(docs) { docs.associate { it.id to it.name } }
-    val resolved by produceState(emptyMap<Ref,LinkTarget>(),links,docs,list) {
-        if(list) value=db.resolve(links.flatMap { listOf(it.start,it.end) })
+    val names=remember(docs) { docs.filterNot { it.trash }.associate { it.id to it.name } }
+    val resolved by produceState(emptyMap<Ref,LinkTarget>(),links,docs,list,source,page,query) {
+        if(list) {
+            val local=source?.ref
+            val filtered=query.isNotEmpty()
+            value=withContext(Dispatchers.Default) {
+                val rows=if(!filtered) links.windowFor(local,page)
+                    else links.filter { local==null || it.start==local || it.end==local }
+                db.resolve(rows.flatMap { listOf(it.start,it.end) })
+            }
+        }
     }
     fun describe(ref:Ref):String {
         val t=resolved[ref]
@@ -70,7 +83,7 @@ import kotlin.math.*
     fun choose(item:LinkTarget) {
         if(source==null) source=item else if(source?.ref!=item.ref) target=item
     }
-    fun reset() { source=null;target=null;editing=null;list=true;query="" }
+    fun reset() { repair=null;page=0;source=null;target=null;editing=null;list=true;query="" }
     GraphFrame(vm,"对象互链",close) {
         val a=source
         val b=target
@@ -115,15 +128,24 @@ import kotlin.math.*
             list->{
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Button({list=false;filterMode=false;source=null;doc=s.doc;offset=0;query=""}) { Text("新建引用") }
+                    TextButton({chart=!chart}) {Text(if(chart) "引用列表" else "全库图谱")}
                     if(a!=null) TextButton(::reset) { Text("查看全部") }
                     TextButton({list=false;source=null;doc=s.doc;offset=0;query="";menu=false;filterMode=true}) { Text("按对象查找") }
                 }
                 if(a!=null) Text("引用与反向引用 · "+a.label)
-                OutlinedTextField(query,{query=it},label={Text("搜索说明、文档或对象")},singleLine=true)
-                val matches=links.filter {
+                OutlinedTextField(query,{query=it;page=0},label={Text("搜索说明、文档或对象")},singleLine=true)
+                val scopeRows=links.filter { (a==null || a.ref==it.start || a.ref==it.end) &&
+                    (query.isEmpty() || (it.label+describe(it.start)+describe(it.end)).contains(query,true)) }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton({page--},enabled=page>0) {Text("上批")}
+                    Text("第 "+(page+1)+" 批 · 共 "+scopeRows.size+" 条")
+                    TextButton({page++},enabled=(page+1)*48<scopeRows.size) {Text("下批")}
+                }
+                val matches=scopeRows.drop(page*48).take(48).filter {
                     (a==null || it.start==a.ref || it.end==a.ref) &&
                         (it.label+describe(it.start)+describe(it.end)).contains(query,true)
                 }
+                if(chart) KnowledgeMap(matches,resolved) {source=it;page=0;query=""}
                 LazyColumn {
                     if(matches.isEmpty()) item { Text("暂无引用。可连接笔迹、摘录、区域和知识点。",Modifier.padding(12.dp)) }
                     items(matches,key={it.id}) { edge->
@@ -136,6 +158,11 @@ import kotlin.math.*
                             }.padding(vertical=9.dp))
                         }
                         Row {
+                            if(resolved[edge.start]==null || resolved[edge.end]==null)
+                                TextButton({
+                                    repair=edge;startSide=resolved[edge.start]==null
+                                    list=false;offset=0;filterMode=false;doc=s.doc;source=null
+                                }) {Text("修复断链")}
                             TextButton({editing=edge}) { Text("编辑") }
                             TextButton({vm.graphHistory.edge(edge,null)}) { Text("解除") }
                         }
@@ -148,12 +175,13 @@ import kotlin.math.*
                     value=emptyList()
                     value=withContext(Dispatchers.IO) {
                         val plan=if(doc.kind==Kind.PDF) db.plan(doc) else null
-                        val rows=db.candidates(doc.id,offset).map { it.target(doc.id,plan) }
+                        val rows=db.candidates(doc.id,offset).map { it.target(doc.id,plan) }+
+                            db.studyTargets(doc.id,offset).map { it.target(plan) }
                         if(offset!=0) rows else db.regions(doc.id).first().map { it.target() }+
                             Mind(db.topics(doc.id).first()).visible.map { it.target() }+rows
                     }
                 }
-                Text(if(filterMode) "查找对象" else if(a==null) "选择起点" else "从 ${a.label} 连接到…")
+                Text(if(repair!=null) "选择新的引用端点" else if(filterMode) "查找对象" else if(a==null) "选择起点" else "从 ${a.label} 连接到…")
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton({menu=true}) { Text("切换文档 · "+doc.name) }
                     DropdownMenu(menu,{menu=false}) {
@@ -162,11 +190,11 @@ import kotlin.math.*
                         }
                     }
                     TextButton({offset-=50},enabled=offset>0) { Text("上一批") }
-                    TextButton({offset+=50},enabled=candidates.count { it.ref.type==ObjectType.INK }==50) { Text("下一批") }
+                    TextButton({offset+=50},enabled=candidates.groupingBy { it.ref.type }.eachCount().any { it.value==50 }) { Text("下一批") }
                     TextButton(::reset) { Text("取消") }
                 }
                 LazyColumn {
-                    if(!filterMode && s.pdf==null && doc.id==s.doc.id) item {
+                    if(!filterMode && repair==null && s.pdf==null && doc.id==s.doc.id) item {
                         Text("在下方视口中轻点，放置自由端点")
                         Canvas(Modifier.fillMaxWidth().height(106.dp).background(Color(0xffe9eef6)).pointerInput(a) {
                             detectTapGestures { p->
@@ -182,7 +210,14 @@ import kotlin.math.*
                     items(candidates) { item->
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             TextButton({
-                                if(filterMode) { source=item;list=true } else choose(item)
+                                val broken=repair
+                                if(broken!=null) {
+                                    if(item.ref!=broken.start && item.ref!=broken.end) {
+                                        vm.graphHistory.edge(broken,if(startSide) broken.copy(start=item.ref,wire=Wire.NONE)
+                                            else broken.copy(end=item.ref,wire=Wire.NONE))
+                                        reset()
+                                    }
+                                } else if(filterMode) { source=item;list=true;page=0 } else choose(item)
                             },Modifier.weight(1f),enabled=item.shown && item.ref!=a?.ref) {
                                 Text(item.label+if(item.shown) "" else "（隐藏）")
                             }
@@ -280,6 +315,43 @@ import kotlin.math.*
                     androidx.compose.ui.geometry.Size(c.sx(b.r)-c.sx(b.l),c.sy(b.b)-c.sy(b.t)),
                     style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             }
+        }
+    }
+}
+
+@Composable private fun KnowledgeMap(edges:List<Reference>,resolved:Map<Ref,LinkTarget>,expand:(LinkTarget)->Unit) {
+    val nodes=edges.flatMap { listOf(it.start,it.end) }.distinct().mapNotNull { resolved[it] }.filter { it.shown }
+    val coords=remember(nodes) {
+        nodes.mapIndexed { i,t->
+            val theta=2.4*i
+            val r=41f*sqrt(i.toFloat())
+            t.ref to Offset(r*cos(theta).toFloat(),r*sin(theta).toFloat())
+        }.toMap()
+    }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    val label=remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color=0xff18394a.toInt();textSize=12f
+    } }
+    Text("双指缩放或平移，点节点展开相邻引用。下方点对象跳转。")
+    Canvas(Modifier.fillMaxWidth().height(200.dp).background(Color(0xffeaf5f5))
+        .pointerInput(nodes) {detectTransformGestures { _,p,z,_->pan+=p;zoom=(zoom*z).coerceIn(.3f,6f) }}
+        .pointerInput(nodes) { detectTapGestures { p->
+            val center=Offset(size.width*.5f,size.height*.5f)
+            nodes.minByOrNull { (coords.getValue(it.ref)*zoom+center+pan-p).getDistance() }
+                ?.takeIf { (coords.getValue(it.ref)*zoom+center+pan-p).getDistance()<48f }
+                ?.let { pan=Offset.Zero;expand(it) }
+        } }.clipToBounds()) {
+        fun locate(r:Ref)=coords[r]?.let { it*zoom+center+pan }
+        for(edge in edges) {
+            val a=locate(edge.start) ?: continue
+            val b=locate(edge.end) ?: continue
+            drawLine(Color(0xff7c96a2),a,b,2f)
+        }
+        for(t in nodes) {
+            val p=locate(t.ref) ?: continue
+            drawCircle(Color(0xff087e77),9f,p)
+            drawContext.canvas.nativeCanvas.drawText(t.label.take(6),p.x+10,p.y,label)
         }
     }
 }

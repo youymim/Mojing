@@ -27,7 +27,9 @@ internal class LocalOcr(private val app:Context):Recognizer,Closeable {
         } finally { if(engine==null) api.recycle() }
     }
     override fun close() { engine?.recycle();engine=null }
-    override fun read(bitmap:Bitmap,line:Boolean):List<OcrWord> {
+    override fun read(bitmap:Bitmap,line:Boolean)=extract(bitmap,line,3)
+    fun symbols(bitmap:Bitmap)=extract(bitmap,true,4)
+    private fun extract(bitmap:Bitmap,line:Boolean,level:Int):List<OcrWord> {
         val api=acquire()
         api.setPageSegMode(if(line) 7 else 3)
         try {
@@ -40,13 +42,13 @@ internal class LocalOcr(private val app:Context):Recognizer,Closeable {
                 var n=0
                 do {
                     if(iterator.isAtBeginningOf(2)) n++
-                    val word=iterator.getUTF8Text(3)?.trim().orEmpty()
-                    val b=iterator.getBoundingRect(3) ?: continue
+                    val word=iterator.getUTF8Text(level)?.trim().orEmpty()
+                    val b=iterator.getBoundingRect(level) ?: continue
                     if(word.isNotEmpty() && b.width()>0 && b.height()>0) {
-                        result.add(OcrWord(word.take(512),iterator.confidence(3).toInt().coerceIn(0,100),
+                        result.add(OcrWord(word.take(512),iterator.confidence(level).toInt().coerceIn(0,100),
                             Box(b.left.toDouble(),b.top.toDouble(),b.right.toDouble(),b.bottom.toDouble()),n))
                     }
-                } while(result.size<5000 && iterator.next(3))
+                } while(result.size<5000 && iterator.next(level))
             } finally { iterator.delete() }
             return result
         } finally { api.clear() }

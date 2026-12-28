@@ -33,6 +33,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     internal val released=CompletableDeferred<Unit>()
     override fun onCleared() {
         listOfNotNull(session.value,secondary.value).forEach { it.flush(); it.close() }
+        voice.stop()
         edits.complete()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -47,6 +48,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
         super.onCleared()
     }
     private val catalog=database.catalog()
+    internal val voice=Voice(app,catalog,editingScope)
     private val preferences=PreferencesStore(app)
     private val files=Originals(app,catalog)
     internal val archive=Archive(app,database)
@@ -318,7 +320,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
         val saved=if(reset) null else catalog.camera(d.id,d.page)?.pose
         val pose=if(saved==null || size==null) saved else plan.byId.getValue(d.page).transform(size).display(saved)
         return Session(d,pdf,catalog,editingScope,size?.width ?: 0,size?.height ?: 0,pose,
-            catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL,plan,sizes.entries.firstOrNull { it.key!=d.page }?.toPair(),access).also { it.journal=journal }
+            catalog.reader(d.id)?.mode ?: Reading.HORIZONTAL,plan,sizes.entries.firstOrNull { it.key!=d.page }?.toPair(),access).also { it.journal=journal;it.voice=voice }
     }
     fun pages(s:Session,plan:PagePlan,focus:Int)=transition {
         if(session.value!==s || s.penDown || !ready()) return@transition

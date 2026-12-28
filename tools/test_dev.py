@@ -43,6 +43,8 @@ class ToolingTest(unittest.TestCase):
         prefix = "- 当前原版：1.3.0\n- 当前版本码：24\n- 下一版本："
         path.write_text(prefix + "1.4.0")
         self.assertIn("第六节", current(self.directory))
+        path.write_text(prefix + "复核")
+        self.assertIn("待复核", current(self.directory))
         path.write_text(prefix + "完成")
         self.assertIn("路线已结束", current(self.directory))
 

@@ -34,6 +34,18 @@ class NetworkTest {
         d.replaceTopics("a",listOf(root,leaf))
         d.saveRegion(area)
     }
+    @Test fun largeCyclicWindows() {
+        val size=50000
+        val edges=List(size) { i-> Reference(Ref("a",i.toString()),Ref("b",(i%50).toString()),id=i.toString()) }
+        val started=System.nanoTime()
+        assertEquals(48,edges.windowFor(null,0).size)
+        assertEquals(32,edges.windowFor(null,1041).size)
+        val target=Ref("b","9")
+        val result=edges.windowFor(target,20)
+        assertEquals(40,result.size)
+        assertTrue(result.all { it.end==target })
+        println("50000 links, three windows us="+(System.nanoTime()-started)/1000)
+    }
     @After fun close()=db.close()
 
     @Test fun affectedAnchorsAndUndo()=runBlocking {

@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.0 本地验证
+
+全量测试后运行 `python tools/check-matrix.py`、`python tools/check-practice.py` 和 `python tools/check-ocr-package.py`。公式样本复现与录音行为见[录音与图谱](录音与图谱.md)。
+
 ## 1.3.0 本地验证
 
 全量主机测试后运行 `python tools/check-practice.py`，依赖 pypdf、Pillow 及 Poppler。样本使用蓝色题干和红色答案。用原有 check-export、check-reading 和 check-ocr-package 覆盖历史功能。

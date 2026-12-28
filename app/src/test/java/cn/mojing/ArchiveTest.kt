@@ -42,7 +42,7 @@ class ArchiveTest {
                     if(format>=4) {
                         writeInt(1);writeUTF("旧位置");writeDouble(0.0);writeDouble(0.0);writeDouble(if(invalid) 49.0 else 1.0)
                     }
-                    repeat(if(format>=14) 9 else if(format>=11) 8 else if(format>=9) 6 else 5) { writeInt(0) }
+                    repeat(if(format>=15) 10 else if(format>=14) 9 else if(format>=11) 8 else if(format>=9) 6 else 5) { writeInt(0) }
                 }
             }
             val body=bytes.toByteArray()
@@ -68,7 +68,7 @@ class ArchiveTest {
             assertEquals(1,archive.restore(snapshot(8).inputStream()))
             assertEquals(1,archive.restore(snapshot(9).inputStream()))
             assertEquals(1,archive.restore(snapshot(10).inputStream()))
-            for(format in 11..14) assertEquals(1,archive.restore(snapshot(format).inputStream()))
+            for(format in 11..15) assertEquals(1,archive.restore(snapshot(format).inputStream()))
         } finally { db.close();ctx.deleteDatabase(name) }
     }
 
