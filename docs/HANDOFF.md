@@ -1,5 +1,11 @@
 # 墨境｜开发交接与下一步
 
+## 1.4.8 · 平板反馈
+
+- 从 1.4.7 交接提交 `3de3f4d` 开始。Room 16、工程归档 17、InkCodec 6。保留旧版本读取与升级，禁止降级打开新数据或清库。队列恢复先清理已确认的删除，再重放笔迹。
+- 操作入口见[对照表](1.4.8用户反馈.md)。Editor 和 WritingBar 分配工具，Workspace 切换并保存偏好。SheetView 与 Session 管手势和修订，TemplatePaper、Covers、TemplateExport 对齐页面显示、封面、导出。FormulaEditor 和 FormulaLayout 负责校对与受限语法排版。
+- 先看[橡皮回归](橡皮回归.md)、[彻底删除](彻底删除.md)、[画笔调色](画笔调色.md)再调整输入或清理逻辑。重点续测焦点笔、旋转与分屏、密码 PDF 和中断恢复。签名由所有者审批，使用 1.4.7 签名包做升级预检。
+
 ## 1.4.7 · 原版签名测试版已发布
 
 [下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
