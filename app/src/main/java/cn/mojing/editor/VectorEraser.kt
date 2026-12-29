@@ -16,14 +16,58 @@ data class Eraser(val mode:EraseMode=EraseMode.WHOLE,val radius:Float=14f,val ma
 internal data class Cut(val page:Int,val before:Stroke,val after:Stroke?,val dirty:Box)
 
 /** Coordinates are relative to the gesture, so large canvas offsets never enter a Float path. */
-internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,private val radius:Double) {
+internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,private val radius:Double,
+                            private val pageBounds:Box?=null) {
+    val markersOnly get()=tool.markersOnly
     private val start=trace.first()
     private val end=trace.last()
     private val round=tool.mode==EraseMode.LOCAL || tool.mode==EraseMode.WHOLE
-    val area=when(tool.mode) {
+    private val sweep=when(tool.mode) {
         EraseMode.RECT -> Box.between(start,end)
         else -> Box(trace.minOf { it.x },trace.minOf { it.y },trace.maxOf { it.x },trace.maxOf { it.y })
             .expand(if(round) radius else 0.0)
+    }
+    val area=pageBounds?.let {
+        Box(max(sweep.l,it.l),max(sweep.t,it.t),min(sweep.r,it.r),min(sweep.b,it.b))
+    } ?: sweep
+    val empty get()=area.r<=area.l || area.b<=area.t || (tool.mode==EraseMode.FREE && trace.size<3)
+
+    private fun editable(s:Stroke)=s.card==null && !s.item.locked && s.tip.mark==null &&
+        (!markersOnly || s.tip.pen==Pen.MARKER) && s.bounds.touches(area)
+
+    // A ribbon segment contains its narrower capsule, including both round ends.
+    // Positive hits here are exact. Pressure edges, holes or a cropped page edge
+    // not covered by the fast test use the filled Path intersection at commit.
+    fun certainHit(s:Stroke):Boolean {
+        if(tool.mode!=EraseMode.WHOLE || !editable(s) || s.contours.isNotEmpty() ||
+            pageBounds?.contains(s.bounds)==false) return false
+        val path=s.points
+        fun near(p:Dot,a:Dot,b:Dot,r:Double):Boolean {
+            val dx=b.x-a.x;val dy=b.y-a.y
+            val x=p.x-a.x;val y=p.y-a.y
+            val k=((x*dx+y*dy)/max(dx*dx+dy*dy,1e-24)).coerceIn(0.0,1.0)
+            val u=x-dx*k;val v=y-dy*k
+            return u*u+v*v<r*r
+        }
+        fun side(a:Dot,b:Dot,p:Dot)=(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
+        var a=path.first()
+        var left=s.tip.sizeAt(path,0)*.5
+        for(i in (if(path.size>1) 1 else 0)..path.lastIndex) {
+            val b=path[i]
+            val right=s.tip.sizeAt(path,i)*.5
+            val width=min(left,right)+radius
+            var u=trace.first()
+            for(j in (if(trace.size>1) 1 else 0)..trace.lastIndex) {
+                val v=trace[j]
+                if(near(a,u,v,left+radius) || near(b,u,v,right+radius) ||
+                    near(u,a,b,width) || near(v,a,b,width) ||
+                    (side(a,b,u)*side(a,b,v)<0 && side(u,v,a)*side(u,v,b)<0)) return true
+                u=v
+            }
+            a=b
+            left=right
+        }
+        return false
     }
     private fun x(p:Dot)=(p.x-start.x).toFloat()
     private fun y(p:Dot)=(p.y-start.y).toFloat()
@@ -80,26 +124,31 @@ internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,
     }
 
     suspend fun apply(page:Int,candidates:List<Stroke>):List<Cut> {
-        if(area.r<=area.l || area.b<=area.t || (tool.mode==EraseMode.FREE && trace.size<3)) return emptyList()
+        if(empty) return emptyList()
         require(trace.size<=4096) { "擦除轨迹太长，请分次擦除" }
-        val mask=mask()
+        val mask by lazy {
+            mask().also { cut->
+                // Cropped-away ink does not belong to the neighbouring page or gutter.
+                if(pageBounds!=null && !pageBounds.contains(sweep)) {
+                    val clip=Path()
+                    clip.addRect((pageBounds.l-start.x).toFloat(),(pageBounds.t-start.y).toFloat(),
+                        (pageBounds.r-start.x).toFloat(),(pageBounds.b-start.y).toFloat(),Path.Direction.CW)
+                    check(cut.op(clip,Path.Op.INTERSECT)) { "无法确定页面边界" }
+                }
+            }
+        }
         val changes=mutableListOf<Cut>()
         var bytes=0L
         for(s in candidates) {
             currentCoroutineContext().ensureActive()
-            if(s.card!=null || s.item.locked || s.tip.mark!=null || (tool.markersOnly && s.tip.pen!=Pen.MARKER) || !s.bounds.touches(area)) continue
-            val ink=outline(s)
-            val hit=Path()
-            check(hit.op(ink,mask,Path.Op.INTERSECT)) { "笔迹相交计算失败" }
-            if(hit.isEmpty) continue
-            val remains=if(tool.mode==EraseMode.WHOLE) null else {
-                val result=Path()
-                check(result.op(ink,mask,Path.Op.DIFFERENCE)) { "笔迹切割失败" }
-                if(result.isEmpty) null else {
-                    val rings=contours(result)
-                    check(rings.isNotEmpty()) { "轮廓精度不足，请缩小擦除范围" }
-                    s.copy(id=uid(),contours=rings,figure=null,meta=s.item)
-                }
+            if(!editable(s)) continue
+            val fast=s.points.size.toLong()*trace.size<=32000 && certainHit(s)
+            val remains=if(fast) null else {
+                val ink=outline(s)
+                val hit=Path()
+                check(hit.op(ink,mask,Path.Op.INTERSECT)) { "笔迹相交计算失败" }
+                if(hit.isEmpty) continue
+                if(tool.mode==EraseMode.WHOLE) null else subtract(s,ink,mask)
             }
             bytes+=remains?.let(InkCodec::length) ?: 0
             require(bytes<=32L*1024*1024 && changes.size<2000) { "擦除范围过大，请分次操作" }
@@ -108,6 +157,15 @@ internal class VectorEraser(private val tool:Eraser,private val trace:List<Dot>,
             changes.add(Cut(page,s,remains,dirty))
         }
         return changes
+    }
+
+    private fun subtract(s:Stroke,ink:Path,mask:Path):Stroke? {
+        val result=Path()
+        check(result.op(ink,mask,Path.Op.DIFFERENCE)) { "笔迹切割失败" }
+        if(result.isEmpty) return null
+        val rings=contours(result)
+        check(rings.isNotEmpty()) { "轮廓精度不足，请缩小擦除范围" }
+        return s.copy(id=uid(),contours=rings,figure=null,meta=s.item)
     }
 
     // Path.approximate emits equal distance fractions on either side of a moveTo.

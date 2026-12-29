@@ -77,6 +77,9 @@ interface StudyAccess {
     suspend fun studyBatch(doc:String,offset:Int):List<StudyItem>
     @Query("SELECT * FROM StudyItem WHERE doc=:doc AND kind IN (0,1) ORDER BY rowid")
     fun overlays(doc:String):Flow<List<StudyItem>>
+    @Query("""SELECT * FROM StudyItem WHERE doc=:doc AND page=:page AND kind=0
+        AND r>=:left AND b>=:top AND l<=:right AND t<=:bottom ORDER BY rowid""")
+    suspend fun draftRegion(doc:String,page:Int,left:Double,top:Double,right:Double,bottom:Double):List<StudyItem>
     @Query("SELECT EXISTS(SELECT 1 FROM StudyItem WHERE doc=:doc AND kind=0)")
     fun hasDraft(doc:String):Flow<Boolean>
     @Query("SELECT id,doc,page,kind,l,t,r,b,parent,title,answer,category,tags,at,X'' AS payload FROM StudyItem WHERE kind=2 ORDER BY at DESC")
@@ -133,8 +136,8 @@ internal fun StudyItem.validate() {
         ATTEMPT->answerLines(payload)
         DRAFT,MASK->{
             val s=InkCodec.decode(id,payload)
-            require(s.card==null && s.tip.mark==null && s.figure==null && s.contours.isEmpty())
-            if(kind==MASK) require(s.points.size>=3)
+            require(s.card==null && s.tip.mark==null && s.figure==null)
+            if(kind==MASK) require(s.points.size>=3 && s.contours.isEmpty())
         }
         else->error("学习记录格式错误")
     }

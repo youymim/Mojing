@@ -396,11 +396,15 @@ class GestureTest {
     @Test fun lockedAndHiddenIgnoreEraser() {
         send(ACTION_DOWN);send(ACTION_UP);drain()
         view.brush=Brush(erase=true)
+        val notices=mutableListOf<String>()
+        view.onError={ notices.add(it) }
         for(layer in listOf(Layer(doc.id,locked=true),Layer(doc.id,shown=false))) {
             s.layers.value=listOf(layer)
             for(action in listOf(ACTION_DOWN,ACTION_UP)) send(action,tool=TOOL_TYPE_ERASER)
             drain()
             assertEquals(1,s.space.size)
+            assertEquals(if(layer.locked) "当前图层已锁定" else "当前图层已隐藏",notices.single())
+            notices.clear()
         }
     }
 }

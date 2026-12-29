@@ -72,10 +72,57 @@ internal class StudyLayer(private val s:Session,private val refresh:()->Unit,pri
     }
     fun change(remove:List<StudyItem>,add:List<StudyItem>) {
         if(remove.isEmpty() && add.isEmpty()) return
+        s.enqueue {
+            s.catalog.replaceStudy(remove,add)
+            withContext(Dispatchers.Main) { rememberChange(remove,add) }
+        }
+    }
+    private fun rememberChange(remove:List<StudyItem>,add:List<StudyItem>) {
         redo.clear()
         undo.addLast(remove to add)
         if(undo.size>32) undo.removeFirst()
-        s.enqueue { s.catalog.replaceStudy(remove,add) }
+    }
+
+    /** Resolve the latest draft IDs in the same FIFO as draft writes. The observed
+     * UI rows may still be one or more frames behind after a rapid pen lift. */
+    fun cut(tools:Map<Int,VectorEraser>) {
+        val doc=s.doc.id
+        s.enqueue {
+            val rows=mutableMapOf<String,StudyItem>()
+            val changes=try {
+                val result=mutableListOf<Cut>()
+                var bytes=0L
+                for((page,tool) in tools) {
+                    if(tool.empty) continue
+                    val strokes=with(tool.area) { s.catalog.draftRegion(doc,page,l,t,r,b) }.map {
+                        rows[it.id]=it
+                        InkCodec.decode(it.id,it.payload)
+                    }
+                    val parts=tool.apply(page,strokes)
+                    bytes+=parts.sumOf { it.after?.let(InkCodec::length)?.toLong() ?: 0L }
+                    require(parts.none { it.after?.let(InkCodec::length)?.let { size->size>768000 }==true }) {
+                        "草稿笔迹太长，请分次擦除或改用整笔擦除"
+                    }
+                    require(bytes<=32L*1024*1024 && result.size+parts.size<=2000) { "请分次擦除草稿" }
+                    result.addAll(parts)
+                }
+                result
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                withContext(Dispatchers.Main) { error("未擦除草稿。"+e.shortReason()) }
+                return@enqueue
+            }
+            val old=changes.map { rows.getValue(it.before.id) }
+            val next=changes.mapNotNull { cut->cut.after?.let { ink->
+                rows.getValue(cut.before.id).copy(id=ink.id,area=ink.bounds,payload=InkCodec.encode(ink))
+            } }
+            if(old.isNotEmpty()) s.catalog.replaceStudy(old,next)
+            withContext(Dispatchers.Main) {
+                EraserTrace.record { "草稿命中 ${old.size} 保留片段 ${next.size}" }
+                if(old.isNotEmpty()) rememberChange(old,next)
+                else error("当前只擦草稿。退出草稿后可擦正式笔迹")
+            }
+        }
     }
     fun back() {
         val (before,after)=undo.removeLastOrNull() ?: return
@@ -220,7 +267,11 @@ internal class StudyLayer(private val s:Session,private val refresh:()->Unit,pri
             if(!row.area.touches(f?.local(c.area()) ?: c.area())) continue
             canvas.save()
             if(f!=null) canvas.clipRect(c.sx(f.bounds.l),c.sy(f.bounds.t),c.sx(f.bounds.r),c.sy(f.bounds.b))
-            render(ink.points,f,if(kind==DRAFT) ink.tip else null,row.id in revealed)
+            if(kind==DRAFT) {
+                val local=f?.inkCamera(canvas,c) ?: c
+                val area=local.area()
+                Ribbon(ink.tip,area.l,area.t,local.scale).load(ink).draw(canvas,paint)
+            } else render(ink.points,f,null,row.id in revealed)
             canvas.restore()
         }
         if(points.isEmpty() || mode==StudyMode.RECALL) return

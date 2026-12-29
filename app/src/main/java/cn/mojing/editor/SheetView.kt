@@ -37,6 +37,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private var live:Ribbon?=null
     private var eraser=false
+    private var draftContact=false
+    private var fingerHint=false
+    private var previewed=mutableListOf<Pair<Int,Stroke>>()
     private var active=-1
     private var isPen=false
     private var started=0L
@@ -69,8 +72,17 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         overlay.invalidate()
     }
     var brush=Brush()
-        set(value) {
+        set(requested) {
+            val value=if(requested.erase && (requested.hand || requested.lasso || requested.shape!=null || requested.ruler))
+                requested.copy(hand=false,lasso=false,shape=null,ruler=false) else requested
             if(field==value) return
+            if(value.erase && !field.erase) {
+                fingerHint=false
+                selecting=false
+                textSelection.cancelPointer()
+                endObjectGesture()
+                if(study.mode!=StudyMode.OFF && study.mode!=StudyMode.SKETCH) study.select(StudyMode.OFF)
+            }
             if(field.shape!=value.shape || field.ruler!=value.ruler || field.hand!=value.hand || field.erase!=value.erase) {
                 cancelStroke()
                 shapes.clear()
@@ -380,6 +392,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             canvas.save()
             if (session.pdf!=null) {
                 pdf?.draw(canvas,cam,visible,neighbors,missing)
+                drawTemplatePaper(canvas,session,cam,visible,paper,style)
                 if(showInk) for(frame in visible) {
                     val ink=session.ink(frame.page) ?: continue
                     if(ink.size==0 && diagram.paths.isEmpty()) continue
@@ -774,8 +787,9 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         }
         if(e.action!=KeyEvent.ACTION_DOWN) return false
         if(heldKey!=null || e.repeatCount>0) return heldKey?.code==e.keyCode
-        if(!::cam.isInitialized || !showInk || exporting || selecting || study.mode!=StudyMode.OFF ||
-            session.access!=null || session.cutting || session.penDown || active>=0 || actionGesture) return false
+        if(!::cam.isInitialized || !showInk || exporting || selecting ||
+            (study.mode!=StudyMode.OFF && study.mode!=StudyMode.SKETCH) ||
+            session.access!=null || session.penDown || active>=0 || actionGesture) return false
         val keys=options.tools
         val action=when(e.keyCode) {
             KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY -> keys.primary
@@ -795,17 +809,49 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         (e.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS && heldKey?.action==PenAction.ERASE)
 
     private fun start(e:MotionEvent,i:Int,stylus:Boolean) {
-        if (session.state.value.error!=null) return
-        val temporary=rubber(e,i)
-        if (session.state.value.loading && (session.pdf==null || brush.erase || temporary)) return
+        val temporary=stylus && rubber(e,i)
+        val erase=brush.erase || temporary
+        val draft=study.mode==StudyMode.SKETCH
         val p=cam.world(e.getX(i),e.getY(i))
-        val handle=brush.ruler && !temporary && shapes.handle(cam,e.getX(i),e.getY(i))
-        if(session.pdf!=null && !handle && visible.none { it.contains(p) }) return
+        val handle=brush.ruler && !erase && shapes.handle(cam,e.getX(i),e.getY(i))
+        val blocked=when {
+            session.access!=null -> "此文档为只读，不能擦除"
+            !showInk -> "批注已隐藏，请先显示批注"
+            draft && !study.showDraft -> "请先显示草稿"
+            !draft && !session.currentLayer.shown -> "当前图层已隐藏"
+            !draft && session.currentLayer.locked -> "当前图层已锁定"
+            session.state.value.error!=null -> "请先解决保存问题，再试一次"
+            session.cutting && !erase -> "正在擦除，请稍后落笔"
+            session.cutting && !session.coveredForCut() -> "已移动到新区域，请等待笔迹加载"
+            session.state.value.loading && !session.cutting && (session.pdf==null || erase) ->
+                "笔迹还在加载，请稍后再试"
+            session.pdf!=null && !handle && visible.none { it.contains(p) } -> "请在页面内落笔"
+            else -> null
+        }
+        if(blocked!=null) {
+            if(erase || session.cutting) {
+                EraserTrace.record { "未开始 $blocked" }
+                onError(blocked)
+            }
+            return
+        }
+        if(erase) {
+            if(brush.lasso) lasso.clear()
+            shapes.clear()
+            textSelection.cancelPointer()
+            EraserTrace.record {
+                val turn=visible.firstOrNull { it.contains(p) }?.paper?.turn ?: 0
+                val r=brush.rubber.radius*density
+                "落笔 ${brush.rubber.mode.label} 临时=$temporary 荧光=${brush.rubber.markersOnly} 草稿=$draft " +
+                    "旋转=${turn*90} 比例=${cam.scale.toFloat()} 半径=${r}px→${(r/cam.scale).toFloat()}"
+            }
+        }
         active=e.getPointerId(i)
         session.penDown=true
         isPen=stylus
         started=e.eventTime
-        eraser=brush.erase || temporary
+        eraser=erase
+        draftContact=draft
         if (!eraser && !selecting && shapes.begin(cam,visible,Dot(e.getX(i).toDouble(),e.getY(i).toDouble()),brush)) {
             shapes.prior?.let {
                 hidden.add(it.id)
@@ -832,7 +878,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
         cursorX=x; cursorY=y
         val target=cam.world(x,y)
         val prev=last ?: target
-        val raw=Dot(target.x,target.y,brush.sense(Nib.pressure(p,isPen,final,last)),
+        // A pen often sends zero pressure on lift. The last sample was already calibrated.
+        val pressure=if(isPen && final && p<=0f && last!=null) prev.pressure
+            else brush.sense(Nib.pressure(p,isPen,final,last))
+        val raw=Dot(target.x,target.y,pressure,
             (time-started).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt())
         val dot=if(eraser) raw else Nib.sample(raw,last,points.getOrNull(points.lastIndex-1),brush.smoothing ?: options.smooth,final)
         if (eraser) {
@@ -844,7 +893,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                 preview.addRect(min(u,x),min(v,y),max(u,x),max(v,y),Path.Direction.CW)
                 if(points.size>1) points.removeAt(1)
             } else preview.lineTo(x,y)
-            if(points.size>4096) {
+            if(points.size>=4096) {
                 cancelStroke()
                 onError("擦除轨迹过长，请分次擦除")
                 return
@@ -852,6 +901,10 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             points.add(dot)
         } else {
             if (last!=null && hypot(prev.x-dot.x,prev.y-dot.y)*cam.scale<.15) return
+            if(brush.pen==Pen.MARKER && brush.straight && points.size==2) {
+                points.removeAt(1)
+                live?.resetTo(points.first())
+            }
             points.add(dot)
             live?.let { it.append(dot,it.tip.sizeAt(points,points.lastIndex,false)) }
             if (points.size==InkCodec.LIMIT) {
@@ -873,10 +926,14 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             overlay.invalidate()
             return
         }
+        val from=max(0,points.size-1)
         for (h in 0 until e.historySize) append(e.getHistoricalX(i,h),e.getHistoricalY(i,h),
             e.getHistoricalPressure(i,h),e.getHistoricalEventTime(h),false)
         append(e.getX(i),e.getY(i),e.getPressure(i),e.eventTime,final)
-        if(!final && !eraser && options.recognize && points.size in 2..4096) {
+        if(!final && eraser && active>=0 && !draftContact && rubber.mode==EraseMode.WHOLE) {
+            previewWhole(points.subList(from,points.size))
+        }
+        if(!final && !eraser && options.recognize && !(brush.pen==Pen.MARKER && brush.straight) && points.size in 2..4096) {
             val prev=still
             if(prev==null || hypot(cursorX-prev.x,cursorY-prev.y)>3*density) {
                 still=Dot(cursorX.toDouble(),cursorY.toDouble())
@@ -885,6 +942,43 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             }
         }
         overlay.invalidate()
+    }
+    private fun erasers(trace:List<Dot>):Map<Int,VectorEraser> {
+        val radius=penRadius/cam.scale
+        if(session.pdf==null) return mapOf(session.page to VectorEraser(rubber,trace,radius))
+        return visible.associate { f->
+            f.page to VectorEraser(rubber,trace.map(f::local),radius,f.local(f.bounds))
+        }
+    }
+
+    // Hide definite whole-stroke hits immediately without saving until UP. Limit
+    // per-event work. Dense paths and ambiguous edges are resolved off Main.
+    private fun previewWhole(trace:List<Dot>) {
+        if(trace.isEmpty()) return
+        var budget=4096
+        for((page,tool) in erasers(trace)) {
+            if(tool.empty) continue
+            val part=if(session.pdf==null) session.space else session.ink(page) ?: continue
+            for(s in part.query(tool.area)) {
+                if(s.id in hidden) continue
+                if(previewed.size>=2000 || budget<=0) return
+                val cost=s.points.size*trace.size
+                if(cost>budget) continue
+                budget-=cost
+                if(!tool.certainHit(s)) continue
+                hidden.add(s.id)
+                previewed.add(page to s)
+                history.dirty(s.bounds,page)
+                base.invalidate()
+            }
+        }
+    }
+    private fun releasePreview(strokes:List<Pair<Int,Stroke>>) {
+        for((page,s) in strokes) {
+            hidden.remove(s.id)
+            history.dirty(s.bounds,page)
+        }
+        if(strokes.isNotEmpty()) base.invalidate()
     }
     private fun collectInk(tip:Tip) {
         if(session.pdf==null) session.draw(Stroke(uid(),tip,points))
@@ -898,28 +992,31 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             return
         }
         if (eraser && points.isNotEmpty()) {
-            val radius=penRadius/cam.scale
-            val tools=if(session.pdf==null) mapOf(0 to VectorEraser(rubber,points,radius))
-                else visible.associate { f -> f.page to VectorEraser(rubber,points.map(f::local),radius) }
-            session.cut(tools,onError)
+            val tools=erasers(points)
+            if(tools.values.all { it.empty }) onError("请圈出要擦除的区域")
+            else if(draftContact) study.cut(tools)
+            else {
+                val waiting=previewed
+                previewed=mutableListOf()
+                session.cut(tools,onError) { releasePreview(waiting) }
+            }
         }
         else if(points.isNotEmpty()) {
             collectInk(requireNotNull(live).tip)
             if(fragments.isNotEmpty()) session.drawPdf(fragments.toList())
         }
-        hidden.clear()
         cancelStroke()
     }
     private fun cancelStroke() {
         if (active<0) return
         timer.removeCallbacks(recognize)
         still=null
-        shapes.cancel()
-        if (hidden.isNotEmpty()) {
-            hidden.clear()
-            history.dirty(null)
-            base.invalidate()
+        shapes.prior?.let {
+            if(hidden.remove(it.id)) { history.dirty(it.bounds);base.invalidate() }
         }
+        shapes.cancel()
+        releasePreview(previewed)
+        previewed.clear()
         session.penDown=false
         fragments.clear()
         active=-1
@@ -993,14 +1090,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
     private fun handleTouch(e:MotionEvent):Boolean {
         performance?.event(e)
         if (!::cam.isInitialized) return true
-        if(session.cutting) { taps.cancel();return true }
         if(exporting) { taps.cancel();textSelection.cancelPointer(); exportTouch(e); return true }
-        if(study.mode!=StudyMode.OFF) {
-            if(e.actionMasked==MotionEvent.ACTION_DOWN) { onActive();parent?.requestDisallowInterceptTouchEvent(true) }
-            if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)
-                parent?.requestDisallowInterceptTouchEvent(false)
-            return study.touch(e,cam,visible,brush,::snapshot)
-        }
         if(e.actionMasked==MotionEvent.ACTION_DOWN) {
             session.interruptSeek()
             if(active>=0) cancelStroke()
@@ -1032,9 +1122,20 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL) actionGesture=false
             return true
         }
+        val eraseInput=if(active>=0) eraser else !selecting && (brush.erase || (stylus && rubber(e,i)))
+        if(eraseInput) EraserTrace.record {
+            "事件=${MotionEvent.actionToString(e.actionMasked)} 工具=$tool 历史=${e.historySize} " +
+                "可见=${showInk && session.currentLayer.shown} 锁定=${session.currentLayer.locked}"
+        }
+        if(study.mode!=StudyMode.OFF && !(study.mode==StudyMode.SKETCH && eraseInput)) {
+            if(e.actionMasked==MotionEvent.ACTION_DOWN) { onActive();parent?.requestDisallowInterceptTouchEvent(true) }
+            if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)
+                parent?.requestDisallowInterceptTouchEvent(false)
+            return study.touch(e,cam,visible,brush,::snapshot)
+        }
         val cancelled=e.actionMasked==MotionEvent.ACTION_CANCEL ||
             (Build.VERSION.SDK_INT>=33 && e.flags and MotionEvent.FLAG_CANCELED!=0)
-        if(!stylus && e.actionMasked==MotionEvent.ACTION_DOWN && lastPen!=0L &&
+        if(options.tools.palm && !stylus && e.actionMasked==MotionEvent.ACTION_DOWN && lastPen!=0L &&
             e.eventTime-lastPen in 0L..250L) {
             taps.cancel()
             ignoreUntilUp=true
@@ -1074,7 +1175,7 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
             val eligible=session.access==null && (brush.hand || (!stylus && !options.finger && tool==MotionEvent.TOOL_TYPE_FINGER))
             if(textSelection.touch(e,cam,visible,eligible)) { pan=false;return true }
         }
-        if (brush.lasso && !selecting && showInk && session.currentLayer.editable) {
+        if (!eraseInput && brush.lasso && !selecting && showInk && session.currentLayer.editable) {
             if (e.actionMasked==MotionEvent.ACTION_DOWN) {
                 onActive()
                 pan=false
@@ -1106,21 +1207,29 @@ class SheetView(context:Context,private val session:Session) : FrameLayout(conte
                     parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
-        } else if (objectTouch(e,stylus)) return true
+        } else if(!eraseInput && objectTouch(e,stylus)) return true
+        if(eraseInput && e.actionMasked==MotionEvent.ACTION_DOWN) {
+            onActive()
+            if(!fingerHint && tool==MotionEvent.TOOL_TYPE_FINGER && !options.finger) {
+                fingerHint=true
+                onError("手指当前用于移动。请用笔擦除，或在输入设置中开启手指书写")
+            }
+        }
         when(e.actionMasked) {
             MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked==MotionEvent.ACTION_DOWN) {
                     ignoreUntilUp=false; pan=false; cancelStroke()
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                if (stylus && !brush.lasso && !brush.hand && showInk && session.currentLayer.editable) {
+                if (stylus && (eraseInput || (!brush.lasso && !brush.hand && showInk && session.currentLayer.editable))) {
                     cancelStroke(); pan=false; ignoreUntilUp=true
                     start(e,i,true)
                 } else if (!ignoreUntilUp && !(active>=0 && isPen)) {
-                    if (lastPen!=0L && e.eventTime-lastPen in 0L..250L && !stylus) { ignoreUntilUp=true; return true }
+                    if (options.tools.palm && lastPen!=0L && e.eventTime-lastPen in 0L..250L && !stylus) { ignoreUntilUp=true; return true }
                     if (!stylus && tool!=MotionEvent.TOOL_TYPE_FINGER && tool!=MotionEvent.TOOL_TYPE_MOUSE) return true
                     if (e.pointerCount>1) { cancelStroke(); navigation(e,false) }
-                    else if (showInk && session.currentLayer.editable && !brush.lasso && !brush.hand && (options.finger || tool==MotionEvent.TOOL_TYPE_MOUSE))
+                    else if ((eraseInput || (showInk && session.currentLayer.editable && !brush.lasso && !brush.hand)) &&
+                        (options.finger || tool==MotionEvent.TOOL_TYPE_MOUSE))
                         start(e,i,false)
                     else navigation(e,false)
                 }

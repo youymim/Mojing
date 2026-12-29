@@ -431,58 +431,103 @@ class Session(
     internal var cutting=false
         private set
 
-    /** The input snapshot is immutable. Submit one ordered edit, including any fully
-     * deleted strokes after the paired old/new IDs, across all visible PDF pages. */
-    internal fun cut(tools:Map<Int,VectorEraser>,failure:(String)->Unit) {
-        if(closed || cutting || state.value.loading || state.value.error!=null || !currentLayer.editable) return
-        val layer=currentLayer.id
-        val inputs=tools.mapNotNull { (n,tool) ->
-            val part=if(pdf==null) space else spaces[n] ?: return@mapNotNull null
-            val strokes=part.query(tool.area)
-            if(strokes.isEmpty()) null else Triple(n,tool,strokes)
+    internal fun coveredForCut():Boolean {
+        if(pdf!=null) return requested.all { (n,b)->windows[n]?.contains(b)==true }
+        return wanted?.let { window?.contains(it) } ?: true
+    }
+
+    private class Sweep(val tools:Map<Int,VectorEraser>,val layer:String,
+                        val failure:(String)->Unit,val done:()->Unit)
+    private val sweeps=ArrayDeque<Sweep>()
+
+    /** Query each contact only after publishing its predecessor. Two local cuts may
+     * replace the same stroke twice. Both revisions must be undoable independently. */
+    internal fun cut(tools:Map<Int,VectorEraser>,failure:(String)->Unit,done:()->Unit={}) {
+        val reason=when {
+            closed || state.value.error!=null -> "请先解决保存问题"
+            state.value.loading && !cutting -> "笔迹还在加载，请稍后再试"
+            access!=null -> "只读文档不能擦除"
+            !currentLayer.editable -> "请先显示并解锁当前图层"
+            sweeps.size>=32 -> "正在处理多次擦除，请稍后再试"
+            else -> null
         }
-        if(inputs.isEmpty()) return
+        if(reason!=null) { done();failure(reason);return }
+        sweeps.addLast(Sweep(tools,currentLayer.id,failure,done))
+        if(cutting) return
         cutting=true
         state.value=state.value.copy(loading=true)
         scope.launch {
             try {
-                val changes=withContext(Dispatchers.Default) {
-                    val all=mutableListOf<Cut>()
-                    var bytes=0L
-                    for((n,tool,strokes) in inputs) {
-                        val pageCuts=tool.apply(n,strokes)
-                        bytes+=pageCuts.sumOf { it.after?.let(InkCodec::length)?.toLong() ?: 0L }
-                        require(all.size+pageCuts.size<=2000 && bytes<=32L*1024*1024) {
-                            "擦除范围过大，请分次操作"
-                        }
-                        all.addAll(pageCuts)
-                    }
-                    all.sortedBy { it.after==null }
+                while(sweeps.isNotEmpty() && !closed) {
+                    val next=sweeps.removeFirst()
+                    try { applyCut(next) }
+                    catch(e:CancellationException) { throw e }
+                    catch(e:Exception) {
+                        EraserTrace.record { "擦除未提交" }
+                        next.failure("未擦除。"+e.shortReason())
+                    } finally { next.done() }
                 }
-                if(changes.isEmpty() || currentLayer.id!=layer || !currentLayer.editable) return@launch
-                val kept=changes.filter { it.after!=null }
-                val originals=changes.joinToString(",") { it.before.id }
-                val op=Edit(token=uid(),doc=doc.id,page=changes.first().page,layer=layer,
-                    ids=if(kept.isEmpty()) originals else kept.joinToString(",") { it.after!!.id },
-                    draw=kept.isNotEmpty(),cut=kept.isNotEmpty(),priorIds=if(kept.isEmpty()) "" else originals)
-                if(pdf!=null) revision++
-                for(c in changes) {
-                    val part=if(pdf==null) space else spaces.getValue(c.page)
-                    if(c.after==null) part.remove(c.before.id) else part.replace(c.before.id,c.after)
-                    dirty(c.page,c.dirty)
-                }
-                queueDraw(op,pdf!=null) {
-                    kept.map { c->requireNotNull(c.after).row(op.doc,c.page,layer) }
-                }
-                state.value=state.value.copy(undo=true,redo=false)
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { failure("未擦除。"+e.shortReason()) }
-            finally {
+            } finally {
+                while(sweeps.isNotEmpty()) sweeps.removeFirst().done()
                 cutting=false
                 state.value=state.value.copy(loading=false)
                 if(pdf!=null) requestPdf(requested) else wanted?.let { request(it) }
             }
         }
+    }
+    private suspend fun applyCut(sweep:Sweep) {
+        val layer=sweep.layer
+        check(currentLayer.id==layer && currentLayer.editable) { "当前图层已变化，请重试" }
+        val inputs=sweep.tools.mapNotNull { (n,tool) ->
+            if(tool.empty) return@mapNotNull null
+            val part=if(pdf==null) space else spaces[n] ?: return@mapNotNull null
+            val strokes=part.query(tool.area)
+            if(strokes.isEmpty()) null else Triple(n,tool,strokes)
+        }
+        val changes=if(inputs.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            val all=mutableListOf<Cut>()
+            var bytes=0L
+            for((n,tool,strokes) in inputs) {
+                val pageCuts=tool.apply(n,strokes)
+                bytes+=pageCuts.sumOf { it.after?.let(InkCodec::length)?.toLong() ?: 0L }
+                require(all.size+pageCuts.size<=2000 && bytes<=32L*1024*1024) {
+                    "擦除范围过大，请分次操作"
+                }
+                all.addAll(pageCuts)
+            }
+            // recordGroup pairs replacement IDs with originals before full removals.
+            all.sortedBy { it.after==null }
+        }
+        if(closed) return
+        EraserTrace.record { "候选 ${inputs.sumOf { it.third.size }} 命中 ${changes.size} 保留片段 ${changes.count { it.after!=null }}" }
+        if(changes.isEmpty()) {
+            when {
+                inputs.any { (_,_,rows)->rows.any { it.item.locked } } -> sweep.failure("对象已锁定，请先解锁")
+                inputs.any { (_,tool,rows)->tool.markersOnly && rows.none { it.tip.pen==Pen.MARKER } } ->
+                    sweep.failure("已开启只擦荧光笔，可在橡皮设置中关闭")
+                pdf==null && inputs.isEmpty() && sweep.tools.values.any { tool->
+                    !tool.empty && (below.query(tool.area).isNotEmpty() || above.query(tool.area).isNotEmpty())
+                } -> sweep.failure("橡皮仅作用于当前图层，请先切换图层")
+            }
+            return
+        }
+        check(currentLayer.id==layer && currentLayer.editable) { "当前图层已变化，请重试" }
+        val kept=changes.filter { it.after!=null }
+        val originals=changes.joinToString(",") { it.before.id }
+        val op=Edit(token=uid(),doc=doc.id,page=changes.first().page,layer=layer,
+            ids=if(kept.isEmpty()) originals else kept.joinToString(",") { it.after!!.id },
+            draw=kept.isNotEmpty(),cut=kept.isNotEmpty(),priorIds=if(kept.isEmpty()) "" else originals)
+        if(pdf!=null) revision++
+        for(c in changes) {
+            val part=if(pdf==null) space else spaces.getValue(c.page)
+            if(c.after==null) part.remove(c.before.id) else part.replace(c.before.id,c.after)
+            dirty(c.page,c.dirty)
+        }
+        queueDraw(op,pdf!=null) {
+            kept.map { c->requireNotNull(c.after).row(op.doc,c.page,layer) }
+        }
+        state.value=state.value.copy(undo=true,redo=false)
+        EraserTrace.record { "已提交保存队列" }
     }
     fun erase(ids:Set<String>) {
         if (ids.isEmpty() || !currentLayer.editable) return
