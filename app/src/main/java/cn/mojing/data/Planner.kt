@@ -53,6 +53,25 @@ internal class Planner(private val ctx:Context) {
         val a=JSONArray(p[pastKey] ?: "[]")
         List(a.length()) { ClockRun.read(a.getJSONArray(it)) }
     }
+    suspend fun forget(docs:Set<String>,questions:Set<String>) {
+        fun ClockRun.removed()=doc in docs || question in questions
+        store.edit { p->
+            p[planKey]?.let {
+                val plan=Plan.read(it)
+                p[planKey]=plan.copy(ids=plan.ids.filterNot(questions::contains)).json()
+            }
+            if(p[timeKey]?.let { ClockRun.read(JSONArray(it)).removed() }==true) p.remove(timeKey)
+            p[pastKey]?.let {
+                val old=JSONArray(it)
+                val kept=JSONArray()
+                repeat(old.length()) { n->
+                    val row=old.getJSONArray(n)
+                    if(!ClockRun.read(row).removed()) kept.put(row)
+                }
+                p[pastKey]=kept.toString()
+            }
+        }
+    }
     suspend fun save(plan:Plan) { store.edit { it[planKey]=plan.json() } }
     suspend fun change(before:ClockRun?,next:ClockRun?) {
         store.edit { p->

@@ -39,6 +39,10 @@ internal class Voice(private val ctx:Context,private val db:Catalog,private val 
     private fun interrupt(reason:String) {
         if(job?.isActive==true) { message.value=reason;stop() }
     }
+    suspend fun stopAndJoin() {
+        stop()
+        job?.join()
+    }
     fun stop(pause:Boolean=false) {
         if(job?.isActive==true) finishing.value=true
         keep=false

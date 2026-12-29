@@ -22,7 +22,8 @@ data class Document(
     val template:Int?=null,val cover:Int?=null
 )
 @Entity(tableName="folders")
-data class Folder(@PrimaryKey val id: String = uid(), val name: String, val parent: String? = null)
+data class Folder(@PrimaryKey val id: String = uid(), val name: String, val parent: String? = null,
+                  @ColumnInfo(defaultValue="0") val trash:Boolean=false)
 @Entity(tableName="tags", indices=[Index(value=["name"], unique=true)])
 data class Tag(@PrimaryKey val id: String = uid(), val name: String)
 @Entity(tableName="document_tags", primaryKeys=["doc","tag"])
@@ -78,7 +79,7 @@ data class AnnotationRow(val id:String,val page:Int,@Embedded val area:Box,val k
         else->null
     }
     val label get()=style?.label ?: if(kind.startsWith("05")) CardKind.entries[kind.takeLast(2).toInt(16)].label else if(kind.startsWith("04")) "图形"
-        else if(kind=="0103" || kind=="0303") "荧光笔" else "手写"
+        else if(kind=="0103" || kind=="0303" || kind=="0603") "荧光笔" else "手写"
     val color get()=rgb.toInt(16) or 0xff000000.toInt()
 }
 
@@ -220,6 +221,8 @@ abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
         }
         putLayers(stack)
     }
+    @Query("SELECT EXISTS(SELECT 1 FROM pending_purge)")
+    abstract fun pendingCleanup():Flow<Boolean>
     @Query("SELECT * FROM documents ORDER BY pinned DESC, access DESC") abstract fun documents(): Flow<List<Document>>
     @Query("SELECT * FROM folders ORDER BY name") abstract fun folders(): Flow<List<Folder>>
     @Query("SELECT * FROM tags ORDER BY name") abstract fun tags(): Flow<List<Tag>>
@@ -508,8 +511,8 @@ abstract class Catalog : Boards, Network, StudyAccess, TextAccess {
 
 @Database(entities=[Document::class,Folder::class,Tag::class,Membership::class,CameraRow::class,
     InkRow::class,Edit::class,Pairing::class,Excerpt::class,Layer::class,Bookmark::class,ReaderSettings::class,PdfMark::class,BoardStyle::class,NamedArea::class,
-    Reference::class,Topic::class,PageRow::class,StudyItem::class,TextBlock::class],version=15,exportSchema=true,
-    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13),AutoMigration(from=13,to=14),AutoMigration(from=14,to=15)])
+    Reference::class,Topic::class,PageRow::class,StudyItem::class,TextBlock::class,PendingPurge::class],version=16,exportSchema=true,
+    autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3),AutoMigration(from=4,to=5),AutoMigration(from=5,to=6),AutoMigration(from=6,to=7),AutoMigration(from=7,to=8),AutoMigration(from=9,to=10),AutoMigration(from=10,to=11),AutoMigration(from=11,to=12),AutoMigration(from=12,to=13),AutoMigration(from=13,to=14),AutoMigration(from=14,to=15),AutoMigration(from=15,to=16)])
 abstract class Library: RoomDatabase() {
     abstract fun catalog(): Catalog
     abstract fun relations():Relations
@@ -530,6 +533,7 @@ abstract class Library: RoomDatabase() {
             Room.databaseBuilder(context.applicationContext,Library::class.java,name)
                 .openHelperFactory(PreserveDatabase)
                 .addCallback(InvalidateText)
+                .addCallback(TrashGuards)
                 .addMigrations(addLayers,mixedMigration)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build()
     }

@@ -1,4 +1,4 @@
-"""Compare the graph search queries on Room's v15 table without reading any user data."""
+"""Compare the graph search queries on Room's v16 table without reading any user data."""
 from pathlib import Path
 import json
 import sqlite3
@@ -6,7 +6,7 @@ from time import perf_counter
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = ROOT / "app/schemas/cn.mojing.data.Library/15.json"
+SCHEMA = ROOT / "app/schemas/cn.mojing.data.Library/16.json"
 SOURCE = ROOT / "app/src/main/java/cn/mojing/data/Network.kt"
 
 

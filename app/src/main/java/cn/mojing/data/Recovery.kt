@@ -88,7 +88,31 @@ internal class StrokeJournal(context:Context) {
         count
     }
     private class InvalidStroke:IOException("待保存笔迹校验失败，已保留文件")
+    private class Pending(val op:Edit,val rows:List<InkRow>,val track:String,val ms:Long,val elapsed:Long)
+
+    /** A failed save may be the last owner of an image even when no layer is currently visible. */
+    fun pendingCards(visit:(String,cn.mojing.core.Card)->Unit) {
+        if(!dir.exists()) return
+        for(file in checkNotNull(dir.listFiles()).filter { it.extension=="stroke" }) {
+            val data=try { read(file) }
+            catch(_:InvalidStroke) { continue }
+            catch(_:EOFException) { continue }
+            catch(_:UTFDataFormatException) { continue }
+            catch(_:IllegalArgumentException) { continue }
+            data.rows.forEach { row-> row.stroke().card?.let { visit(data.op.doc,it) } }
+        }
+    }
     private suspend fun restoreStroke(db:Catalog,file:File) {
+        val saved=read(file)
+        val op=saved.op
+        val d=requireNotNull(db.find(op.doc)) { "待保存笔迹的文档不存在" }
+        if(d.kind!=Kind.PDF) {
+            val layers=db.layers(op.doc)
+            require(op.layer=="base" || layers.any { it.id==op.layer }) { "待恢复图层尚未提交" }
+        }
+        db.recordInk(op,saved.rows,d.kind==Kind.PDF,saved.track,saved.ms,saved.elapsed)
+    }
+    private fun read(file:File):Pending {
         val digest=MessageDigest.getInstance("SHA-256")
         DataInputStream(DigestInputStream(file.inputStream().buffered(),digest)).use { input->
             val format=input.readUTF()
@@ -121,15 +145,10 @@ internal class StrokeJournal(context:Context) {
             val expected=digest.digest()
             val actual=ByteArray(32).also { input.readFully(it) }
             if(input.read()!=-1 || !MessageDigest.isEqual(expected,actual)) throw InvalidStroke()
-            val d=requireNotNull(db.find(doc)) { "待保存笔迹的文档不存在" }
             val op=Edit(token=token,doc=doc,page=page ?: rows.first().page,draw=draw,cut=cut,
                 ids=if(draw) rows.joinToString(",") { it.id } else originals,
                 priorIds=if(draw) originals else "",layer=layer,time=at)
-            if(d.kind!=Kind.PDF) {
-                val layers=db.layers(doc)
-                require(layer=="base" || layers.any { it.id==layer }) { "待恢复图层尚未提交" }
-            }
-            db.recordInk(op,rows,d.kind==Kind.PDF,track,ms,elapsed)
+            return Pending(op,rows,track,ms,elapsed)
         }
     }
 }

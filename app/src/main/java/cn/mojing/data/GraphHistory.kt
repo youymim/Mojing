@@ -6,13 +6,19 @@ import kotlinx.coroutines.flow.first
 
 /** Undo semantic edits separately from the per-page pen history. */
 class GraphHistory(private val db:Catalog,private val scope:CoroutineScope) {
-    private class Change(val apply:suspend (Boolean)->Unit)
+    private class Change(val docs:Set<String>,val apply:suspend (Boolean)->Unit)
     private val undo=ArrayDeque<Change>()
     private val redo=ArrayDeque<Change>()
     val busy=MutableStateFlow(false)
     val available=MutableStateFlow(false to false)
     val error=MutableStateFlow<String?>(null)
 
+    internal fun forget(docs:Set<String>) {
+        check(!busy.value)
+        undo.removeAll { it.docs.any(docs::contains) }
+        redo.removeAll { it.docs.any(docs::contains) }
+        available.value=undo.isNotEmpty() to redo.isNotEmpty()
+    }
     private fun perform(block:suspend ()->Unit) {
         if(busy.value) return
         busy.value=true
@@ -40,7 +46,8 @@ class GraphHistory(private val db:Catalog,private val scope:CoroutineScope) {
         source.removeLast()
         (if(back) redo else undo).add(change)
     }
-    fun edge(before:Reference?,after:Reference?)=add(Change { forward->
+    fun edge(before:Reference?,after:Reference?)=add(Change(
+        listOfNotNull(before,after).flatMap { listOf(it.start.doc,it.end.doc) }.toSet()) { forward->
         val target=if(forward) after else before
         val old=if(forward) before else after
         when {
@@ -49,7 +56,7 @@ class GraphHistory(private val db:Catalog,private val scope:CoroutineScope) {
             else->db.updateReference(target)
         }
     })
-    fun tree(doc:String,before:List<Topic>,after:List<Topic>)=add(Change { forward->
+    fun tree(doc:String,before:List<Topic>,after:List<Topic>)=add(Change(setOf(doc)) { forward->
         withContext(Dispatchers.IO) {
             require(db.topics(doc).first()==if(forward) before else after) { "导图已更新，请按当前内容重试" }
             db.replaceTopics(doc,if(forward) after else before)

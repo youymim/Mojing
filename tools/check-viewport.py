@@ -10,7 +10,7 @@ from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "app/src/main/java/cn/mojing/data/Library.kt"
-SCHEMA = ROOT / "app/schemas/cn.mojing.data.Library/15.json"
+SCHEMA = ROOT / "app/schemas/cn.mojing.data.Library/16.json"
 OLD = """SELECT * FROM strokes WHERE doc=:doc AND page=:page AND layer=:layer AND visible=1
          AND r>=:l AND l<=:r AND b>=:t AND t<=:b ORDER BY zIndex,rowid LIMIT 32 OFFSET :offset"""
 

@@ -23,7 +23,9 @@ internal class LibraryBatch(private val context:Context,private val lib:Library)
         var next=id
         while(next!=null) {
             require(visited.add(next)) { "目录存在循环" }
-            next=requireNotNull(dao.directory(next)) { "目录已不存在" }.parent
+            val folder=requireNotNull(dao.directory(next)) { "目录已不存在" }
+            require(!folder.trash) { "请先恢复所在文件夹" }
+            next=folder.parent
         }
     }
 
