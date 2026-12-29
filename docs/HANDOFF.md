@@ -1,16 +1,14 @@
 # 墨境｜开发交接与下一步
 
-## 1.4.7 · 修复构建后重新申请签名
+## 1.4.7 · 原版签名测试版已发布
 
-第一次原版运行 52333635491 在应用测试失败，签名跳过。主机运行 52333588764 另遇 Robolectric 下载异常。仅调整构建与测试工具，沿用版本码 32，保留历史 APK 和全部测试。以修复后的 main 提交重新发起 Mojing Original，交付运行链接即暂停。收到所有者审批完成并通知继续后，再核实运行、提交、证书和升级路径。审批规则、原版工作流及未完成项均保留。
+[下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
 
-## 1.4.7 统一推送与审批交接
+应用提交 737d457，签名及标签 [v1.4.7](https://github.com/youymim/Mojing/releases/tag/v1.4.7) 对应 [51f6c73](https://github.com/youymim/Mojing/commit/51f6c73649b49012a97aa504c76fce79def66276)。首次构建测试失败，修复测试隔离和依赖下载后，[主机回归](https://github.com/youymim/Mojing/actions/runs/52336463550)、[本人审批与原版签名](https://github.com/youymim/Mojing/actions/runs/52336501955)、[发布前检查与草稿](https://github.com/youymim/Mojing/actions/runs/52414534147)均通过。公开文件已回读，详见[验证记录](验证记录.md#原版签名测试版发布核验)。
 
-所有者同意按现有功能推送 0.15.0 至 1.4.7，见[未完成项](ROADMAP_STATUS.md)。应用提交 737d457 后仅补交接文档。Mojing Original 以推送后的 main 完整提交为准，申请签名后给出运行链接并暂停。由 youymim 审批，收到继续指示后再核对运行提交、验签、版本递增和升级路径。保留历史下载。正式发布前，已发布原版仍为 0.14.0。
-
-## 1.4.7 本地交接
-
-从 a290ce3 继续知识图谱搜索。平板保持隔离测试版 1.4.6，用户在该版本确认可用焦点笔 Pro 悬停打开快捷盘并切换橡皮。1.4.7 仅主机验证。见[验证记录](验证记录.md)、[性能基线](性能基线.md)与[持续清单](ROADMAP_STATUS.md)。禁止用调试包覆盖原版。全部功能完成后再统一推送，等待远端构建时暂停，签名由所有者审批。
+- 下一次从 main 继续，版本码至少 33。交付脚本已固定 [1.4.7 下载提交](https://github.com/youymim/Mojing/commit/e1f67f04bcf2d0dcc5b7fc640639140f212a8fca) 和 APK 摘要。保留历史安装包、发布和标签。仓库同级 Mojing-apk 保留 17 份本地调试 APK，另存原版签名 APK、源码 ZIP 和校验清单。调试包不能用于原版升级。
+- 原版 0.8.0（8）和 0.14.0（15）到 1.4.7（32）的静态预检通过。平板原版仍为 0.8.0，隔离版最高测到 1.4.6。用户在隔离版确认悬停打开快捷盘并切换橡皮。未在用户原版上验证升级或迁移。
+- [已知限制和暂缓验收](ROADMAP_STATUS.md)按使用反馈跟进。原版签名仍由所有者本人审批。以下保留各版当时的交接记录。
 
 ## 1.4.6 本地交接
 

@@ -4,7 +4,13 @@
 
 **仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-**原版候选 1.4.7（32）** · [构建与测试修复](docs/验证记录.md) · [已知限制和暂缓验收项](docs/ROADMAP_STATUS.md) · 优化大型知识图谱的引用搜索与节点解析。焦点笔 Pro 实测和内存对照见[验证记录](docs/验证记录.md)。
+**[原版签名测试版 1.4.7（32）](https://github.com/youymim/Mojing/releases/tag/v1.4.7)** · 优化大型知识图谱搜索与密集画布预读，新增可选的手写笔悬停快捷盘。[验证记录](docs/验证记录.md) · [已知限制和暂缓验收项](docs/ROADMAP_STATUS.md)
+
+[下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
+
+升级前请在设置中「备份资料库」，将副本保存到应用外。请勿卸载旧版或清除数据。原版 0.8.0 与 0.14.0 均通过升级预检，平板实机迁移待验。
+
+### 历史版本
 
 **历史开发版 1.4.6（31）** · 减少密集画布移屏时的屏外笔迹预读，保留悬停快捷盘。[实测与限制](docs/验证记录.md)。
 
@@ -36,11 +42,11 @@
 
 **0.16.0 工具栏** · 点编辑器顶部的星标管理常用笔、工具栏和按键。可以拖动悬浮栏、切换左右手、设置笔尾与侧键，或用旁边的快捷盘选笔。预设和布局仅保存在本机。
 
-**0.15.0 页面工具** · 编辑器底栏的阅读菜单可选单页、双页或封面单列。「页面管理」支持插页、复制、拖动排序、旋转、移除与恢复。可逐页检测白边，也可以输入负边距增加书写空间。资料库的「导出批注 PDF」可选合并或可编辑模式。见[操作与备份说明](docs/联动与备份.md)。尚未申请原版签名，下方链接仍指向原版 0.14.0。
+**0.15.0 页面工具** · 编辑器底栏的阅读菜单可选单页、双页或封面单列。「页面管理」支持插页、复制、拖动排序、旋转、移除与恢复。可逐页检测白边，也可以输入负边距增加书写空间。资料库的「导出批注 PDF」可选合并或可编辑模式。见[操作与备份说明](docs/联动与备份.md)。该版本的功能已合入 1.4.7。
 
 [下载原版 0.14.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.14.0.apk) · [0.14.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/fbddc604959049fe18cfb6e07c341dada9c59347.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.14.0)
 
-**0.14.0 原版测试版** · 版本码 15 · [画布导航与对象互链](#当前功能) · [验签与升级记录](docs/验证记录.md#互链版发布核验)
+**0.14.0 历史测试版** · 版本码 15 · [画布导航与对象互链](#当前功能) · [验签与升级记录](docs/验证记录.md#互链版发布核验)
 
 APK SHA-256 为 `dea4c95d7837919281e31252a3a129ce449d35104e6c72a542c70a7ea2442ba8`。
 
@@ -92,7 +98,7 @@ APK SHA-256 为 `788ac7bbd744c1d0fbb1cbeda06d010e56828a394724d8b4730187c28da27ce
 
 ## 下载安装
 
-1. 下载上方原版签名 APK（`cn.mojing`），在平板上打开安装。原版 0.12.0 → 0.14.0 已在[隔离 Android 10 模拟器](docs/验证记录.md#互链版发布核验)完成覆盖安装，强停重开后测试画布的笔迹、书签、视口和编辑记录保持一致。小米真机升级待验证。升级前请在设置中「备份资料库」，将备份复制到应用外。
+1. 先备份并保留应用外副本，再从平板打开 [1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk)（`cn.mojing`）覆盖安装。首次打开后核对资料库、笔迹和附件。若提示签名冲突，保留旧安装和数据，先核对包名与签名。
 2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。原版从 0.6.0 开始支持画布选区导出。
 3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，在原版恢复副本并核对。请勿降级或清空数据。
 

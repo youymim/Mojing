@@ -1,8 +1,10 @@
 # 墨境 · 新对话从这里开始
 
-**1.4.7 构建交接** · 首次签名构建因测试失败而停止。重新构建时使用[修复后的测试环境](DEVELOPMENT.md)，版本码不变。所有者接受[现有功能限制](ROADMAP_STATUS.md)，暂缓余下测试。[签名与发布交接](HANDOFF.md)以本轮统一推送为准。历史段落保留开发时的记录。
+**[1.4.7 原版签名测试版](https://github.com/youymim/Mojing/releases/tag/v1.4.7)（32）已发布** · 从 [51f6c73](https://github.com/youymim/Mojing/commit/51f6c73649b49012a97aa504c76fce79def66276) 之后的 main 继续，下一版版本码至少 33。先看[进度](PROJECT_STATUS.md)、[签名与发布交接](HANDOFF.md)及[已知限制](ROADMAP_STATUS.md)。保留平板原版与隔离测试版，后续按实际使用反馈处理。
 
-**本地开发 1.4.7（32）** · 先看[进度](PROJECT_STATUS.md)、[历版复核](ROADMAP_STATUS.md)和[验证记录](验证记录.md)。平板的隔离安装为 1.4.6。
+[下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
+
+以下保留历史开发记录。
 
 **历史开发 1.4.6（31）** · 先看[当前进度](PROJECT_STATUS.md)、[内存与等待](性能基线.md)及[现场验证](验证记录.md)。
 
@@ -44,7 +46,7 @@
 
 [首次云端签名成功](https://github.com/youymim/Mojing/actions/runs/50274491565)（d5df9e6，原版 0.6.0，versionCode 6）。构建、本人审批、签名、原版证书校验和上传均通过。[原版 0.7.0 签名成功](https://github.com/youymim/Mojing/actions/runs/50277267218)（203750b，versionCode 7），已核对 0.5.0、0.6.0 原版签名与版本递增。该版已由 0.8.0 接续。无需重复配置或传密钥。真机覆盖与数据迁移仍待验证。工作流只手动触发，勾选签名之前先确认 mojing-original 环境已配置。禁止自动批准或降低保护要求。
 
-## 0.14.0 接手入口
+## 0.14.0 历史交接
 
 [下载原版 0.14.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.14.0.apk) · [0.14.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/fbddc604959049fe18cfb6e07c341dada9c59347.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.14.0)
 

@@ -1,5 +1,9 @@
 # 从新环境开始开发
 
+## 1.4.7 · 发布基线
+
+原版签名测试版为 [1.4.7（32）](https://github.com/youymim/Mojing/releases/tag/v1.4.7)，下一版版本码至少 33。tools/delivery.py 固定使用[下载提交](https://github.com/youymim/Mojing/tree/e1f67f04bcf2d0dcc5b7fc640639140f212a8fca)的签名包作对照。发布后同步更新 PREVIOUS、PREVIOUS_SHA 和 DOWNLOADS，保留历史包。见[验签与升级范围](验证记录.md#原版签名测试版发布核验)。
+
 ## 1.4.7 · GitHub 测试环境修复
 
 应用 JVM 测试按测试类隔离进程，最多并发两个。不要在本机额外覆盖 forkEvery。复现界面组合时，在仓库根运行以下命令。
@@ -92,7 +96,7 @@ python tools/check-reading.py
 
 ## 0.14.0 合并回归
 
-0.14.0（15）为当前原版升级基线。签名、产物回读和覆盖安装结果见[发布核验](验证记录.md#互链版发布核验)。
+0.14.0（15）为当时的原版升级基线。签名、产物回读和覆盖安装结果见[发布核验](验证记录.md#互链版发布核验)。
 
 按 0.12.0 → 0.14.0 跳版验证，保留 Room 9、10、11 的 schema。定向运行 `./gradlew :app:testDebugUnitTest --tests '*NetworkTest' --tests '*ActivitySmokeTest' --tests '*ProcessRecoveryTest' --tests '*MigrationTest' --tests '*ArchiveTest'`。再跑 `./build.sh full`。检查 app/build/verification 下的 board-map.png、board-diagram.png、diagram.png 与 diagram.pdf。设备回归只用隔离空白模拟器。
 

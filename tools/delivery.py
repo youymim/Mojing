@@ -12,9 +12,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "youymim/Mojing"
-PREVIOUS = "0.14.0"
-PREVIOUS_SHA = "dea4c95d7837919281e31252a3a129ce449d35104e6c72a542c70a7ea2442ba8"
-DOWNLOADS = "de81ca36bdd36359ae21b31a425b3c491ddd59fd"
+PREVIOUS = "1.4.7"
+PREVIOUS_SHA = "a1e92f3797c7e9b7c1ee356c3d6ff64ce5b8152b2c54806e0c8411f0ce0c5c03"
+DOWNLOADS = "e1f67f04bcf2d0dcc5b7fc640639140f212a8fca"
 
 
 def require(cond, why):
@@ -110,6 +110,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     opts = parser.parse_args()
     current, code = version()
+    if not opts.run and current == PREVIOUS:
+        print(f"{current} 已发布，暂无待发布版本。")
+        sys.exit(0)
     log = notes((ROOT/"docs/更新日志.md").read_text(encoding="utf8"), current)
     if opts.run:
         require(opts.output, "缺少输出目录")
