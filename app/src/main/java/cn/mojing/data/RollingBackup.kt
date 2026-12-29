@@ -86,6 +86,27 @@ internal class RollingBackup(private val dir:File,private val archive:Archive,pr
         }
     }
     suspend fun points()=withContext(Dispatchers.IO) { folder.files().keys.filter { pattern.matches(it) }.sortedDescending() }
+    // Only a separately confirmed recovery point belonging to this backup directory.
+    suspend fun removePoint(name:String,owner:String)=withContext(Dispatchers.IO) {
+        require(owner.matches(Regex("[a-f0-9]{32}")) && pattern.matchEntire(name)?.groupValues?.get(1)==owner)
+        val files=folder.files()
+        val target=requireNotNull(files[name]) { "备份已不存在" }
+        require(files.values.count { it==target }==1) { "备份路径不唯一，已停止" }
+        require(files.keys.none { pattern.matches(it) && base(it)==name }) { "其他备份仍依赖这一份，请先处理对应的增量备份" }
+        // A matching display name alone is insufficient for a destructive SAF operation.
+        val checkFile=scratch()
+        try {
+            materialize(name,files,checkFile)
+            verify(checkFile)
+            require(DataInputStream(checkFile.inputStream()).use { it.readUTF()=="MOJING-ARCHIVE" }) {
+                "不是可识别的墨境备份，已停止"
+            }
+        } finally { checkFile.delete() }
+        ensureActive()
+        check(folder.files()==files) { "目录已变化，请重新选择" }
+        folder.discard(target)
+        check(name !in folder.files()) { "未能删除该备份，请检查目录写入权限" }
+    }
     suspend fun restore(name:String)=withContext(Dispatchers.IO) {
         val file=scratch()
         try {

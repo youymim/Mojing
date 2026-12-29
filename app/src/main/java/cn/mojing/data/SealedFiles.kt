@@ -132,16 +132,19 @@ internal fun deviceKey(create:Boolean):SecretKey {
     }
 }
 
-internal data class PrivateEntry(val file:File,val label:String,val note:Boolean)
+internal data class PrivateEntry(val file:File,val label:String,val note:Boolean,val size:Long=0) {
+    val recycled get()=file.extension=="recycled"
+}
 internal class PrivateFolder(ctx:Context,private val device:(Boolean)->SecretKey=::deviceKey) {
     private val dir=File(ctx.noBackupFilesDir,"private-v1")
     private val envelope=File(dir,"key")
+    private fun isEntry(file:File)=file.extension in setOf("sealed","recycled")
     fun exists()=envelope.isFile
 
     suspend fun unlock(chars:CharArray,create:Boolean):SecretKey=withContext(Dispatchers.IO) {
         try {
             if(!exists()) {
-                require(create && dir.listFiles().orEmpty().none { it.extension=="sealed" })
+                require(create && dir.listFiles().orEmpty().none(::isEntry))
                 check(dir.isDirectory || dir.mkdirs())
                 val deviceSecret=device(true)
                 val bytes=SealedFiles.random(32)
@@ -190,12 +193,29 @@ internal class PrivateFolder(ctx:Context,private val device:(Boolean)->SecretKey
         } finally { temp.delete() }
     }
     suspend fun list(secret:SecretKey)=withContext(Dispatchers.IO) {
-        dir.listFiles().orEmpty().filter { it.extension=="sealed" }.sortedByDescending { it.lastModified() }.map { file->
+        dir.listFiles().orEmpty().filter(::isEntry).sortedByDescending { it.lastModified() }.map { file->
             ensureActive()
             file.inputStream().use { input->
                 val data=DataInputStream(SealedFiles.read(input) { secret })
-                data.use { PrivateEntry(file,it.readUTF(),it.readBoolean()) }
+                data.use { PrivateEntry(file,it.readUTF(),it.readBoolean(),file.length()) }
             }
+        }
+    }
+    /** Independent copies never appear in the public bin. Authenticate all chunks before unlink. */
+    suspend fun recycle(secret:SecretKey,entry:PrivateEntry,purge:Boolean=false)=withContext(Dispatchers.IO) {
+        val file=entry.file
+        require(file.parentFile==dir && isEntry(file) && file.isFile && file.length()==entry.size &&
+            file.canonicalFile==File(dir.canonicalFile,file.name) && file.nameWithoutExtension.matches(Regex("[0-9a-f-]{36}")))
+        require(!purge || entry.recycled)
+        open(secret,entry) { input->
+            val buf=ByteArray(65536)
+            try { while(input.read(buf)>=0) ensureActive() } finally { buf.fill(0) }
+        }
+        ensureActive()
+        if(purge) check(file.delete())
+        else {
+            val next=File(dir,file.nameWithoutExtension+if(entry.recycled) ".sealed" else ".recycled")
+            check(!next.exists() && file.renameTo(next))
         }
     }
     suspend fun <T> open(secret:SecretKey,entry:PrivateEntry,block:suspend (InputStream)->T):T=withContext(Dispatchers.IO) {

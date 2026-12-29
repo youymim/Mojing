@@ -186,6 +186,18 @@ class RecoverySuiteTest {
         val lost=PrivateFolder(ctx) { error("unavailable") }
         assertTrue(runCatching { lost.unlock(pass.toCharArray(),false) }.isFailure)
         assertTrue(entry.file.exists())
+        assertTrue(runCatching { store.recycle(secret,entry,purge=true) }.isFailure)
+        store.recycle(secret,entry)
+        val trashed=store.list(secret).single()
+        assertTrue(trashed.recycled)
+        assertTrue(runCatching { store.recycle(device,trashed,purge=true) }.isFailure)
+        assertTrue(trashed.file.exists())
+        store.recycle(secret,trashed)
+        assertEquals(message,store.open(secret,entry){DataInputStream(it).readUTF()})
+        store.recycle(secret,entry)
+        store.recycle(secret,trashed,purge=true)
+        assertTrue(store.list(secret).isEmpty())
+        assertTrue(store.exists())
     }
 
     private class TestFolder:BackupFolder {
@@ -237,6 +249,9 @@ class RecoverySuiteTest {
             assertEquals("复习",second.catalog().bookmarks(copy.id).first().single().name)
             assertEquals(1,target.restore(delta))
             assertEquals(2,second.catalog().documents().first().size)
+            assertTrue(runCatching { auto.removePoint(base,cfg.owner) }.isFailure)
+            assertTrue(runCatching { auto.removePoint(delta,"wrong-owner") }.isFailure)
+            assertEquals(2,folder.map.size)
             folder.fail=true
             assertTrue(runCatching { auto.save(cfg,at+2) }.isFailure)
             assertEquals(2,folder.map.size)
@@ -244,6 +259,10 @@ class RecoverySuiteTest {
             for(i in 3L..10L) auto.save(cfg,at+i)
             assertTrue(folder.map.size in 3..4)
             for(point in target.points()) assertEquals(1,target.restore(point))
+            val selected=target.points().first()
+            val old=folder.map.keys.toSet()
+            target.removePoint(selected,cfg.owner)
+            assertEquals(old-selected,folder.map.keys)
         } finally { second.close() }
     }
 }

@@ -90,6 +90,7 @@ import javax.crypto.SecretKey
         }
     }
     LaunchedEffect(key) { task { "" } }
+    var removal by remember(key) { mutableStateOf<PrivateEntry?>(null) }
     val chosen=entry
     AlertDialog(onDismissRequest={lock();close()},properties=secureDialog,title={Text("加密文件夹")},text={
         LazyColumn(Modifier.heightIn(max=400.dp)) {
@@ -123,6 +124,10 @@ import javax.crypto.SecretKey
                         }
                     }) { Text(if(mode==3) "确认解密到普通库" else "恢复为普通库副本") }
                 }
+                TextButton({task {
+                    store.recycle(key,chosen)
+                    "已移入加密回收站。"
+                }}) { Text("移入加密回收站") }
                 TextButton({ entry=null;mode=0;body="";password="";again="" }) { Text("返回") }
             } else if(mode==1) item {
                 OutlinedTextField(title,{title=it.take(100)},label={Text("名称")})
@@ -155,7 +160,7 @@ import javax.crypto.SecretKey
                     TextButton({mode=1}) { Text("新建私密文字") }
                     TextButton({mode=2}) { Text("从普通库存入副本") }
                 }
-                items(items) { item->
+                items(items.filterNot { it.recycled }) { item->
                     TextButton({
                         entry=item
                         if(item.note) scope.launch {
@@ -165,8 +170,29 @@ import javax.crypto.SecretKey
                         }
                     }) { Text(item.label) }
                 }
+                if(items.any { it.recycled }) item {
+                    HorizontalDivider()
+                    Text("加密回收站",style=MaterialTheme.typography.titleMedium)
+                }
+                items(items.filter { it.recycled }) { recycled->
+                    Text(recycled.label)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({ task { store.recycle(key,recycled); "已恢复加密副本。" } }) { Text("恢复") }
+                        TextButton({removal=recycled},enabled=job==null) { Text("彻底删除",color=colors.error) }
+                    }
+                }
             }
         }
     },confirmButton={TextButton({lock()}) { Text("立即锁定") }},
         dismissButton={TextButton({lock();close()}) { Text("关闭") }})
+    removal?.let { target->
+        DangerDialog("彻底删除《"+target.label+"》？","彻底删除",properties=secureDialog,close={removal=null},
+            confirm={
+                removal=null
+                task { store.recycle(key,target,purge=true); "已彻底删除加密副本。" }
+            }) {
+            val bytes=android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current,target.size)
+            Text("将删除 1 份加密副本（约 "+bytes+"），无法恢复。普通库、其他加密副本和备份不受影响。")
+        }
+    }
 }
