@@ -59,10 +59,18 @@ class PaletteTest {
         ui.onNodeWithContentDescription("起收笔锋").assertExists()
         captureDialog("pen-panel")
         ui.onNodeWithText("取消").performClick()
+        val prior=vm.brush.value
+        val context=ui.activity.applicationContext
+        runBlocking {
+            val favorites=listOf(0xff265cd2.toInt(),0xff187550.toInt(),0xff7544ba.toInt())
+            for(c in favorites) Palette.save(context,c,favorites)
+        }
         ui.onNodeWithContentDescription("画笔颜色").performScrollTo().performClick()
         ui.onNodeWithText("原色").assertIsDisplayed()
+        ui.onNodeWithContentDescription("红色").performClick()
         captureDialog("palette")
         ui.onNodeWithText("取消").performClick()
+        ui.runOnIdle { assertEquals(prior,vm.brush.value) }
         ui.onNodeWithText("圆珠笔").performScrollTo().performClick()
         ui.onNodeWithText("圆珠笔").performClick()
         ui.onNodeWithText("调笔 · 圆珠笔").assertIsDisplayed()

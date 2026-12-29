@@ -57,7 +57,7 @@ internal val Pen.usage get()=when(this) {
                     Canvas(Modifier.fillMaxWidth().height(if(comparing) 52.dp else 72.dp)) {
                         if(size.minDimension<=0) return@Canvas
                         val k=if(pen==Pen.MARKER) min(size.width/272.0,size.height/92.0)
-                            else min(size.width/240.0,size.height/76.0)
+                            else min(size.width/240.0,size.height/50.0)
                         val ribbon=Ribbon(tip,120-size.width/2/k,38-size.height/2/k,k)
                         ribbon.load(Stroke("preview",tip,points))
                         ribbon.draw(drawContext.canvas.nativeCanvas,Paint(Paint.ANTI_ALIAS_FLAG))
