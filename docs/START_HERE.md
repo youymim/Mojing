@@ -2,7 +2,11 @@
 
 ## 1.4.8（33）反馈修复
 
-先看[十一项反馈、入口对照与验收方法](1.4.8用户反馈.md)。新建笔记使用多页模板，旧自由笔记继续按原坐标打开。升级前备份到应用外。1.4.7（32）是本次签名升级对照，签名及发布以[当前进度](PROJECT_STATUS.md)为准。
+先看[十一项反馈、入口对照与验收方法](1.4.8用户反馈.md)。新建笔记使用多页模板，旧自由笔记继续按原坐标打开。升级前备份到应用外。[原版签名测试版 1.4.8（33）](https://github.com/youymim/Mojing/releases/tag/v1.4.8) 已发布，签名源码 [2c525c7](https://github.com/youymim/Mojing/commit/2c525c7fa7c3fb1a975829c978e4cd2bd6fe859f)。见[发布核验](验证记录.md#148-原版发布核验)及[当前进度](PROJECT_STATUS.md)。
+
+[下载 1.4.8 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.8.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.8/SHA256SUMS)
+
+## 1.4.7 与此前记录
 
 **[1.4.7 原版签名测试版](https://github.com/youymim/Mojing/releases/tag/v1.4.7)（32）已发布** · 从 [51f6c73](https://github.com/youymim/Mojing/commit/51f6c73649b49012a97aa504c76fce79def66276) 之后的 main 继续，下一版版本码至少 33。先看[进度](PROJECT_STATUS.md)、[签名与发布交接](HANDOFF.md)及[已知限制](ROADMAP_STATUS.md)。保留平板原版与隔离测试版，后续按实际使用反馈处理。
 

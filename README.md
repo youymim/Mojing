@@ -4,15 +4,15 @@
 
 **仅维护原版「墨境」** · Android 10 及以上 · 简体中文 · 推荐搭配手写笔
 
-**[原版签名测试版 1.4.7（32）](https://github.com/youymim/Mojing/releases/tag/v1.4.7)** · 优化大型知识图谱搜索与密集画布预读，新增可选的手写笔悬停快捷盘。[验证记录](docs/验证记录.md) · [已知限制和暂缓验收项](docs/ROADMAP_STATUS.md)
+**[原版签名测试版 1.4.8（33）](https://github.com/youymim/Mojing/releases/tag/v1.4.8)** · 修复连续擦除、草稿与临时橡皮，整合多页笔记、调色、公式校对和回收站。[发布核验](docs/验证记录.md#148-原版发布核验) · [已知限制](docs/ROADMAP_STATUS.md)
 
-[下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
+[下载 1.4.8 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.8.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.8/SHA256SUMS)
 
-升级前请在设置中「备份资料库」，将副本保存到应用外。请勿卸载旧版或清除数据。原版 0.8.0 与 0.14.0 均通过升级预检，平板实机迁移待验。
+升级前请在设置中「备份资料库」，将副本保存到应用外。请勿卸载旧版或清除数据。已对照 1.4.7 验证证书、包名和版本递增。真机覆盖安装和数据迁移待验，请勿用旧版打开升级后的资料。
 
 ## 1.4.8（33）使用指南
 
-当前为开发源码，签名与发布进度见[项目状态](docs/PROJECT_STATUS.md)。
+签名源码 [2c525c7](https://github.com/youymim/Mojing/commit/2c525c7fa7c3fb1a975829c978e4cd2bd6fe859f) · [14 张应用界面测试截图](docs/1.4.8用户反馈.md#界面记录) · [小米平板简短验收](docs/1.4.8用户反馈.md#小米平板简短验收)
 
 [十一项反馈与入口对照](docs/1.4.8用户反馈.md) · [画笔与调色](docs/画笔调色.md) · [橡皮回归](docs/橡皮回归.md) · [彻底删除的范围](docs/彻底删除.md) · [更新日志](docs/更新日志.md)
 
@@ -20,7 +20,13 @@
 
 点笔名书写，再点或长按调笔。点颜色或粗细可直接改，点橡皮切换，再点调整擦除方式。更多菜单收纳学习、知识、导出和输入设置，长按可打开快捷盘。回收站中的彻底删除无法撤销，先核对共享摘录和独立备份。
 
+![平板双栏界面，左侧为测试 PDF，右侧为关联画布](docs/images/1.4.8/split-editor.png)
+
 ### 历史版本
+
+**[原版签名测试版 1.4.7（32）](https://github.com/youymim/Mojing/releases/tag/v1.4.7)** · 优化大型知识图谱搜索与密集画布预读，新增可选的手写笔悬停快捷盘。[验证记录](docs/验证记录.md) · [已知限制和暂缓验收项](docs/ROADMAP_STATUS.md)
+
+[下载 1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk) · [备用直链](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [SHA-256](https://github.com/youymim/Mojing/releases/download/v1.4.7/SHA256SUMS)
 
 **历史开发版 1.4.6（31）** · 减少密集画布移屏时的屏外笔迹预读，保留悬停快捷盘。[实测与限制](docs/验证记录.md)。
 
@@ -108,7 +114,7 @@ APK SHA-256 为 `788ac7bbd744c1d0fbb1cbeda06d010e56828a394724d8b4730187c28da27ce
 
 ## 下载安装
 
-1. 先备份并保留应用外副本，再从平板打开 [1.4.7 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7.apk)（`cn.mojing`）覆盖安装。首次打开后核对资料库、笔迹和附件。若提示签名冲突，保留旧安装和数据，先核对包名与签名。
+1. 先备份并保留应用外副本，再从平板打开 [1.4.8 原版签名 APK](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8.apk)（`cn.mojing`）覆盖安装。首次打开后核对资料库、笔迹和附件。若提示签名冲突，保留旧安装和数据，先核对包名与签名。
 2. [0.6.0 预览版](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.6.0-preview.apk) 已停止维护。原版从 0.6.0 开始支持画布选区导出。
 3. 若在「墨境·预览」写过笔记，请单独备份预览版资料库。两边数据独立，请保留原应用和数据，在原版恢复副本并核对。请勿降级或清空数据。
 

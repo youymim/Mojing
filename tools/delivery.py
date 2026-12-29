@@ -12,9 +12,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "youymim/Mojing"
-PREVIOUS = "1.4.7"
-PREVIOUS_SHA = "a1e92f3797c7e9b7c1ee356c3d6ff64ce5b8152b2c54806e0c8411f0ce0c5c03"
-DOWNLOADS = "e1f67f04bcf2d0dcc5b7fc640639140f212a8fca"
+PREVIOUS = "1.4.8"
+PREVIOUS_SHA = "e3cb9212169bb840f7311e92e108ebf30b4ee63089bc6d2451f42393543775a8"
+DOWNLOADS = "ba4efd7bd27b510d549ed0ccbb21ef037f62e3bd"
 
 
 def require(cond, why):
