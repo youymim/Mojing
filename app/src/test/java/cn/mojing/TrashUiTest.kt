@@ -7,6 +7,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import cn.mojing.data.*
+import cn.mojing.core.*
+import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -36,10 +38,16 @@ class TrashUiTest {
         settle { !vm.busy.value }
         ui.runOnIdle { vm.create(title,Kind.NOTE,null) }
         settle { !vm.busy.value && vm.session.value?.state?.value?.busy==false }
+        val copied=InkGroup(listOf(Stroke(uid(),Tip(Pen.BALL,0xff223344.toInt(),2f),
+            listOf(Dot(1.0,2.0),Dot(4.0,5.0)))))
+        ui.runOnIdle { requireNotNull(vm.session.value).draw(copied.strokes.single()) }
+        settle { vm.session.value?.state?.value?.busy==false }
         ui.runOnIdle { vm.leave() }
         settle { !vm.busy.value && vm.session.value==null && vm.documents.value.size==1 }
         ui.runOnIdle { vm.trash(vm.documents.value.single()) }
         settle { vm.documents.value.single().trash }
+        val source=vm.documents.value.single()
+        ui.runOnIdle { vm.copyInk(source.id,copied) }
         click("回收站")
         click(title)
         ui.onNodeWithText("恢复文件").assertExists()
@@ -58,10 +66,32 @@ class TrashUiTest {
         }
         click("取消")
         assertEquals(title,vm.documents.value.single().name)
+        assertSame(copied,vm.inkClipboard.value)
         click("清空回收站")
         settle { ui.onAllNodesWithText("清空整个回收站？").fetchSemanticsNodes().isNotEmpty() }
         click("确认清空")
         settle { !vm.busy.value && vm.documents.value.isEmpty() }
         assertTrue(vm.message.value!!.contains("已彻底删除"))
+        assertNull(vm.inkClipboard.value)
+        // A stale confirmation must neither delete a restored document nor clear a private copy.
+        ui.runOnIdle { vm.message.value=null;vm.create("第二份",Kind.BOARD,null) }
+        settle { !vm.busy.value && vm.session.value?.state?.value?.busy==false }
+        ui.runOnIdle { vm.leave() }
+        settle { !vm.busy.value && vm.session.value==null && vm.documents.value.size==1 }
+        ui.runOnIdle { vm.trash(vm.documents.value.single()) }
+        settle { vm.documents.value.single().trash }
+        val old=runBlocking { vm.trashBin.preview(TrashRequest(all=true)) }
+        ui.runOnIdle { vm.copyInk(vm.documents.value.single().id,copied);vm.trash(vm.documents.value.single()) }
+        settle { !vm.documents.value.single().trash }
+        ui.runOnIdle { vm.purge(old) }
+        settle { !vm.busy.value }
+        assertFalse(vm.documents.value.single().trash)
+        assertSame(copied,vm.inkClipboard.value)
+        ui.runOnIdle { vm.message.value=null;vm.trash(vm.documents.value.single()) }
+        settle { vm.documents.value.single().trash }
+        val current=runBlocking { vm.trashBin.preview(TrashRequest(all=true)) }
+        ui.runOnIdle { vm.copyInk(uid(),copied);vm.purge(current) }
+        settle { !vm.busy.value && vm.documents.value.isEmpty() }
+        assertSame(copied,vm.inkClipboard.value)
     }
 }

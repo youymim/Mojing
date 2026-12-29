@@ -173,7 +173,7 @@ internal class TrashBin(private val context:Context,private val lib:Library) {
     }
 
     suspend fun purge(plan:TrashPlan,ask:suspend (Boolean)->String={throw SecurityException()},
-                      report:(String)->Unit={})=withContext(Dispatchers.IO) {
+                      committed:suspend ()->Unit={},report:(String)->Unit={})=withContext(Dispatchers.IO) {
         resume()
         for(d in plan.documents.filter { it.kind==Kind.PDF }) {
             val file=files.pdf(d.id)
@@ -209,6 +209,8 @@ internal class TrashBin(private val context:Context,private val lib:Library) {
             withContext(NonCancellable) { runCatching { resume() } }
             throw e
         }
+        // Only committed deletes may invalidate UI undo state. File cleanup can still be retried.
+        withContext(NonCancellable) { committed() }
         report("正在清理文件和历史记录")
         try { resume() }
         catch(e:CancellationException) { throw e }

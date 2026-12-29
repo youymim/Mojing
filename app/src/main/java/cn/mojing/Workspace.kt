@@ -242,6 +242,18 @@ class Workspace(app:Application):AndroidViewModel(app) {
     val message=MutableStateFlow<String?>(null)
     val brush=MutableStateFlow(Brush())
     val inkClipboard=MutableStateFlow<cn.mojing.core.InkGroup?>(null)
+    private var copiedFrom:String?=null
+    internal fun copyInk(doc:String?,ink:cn.mojing.core.InkGroup?) {
+        copiedFrom=doc
+        inkClipboard.value=ink
+    }
+    private fun forgetRemoved(ids:Set<String>) {
+        graphHistory.forget(ids)
+        if(copiedFrom in ids || inkClipboard.value?.strokes?.any { it.card?.source?.pdf in ids }==true)
+            copyInk(null,null)
+        route.value=route.value.filterNot { it.doc in ids }
+        if(selection.value?.board in ids) selection.value=null
+    }
     val hiddenPdf=MutableStateFlow<String?>(null)
     val options=preferences.options.catch { alert(it); emit(Options()) }
         .stateIn(viewModelScope,SharingStarted.Eagerly,Options())
@@ -287,13 +299,12 @@ class Workspace(app:Application):AndroidViewModel(app) {
             voice.stopAndJoin()
             graphHistory.busy.first { !it }
             edits.children.toList().joinAll()
-            graphHistory.forget(plan?.documents.orEmpty().mapTo(hashSetOf()){it.id})
-            inkClipboard.value=null
-            route.value=emptyList()
-            selection.value=null
             covers.trim()
             if(plan==null) trashBin.resume()
-            else trashBin.purge(plan,::askPassword) { transfer.value=it }
+            else trashBin.purge(plan,::askPassword,committed={
+                val deleted=plan.documents.mapTo(hashSetOf()) { it.id }
+                withContext(Dispatchers.Main.immediate) { forgetRemoved(deleted) }
+            }) { transfer.value=it }
             message.value=if(plan==null) "已完成待处理的文件清理。" else "已彻底删除 "+plan.documents.size+" 份文件和 "+plan.folders.size+" 个文件夹。"
         } finally {
             covers.trim()
@@ -591,7 +602,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun import(uri:Uri,parent:String?)=transition { var info:PdfInfo?=null
         val doc=files.import(uri,parent,::askPassword) { info=it }
         load(doc,info=info) }
-    fun folder(name:String,parent:String?)=perform { catalog.folder(Folder(name=name,parent=parent)) }
+    fun folder(name:String,parent:String?)=perform {
+        database.withTransaction {
+            require(parent==null || catalog.folders().first().any { it.id==parent && !it.trash }) {
+                "上级文件夹已移除，请重新选择"
+            }
+            catalog.folder(Folder(name=name,parent=parent))
+        }
+    }
     fun tag(name:String)=perform { catalog.tag(Tag(name=name)) }
     fun assign(m:Membership,active:Boolean)=perform { if (active) catalog.assign(m) else catalog.unassign(m) }
     private val operations=LibraryBatch(app,database)

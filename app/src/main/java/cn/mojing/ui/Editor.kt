@@ -442,7 +442,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                     if(brush.lasso) {
                         val controller=view?.lasso
                         if(!canEdit) Text(if(active.pdf!=null) "请先恢复批注" else "请切换到可写图层",color=colors.onSurfaceVariant)
-                        else if(controller!=null) LassoBar(vm,controller,!state.busy)
+                        else if(controller!=null) LassoBar(vm,controller,active.doc.id,!state.busy)
                         TextButton({vm.switchTool()}) { Text("完成") }
                     }
                 }
@@ -601,7 +601,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             dismissButton={TextButton({jump=false}){Text("取消")}})
     }
 }
-@Composable private fun LassoBar(vm:Workspace,controller:InkLasso,ready:Boolean) {
+@Composable private fun LassoBar(vm:Workspace,controller:InkLasso,doc:String,ready:Boolean) {
     val state by controller.state.collectAsStateWithLifecycle()
     val copied by vm.inkClipboard.collectAsStateWithLifecycle()
     val enabled=ready && !state.working
@@ -626,7 +626,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         copied!=null -> "已复制 ${copied!!.strokes.size} 项"
         else -> "用笔圈选，拖动选区移动，拖右下角旋转缩放"
     },Modifier.padding(horizontal=6.dp),color=colors.onSurfaceVariant,fontSize=13.sp)
-    if(state.count>0) TextButton({ controller.copy()?.let { vm.inkClipboard.value=it } },enabled=enabled) { Text("复制") }
+    if(state.count>0) TextButton({ controller.copy()?.let { vm.copyInk(doc,it) } },enabled=enabled) { Text("复制") }
     if(copied!=null) TextButton({ copied?.let(controller::paste) },enabled=enabled) { Text("粘贴") }
     if(state.count>0) {
         if(state.editableText!=null) TextButton({edit=state.editableText},enabled=enabled) { Text("编辑文字") }
@@ -651,7 +651,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         Tool(Glyph.PLUS,"放大选区",enabled=enabled){controller.adjust(scale=1.25)}
         TextButton({controller.delete()},enabled=enabled) { Text("删除",color=colors.error) }
     } else if(copied!=null) {
-        TextButton({vm.inkClipboard.value=null}) { Text("清除复制内容") }
+        TextButton({vm.copyInk(null,null)}) { Text("清除复制内容") }
     }
 }
 @Composable private fun Separator() {
@@ -662,15 +662,19 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var text by rememberSaveable { mutableStateOf(original?.card?.text.orEmpty()) }
     var color by rememberSaveable { mutableIntStateOf(initialColor) }
     var size by rememberSaveable { mutableIntStateOf(original?.card?.font ?: 20) }
+    val limit=if(kind==CardKind.TEXT) MAX_CLIP_TEXT else 4000
     AlertDialog(onDismissRequest=dismiss,title={Text((if(original==null) "插入" else "编辑")+kind.label)},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(text,{text=it.take(4000)},Modifier.fillMaxWidth(),minLines=3,maxLines=7,
+            OutlinedTextField(text,{text=it},Modifier.fillMaxWidth(),minLines=3,maxLines=7,
+                isError=text.length>limit,supportingText={
+                    if(text.length>limit) Text("最多 $limit 字，请分成多个文本框。")
+                },
                 placeholder={ Text("输入文字，可换行") })
             Row(Modifier.horizontalScroll(rememberScrollState())) { ColorChoices(color){color=it} }
             Text("字号  $size")
             Slider(size.toFloat(),{size=it.roundToInt()},valueRange=10f..60f)
             Text("用套索圈选或框选后，可移动、旋转、缩放或再次编辑。",fontSize=13.sp)
         }
-    },confirmButton={TextButton({apply(text,size,color)},enabled=text.isNotBlank()){Text("确定")}},
+    },confirmButton={TextButton({apply(text,size,color)},enabled=text.isNotBlank() && text.length<=limit){Text("确定")}},
         dismissButton={TextButton(dismiss){Text("取消")}})
 }
