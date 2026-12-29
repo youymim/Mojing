@@ -26,7 +26,11 @@ class LinkInputTest {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         val pdf=Document(name="几何",kind=Kind.PDF,pages=1001,page=1000)
         val board=Document(name="复习",kind=Kind.BOARD)
-        // Only transforms and routing are exercised here. The Android renderer is tested on device.
+        runBlocking {
+            db.catalog().create(pdf)
+            db.catalog().create(board)
+        }
+        // Exercise transforms, routing and persistence. The Android renderer is tested on device.
         val p=Session(pdf,File(ctx.cacheDir,"source.pdf"),db.catalog(),scope,600,800,null)
         val b=Session(board,null,db.catalog(),scope,0,0,Pose(-140.0,220.0,1.8))
         fun sheet(session:Session):SheetView {
@@ -105,7 +109,26 @@ class LinkInputTest {
             assertEquals(item.pose,b.pose)
             assertEquals(pdfPose,p.pose)
             assertEquals(1000,p.page)
+            // Persist both viewports before closing. This exercises the normal
+            // owner checks on the camera rows as well as the independent poses.
+            p.flush()
+            b.flush()
+            val loop=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            for(i in 0 until 500) {
+                loop.idle()
+                assertNull(p.state.value.error)
+                assertNull(b.state.value.error)
+                if(!p.state.value.busy && !b.state.value.busy) break
+                Thread.sleep(10)
+            }
+            assertFalse(p.state.value.busy || b.state.value.busy)
+            runBlocking {
+                assertEquals(pdfPose,db.catalog().camera(pdf.id,1000)?.pose)
+                assertEquals(item.pose,db.catalog().camera(board.id,0)?.pose)
+            }
         } finally {
+            p.close()
+            b.close()
             scope.cancel()
             db.close()
             ctx.deleteDatabase(name)

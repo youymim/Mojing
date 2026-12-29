@@ -21,9 +21,12 @@ import org.robolectric.annotation.GraphicsMode
 class InputTest {
     @Test fun cancelledInputAndPenPriority() {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
-        val db=Library.open(ctx,uid())
+        val name=uid()
+        val db=Library.open(ctx,name)
+        val board=Document(name="笔记",kind=Kind.BOARD)
+        runBlocking { db.catalog().create(board) }
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
-        val s=Session(Document(name="笔记",kind=Kind.BOARD),null,db.catalog(),scope,0,0,null)
+        val s=Session(board,null,db.catalog(),scope,0,0,null)
         val sheet=SheetView(ctx,s)
         val container=android.widget.FrameLayout(ctx)
         container.addView(sheet)
@@ -34,7 +37,12 @@ class InputTest {
         fun drain() {
             repeat(500) {
                 loop.idle()
-                if (!s.state.value.busy) return
+                assertNull(s.state.value.error)
+                if (!s.state.value.busy) {
+                    val saved=runBlocking { db.catalog().visibleBatch(board.id,0,0L) }
+                    assertEquals(s.space.size,saved.size)
+                    return
+                }
                 Thread.sleep(10)
             }
             fail(s.state.value.toString())
@@ -85,8 +93,10 @@ class InputTest {
         s.history(false)
         drain()
         assertEquals(0,s.space.size)
+        output.recycle()
         s.close()
         scope.cancel()
         db.close()
+        ctx.deleteDatabase(name)
     }
 }
