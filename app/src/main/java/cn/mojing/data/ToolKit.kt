@@ -2,6 +2,8 @@ package cn.mojing.data
 
 import cn.mojing.core.Pen
 import cn.mojing.editor.Brush
+import cn.mojing.editor.EraseMode
+import cn.mojing.editor.Eraser
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -66,10 +68,15 @@ data class ToolKit(
     val hoverMenu:Boolean=false,
     val palm:Boolean=true,
     val profiles:Map<Pen,FavoritePen> = emptyMap(),
-    val lastPen:Pen?=null
+    val lastPen:Pen?=null,
+    val rubber:Eraser=Eraser()
 ) {
     fun rememberPen(p:FavoritePen)=copy(profiles=profiles+(p.pen to p),lastPen=p.pen)
-    fun restore(b:Brush)=lastPen?.let(profiles::get)?.applyTo(b) ?: b
+    fun restore(b:Brush):Brush {
+        // Reopen ready to write. Keep the last eraser settings without arming deletion.
+        val writing=b.copy(erase=false,hand=false,lasso=false,shape=null,ruler=false,rubber=rubber)
+        return lastPen?.let(profiles::get)?.applyTo(writing) ?: writing
+    }
     fun select(b:Brush,pen:Pen?,erase:Boolean=false,hand:Boolean=false,lasso:Boolean=false):Brush {
         val next=when {
             pen==null || (pen==b.pen && b.shape==null) -> b
@@ -88,6 +95,11 @@ data class ToolKit(
         put("profiles",JSONArray().apply { profiles.values.forEach { put(it.array()) } })
         put("lastPen",lastPen?.name)
         put("palm",palm)
+        put("rubber",JSONObject().apply {
+            put("mode",rubber.mode.name)
+            put("radius",rubber.radius)
+            put("markersOnly",rubber.markersOnly)
+        })
         put("order",JSONArray(order.map { it.name }))
         put("hidden",JSONArray(hidden.map { it.name }))
         put("left",left);put("floating",floating)
@@ -111,6 +123,11 @@ data class ToolKit(
                     runCatching { FavoritePen.read(a.getJSONArray(i)) }.getOrNull()
                 }
             }
+            val rubber=data.optJSONObject("rubber")?.let { config->
+                val radius=config.optDouble("radius").toFloat()
+                Eraser(EraseMode.entries.find { it.name==config.optString("mode") } ?: EraseMode.WHOLE,
+                    radius.takeIf { it in 2f..48f } ?: Eraser().radius,config.optBoolean("markersOnly"))
+            } ?: Eraser()
             val pens=readPens("pens").distinctBy { it.name }
             val positions=WindowKind.entries.mapNotNull { k ->
                 val p=data.optJSONArray(k.name) ?: return@mapNotNull null
@@ -121,7 +138,7 @@ data class ToolKit(
                 data.optBoolean("left"),data.optBoolean("floating"),action("primary"),action("secondary"),
                 action("tail"),positions,PenAction.entries.find { it.name==data.optString("tertiary") } ?: PenAction.MENU,
                 data.optBoolean("hoverMenu",false),data.optBoolean("palm",true),
-                readPens("profiles").associateBy { it.pen },Pen.entries.find { it.name==data.optString("lastPen") })
+                readPens("profiles").associateBy { it.pen },Pen.entries.find { it.name==data.optString("lastPen") },rubber)
         }
     }
 }

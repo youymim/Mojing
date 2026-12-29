@@ -85,6 +85,22 @@ class PenRenderingTest {
         } finally { database.close() }
     }
 
+    @Test fun eraserSettingsSurviveWithoutArmingOnReopen() {
+        val marker=FavoritePen.capture("高亮",Brush.default(Pen.MARKER).copy(straight=true),.3f)
+        val initial=ToolKit().rememberPen(marker)
+        for(mode in EraseMode.entries) {
+            val rubber=Eraser(mode,24.5f,true)
+            val kit=ToolKit.decode(initial.copy(rubber=rubber).encode())
+            val writing=kit.restore(Brush(erase=true))
+            assertEquals(rubber,writing.rubber)
+            assertFalse(writing.erase)
+            assertTrue(writing.straight)
+            assertEquals(rubber,kit.select(writing,Pen.BALL).rubber)
+        }
+        assertEquals(Eraser(),ToolKit.decode("""{"rubber":{"mode":"old","radius":99}}""").rubber)
+        assertEquals(Brush(),ToolKit.decode("{}").restore(Brush(erase=true)))
+    }
+
     @Test fun legacyFavoriteSurvivesAndNewPensRestoreIndependently() {
         val old=ToolKit.decode("""{"pens":[["标题","FOUNTAIN",-1,4,0.8,1,0.2,true]]}""")
         assertTrue(old.palm)
