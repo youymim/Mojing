@@ -12,10 +12,40 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
     private var x=0f
     private var y=0f
     private var r=0f
+    private val grain=if(tip.textured) Path() else null
+    private var grainIndex=0
+    private var previous:Dot?=null
+    private var previousRadius=0.0
+    private fun graphite(point:Dot,radius:Double) {
+        val overlay=grain ?: return
+        pencilGrains(grainIndex++,previous,point,previousRadius,radius) { gx,gy,gr->
+            val cx=((gx-ox)*k).toFloat()
+            val cy=((gy-oy)*k).toFloat()
+            val a=(gr*k).toFloat()
+            overlay.moveTo(cx-a,cy)
+            overlay.lineTo(cx,cy-a)
+            overlay.lineTo(cx+a,cy)
+            overlay.lineTo(cx,cy+a)
+            overlay.close()
+        }
+        previous=point
+        previousRadius=radius
+    }
+    /** A merged PDF must not contain clipped-away grain geometry. */
+    internal fun cutGrain()=Path().also {
+        check(it.op(requireNotNull(grain),path,Path.Op.INTERSECT)) { "铅笔纹理裁剪失败" }
+    }
+    internal fun resetTo(start:Dot) {
+        // A straight highlighter only retains its anchor and the current endpoint.
+        path.rewind()
+        r=0f
+        append(start,tip.width)
+    }
     fun load(stroke:Stroke):Ribbon {
         if(stroke.contours.isEmpty()) {
             stroke.points.forEachIndexed { i,p -> append(p,tip.sizeAt(stroke.points,i)) }
         } else {
+            if(grain!=null) stroke.points.forEachIndexed { i,p-> graphite(p,tip.sizeAt(stroke.points,i)*.5) }
             path.fillType=Path.FillType.EVEN_ODD
             for(ring in stroke.contours) {
                 ring.forEachIndexed { i,p ->
@@ -32,6 +62,7 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
         val u=((p.x-ox)*k).toFloat()
         val v=((p.y-oy)*k).toFloat()
         val s=(diameter*k*.5).toFloat()
+        if(grain!=null) graphite(p,diameter*.5)
         val dx=u-x; val dy=v-y
         val d=hypot(dx,dy)
         if (r>0 && d>.0001f) {
@@ -90,6 +121,14 @@ class Ribbon(val tip:Tip,private val ox:Double,private val oy:Double,private val
     fun draw(canvas:Canvas,paint:Paint) {
         paint.color=tip.argb
         canvas.drawPath(path,paint)
+        if(grain!=null) {
+            if(path.fillType==Path.FillType.EVEN_ODD) {
+                val layer=canvas.save()
+                canvas.clipPath(path)
+                canvas.drawPath(grain,paint)
+                canvas.restoreToCount(layer)
+            } else canvas.drawPath(grain,paint)
+        }
     }
 }
 

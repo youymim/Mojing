@@ -5,8 +5,10 @@ import java.util.zip.CRC32
 import kotlin.math.*
 
 enum class Pen { FOUNTAIN, BALL, PENCIL, MARKER }
-data class Tip(val pen: Pen, val argb: Int, val width: Float, val mark:MarkStyle?=null,val dynamic:Boolean=false) {
-    init { require(width in .005f..10000f) }
+data class Tip(val pen: Pen, val argb: Int, val width: Float, val mark:MarkStyle?=null,val dynamic:Boolean=false,
+               /** Null replays the original brush algorithm. New fountain pens use 0–100% taper. */
+               val taper:Int?=null) {
+    init { require(width in .005f..10000f && (taper==null || taper in 0..100)) }
     fun diameter(p: Float) = width * when (pen) {
         Pen.FOUNTAIN -> .25f + .94f * sqrt(p.coerceIn(0f,1f))
         Pen.PENCIL -> .5f + .55f * p
@@ -32,7 +34,8 @@ data class Box(val l: Double, val t: Double, val r: Double, val b: Double) {
 data class Stroke(val id: String, val tip: Tip, val points: List<Dot>,
                   val contours:List<List<Dot>> = emptyList(),val figure:Figure?=null,val card:Card?=null,val meta:Item?=null) {
     val item get()=meta ?: Item(figure?.id?.toString() ?: id)
-    init { require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
+    init { require(tip.taper==null || (tip.dynamic && card==null))
+        require(points.size in 1..InkCodec.LIMIT && (tip.mark==null || points.size%4==0)) }
     init {
         require(card==null || (figure==null && contours.isEmpty() && tip.mark==null))
         require(figure==null || (tip.pen==Pen.BALL && tip.mark==null && !tip.dynamic && contours.isEmpty()))
@@ -96,7 +99,15 @@ object InkCodec {
         val f=s.figure
         val kind=f?.kind?.ordinal ?: style?.ordinal ?: s.tip.pen.ordinal
         val extended=s.tip.dynamic || s.contours.isNotEmpty()
-        out.putInt(MAGIC).put(if(f!=null) 4 else if(extended) 3 else if(style==null) 1 else 2).put(kind.toByte()).putInt(s.tip.argb)
+        // v6 retains the v3 layout. Its flag byte stores the new dynamic profile's taper.
+        val version=when {
+            f!=null -> 4
+            s.tip.taper!=null -> 6
+            extended -> 3
+            style==null -> 1
+            else -> 2
+        }
+        out.putInt(MAGIC).put(version.toByte()).put(kind.toByte()).putInt(s.tip.argb)
             .putFloat(s.tip.width).putInt(if(f==null) s.points.size else 0)
         if(f!=null) {
             out.putLong(f.id.mostSignificantBits).putLong(f.id.leastSignificantBits)
@@ -104,7 +115,7 @@ object InkCodec {
             out.putDouble(f.angle).putDouble(f.apex)
         } else for (p in s.points) out.putDouble(p.x).putDouble(p.y).putFloat(p.pressure).putInt(p.ms)
         if(extended) {
-            out.put(if(s.tip.dynamic) 1 else 0).putInt(s.contours.size)
+            out.put((s.tip.taper ?: if(s.tip.dynamic) 1 else 0).toByte()).putInt(s.contours.size)
             for(ring in s.contours) {
                 out.putInt(ring.size)
                 for(p in ring) out.putDouble(p.x).putDouble(p.y)
@@ -118,7 +129,7 @@ object InkCodec {
         val buf = ByteBuffer.wrap(bytes)
         require(buf.int==MAGIC)
         val version=buf.get().toInt()
-        require(version in 1..5) { "笔迹版本不受支持" }
+        require(version in 1..6) { "笔迹版本不受支持" }
         require(buf.getInt(bytes.size-4)==crc(bytes)) { "笔迹校验失败" }
         val kind=buf.get().toInt()
         if(version==5) {
@@ -140,12 +151,12 @@ object InkCodec {
         val n = buf.int
         require(n in 1..LIMIT && bytes.size in (HEADER+n*SAMPLE+4)..MAX_BYTES)
         val points=List(n) { Dot(buf.double,buf.double,buf.float,buf.int) }
-        if(version!=3) {
+        if(version!=3 && version!=6) {
             require(buf.remaining()==4)
             return Stroke(id,tip,points)
         }
         val flags=buf.get().toInt()
-        require(flags in 0..1)
+        require(flags in 0..(if(version==6) 100 else 1))
         val count=buf.int
         require(count in 0..buf.remaining()/52)
         val contours=List(count) {
@@ -154,6 +165,6 @@ object InkCodec {
             List(size) { Dot(buf.double,buf.double) }
         }
         require(buf.remaining()==4)
-        return Stroke(id,tip.copy(dynamic=flags==1),points,contours)
+        return Stroke(id,tip.copy(dynamic=version==6 || flags==1,taper=flags.takeIf { version==6 }),points,contours)
     }
 }
