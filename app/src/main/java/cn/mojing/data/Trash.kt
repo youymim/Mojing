@@ -150,8 +150,9 @@ internal class TrashBin(private val context:Context,private val lib:Library) {
                 + IFNULL((SELECT SUM(length(payload)) FROM StudyItem WHERE doc=?),0)
                 + IFNULL((SELECT SUM(length(geometry)+length(trace)+length(value)) FROM TextBlock WHERE doc=?),0)""",
                 arrayOf(d.id,d.id,d.id)).use { it.moveToFirst();it.getLong(0) }
-            size+files.ownedSize(d.id)
-        }+candidates.sumOf { files.picture(it).length() }
+            // Count identifiable payloads, not SQLite page slack or shared table/index overhead.
+            size+files.ownedSize(d.id)+d.name.encodeToByteArray().size+d.id.length
+        }+candidates.sumOf { files.picture(it).length() }+dirs.sumOf { it.id.length.toLong()+it.name.encodeToByteArray().size }
         return TrashPlan(r,docs,dirs,candidates,clips,total)
     }
 

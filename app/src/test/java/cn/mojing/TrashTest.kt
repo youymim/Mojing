@@ -186,7 +186,12 @@ class TrashTest {
         val copy=rows.single { it.id==image.id }.stroke()
         assertEquals(CardKind.IMAGE,copy.card?.kind)
         val key=requireNotNull(copy.card).image
-        assertTrue(Pictures.matches(Pictures(ctx).file(key),key))
+        val stored=Pictures(ctx).file(key)
+        assertTrue(Pictures.matches(stored,key))
+        val bitmap=android.graphics.BitmapFactory.decodeFile(stored.path)
+        assertTrue(bitmap.width>bitmap.height && bitmap.width<=1024)
+        assertTrue((0 until bitmap.height).any { android.graphics.Color.red(bitmap.getPixel(bitmap.width/2,it))<246 })
+        bitmap.recycle()
         assertEquals(1,Archive(ctx,db).save(ByteArrayOutputStream(),board.id))
     }
 
@@ -217,6 +222,22 @@ class TrashTest {
             assertTrue(Pictures(ctx).file(key).exists())
             assertEquals(keep,reopened.catalog().find(keep.id))
         } finally { reopened.close();ctx.deleteDatabase(name) }
+    }
+
+    @Test fun cleanupErrorIsReportedAndRetryAfterPartialUnlinkIsSafe()=isolated { db,dao,bin->
+        val d=Document(name="回收样本",kind=Kind.NOTE,trash=true)
+        dao.create(d)
+        val key=image(byteArrayOf(7,3,5))
+        dao.insertStroke(picture(key).row(d.id,0))
+        db.openHelper.writableDatabase.execSQL("""CREATE TRIGGER stop_ack BEFORE DELETE ON pending_purge
+            BEGIN SELECT RAISE(ABORT,'simulated failure'); END""")
+        val problem=runCatching { bin.purge(bin.preview(TrashRequest(all=true))) }.exceptionOrNull()
+        assertTrue(problem?.message?.contains("清理未完成")==true)
+        assertFalse(Pictures(ctx).file(key).exists())
+        assertTrue(dao.pendingCleanup().first())
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER stop_ack")
+        bin.resume()
+        assertFalse(dao.pendingCleanup().first())
     }
 
     @Test fun rollbackOnLateFailureAndPathTraversalRejected()=isolated { db,dao,bin->

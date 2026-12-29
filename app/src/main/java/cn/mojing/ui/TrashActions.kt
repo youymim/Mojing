@@ -120,8 +120,8 @@ import kotlinx.coroutines.CancellationException
                 checked==null -> { LinearProgressIndicator();Text("正在检查文件和共享资源…") }
                 else -> {
                     if(target.all) Text("包括搜索结果之外的所有已回收文件和文件夹。",color=colors.error)
-                    Text("共 "+checked.documents.size+" 份文件、"+checked.folders.size+" 个文件夹，预计可释放约 "+
-                        Formatter.formatShortFileSize(LocalContext.current,checked.bytes)+"。数据库空间可能由应用继续复用。")
+                    Text("共 "+checked.documents.size+" 份文件、"+checked.folders.size+" 个文件夹，预计可释放 "+
+                        Formatter.formatShortFileSize(LocalContext.current,checked.bytes)+"。部分空间会留给之后的笔记使用。")
                     Text("笔迹、录音和专属历史版本等将一并删除，无法从回收站恢复。",color=colors.error)
                     if(checked.clips.isNotEmpty()) Text("其他笔记的 "+checked.clips.size+
                         " 条摘录（含历史记录）会转成独立文字或图片，无法再跳转来源。")

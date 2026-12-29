@@ -2,6 +2,13 @@ package cn.mojing.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.PDFRenderer
+import kotlin.math.ceil
 import cn.mojing.core.CardKind
 import cn.mojing.core.Stroke
 import kotlinx.coroutines.currentCoroutineContext
@@ -64,6 +71,32 @@ internal class TrashFiles(private val context:Context) {
         return entries.filter { it.isFile && imagePattern.matches(it.name) }
     }
 
+    // Some platform renderers report zero pages even for an independently validated PDF.
+    // Retry only if PDFBox can resolve the actual source page and the complete crop.
+    private fun render(stroke:Stroke):Bitmap {
+        try { return renderCard(context,stroke,1024) }
+        catch(_:IllegalArgumentException) {
+            val src=requireNotNull(stroke.card?.source)
+            val memory=MemoryUsageSetting.setupMixed(8L*1024*1024).setTempDir(context.cacheDir)
+            return PDDocument.load(pdf(src.pdf),memory).use { document->
+                require(!document.isEncrypted && src.page in 0 until document.numberOfPages)
+                val page=document.getPage(src.page).geometry().size
+                val area=src.crop
+                require(area.r<=page.width+.0001 && area.b<=page.height+.0001)
+                val width=area.r-area.l
+                val height=area.b-area.t
+                val scale=1024.0/maxOf(width,height)
+                val image=Bitmap.createBitmap(ceil(width*scale).toInt().coerceIn(1,1024),
+                    ceil(height*scale).toInt().coerceIn(1,1024),Bitmap.Config.ARGB_8888)
+                image.eraseColor(Color.WHITE)
+                val canvas=Canvas(image)
+                canvas.translate((-area.l*scale).toFloat(),(-area.t*scale).toFloat())
+                PDFRenderer(document).renderPageToGraphics(src.page,Paint(Paint.ANTI_ALIAS_FLAG),canvas,scale.toFloat())
+                image
+            }
+        }
+    }
+
     /** Decouple current and undo revisions without changing object IDs, bounds, transforms or groups.
      * Stage a durable marker before adding a picture. On rollback or process death, resume() only
      * removes the picture if the committed database has no owner. */
@@ -75,7 +108,7 @@ internal class TrashFiles(private val context:Context) {
         check(stage.isDirectory || stage.mkdirs())
         val temp=File.createTempFile("clip-",".part",stage)
         try {
-            val bitmap=renderCard(context,stroke,2048)
+            val bitmap=render(stroke)
             val hash=MessageDigest.getInstance("SHA-256")
             try {
                 FileOutputStream(temp).use { stream->

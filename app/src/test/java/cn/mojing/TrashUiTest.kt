@@ -1,7 +1,8 @@
 package cn.mojing
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Canvas
+import org.robolectric.shadows.ShadowDialog
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -46,10 +47,15 @@ class TrashUiTest {
         val label="彻底删除《"+title+"》？"
         settle { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("彻底删除").assertIsNotFocused()
-        val image=ui.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        val file=File("build/verification/trash-confirm.png")
-        file.parentFile!!.mkdirs()
-        file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        ui.runOnIdle {
+            val root=requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
+            val image=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(image))
+            val file=File("build/verification/trash-confirm.png")
+            file.parentFile!!.mkdirs()
+            file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            image.recycle()
+        }
         click("取消")
         assertEquals(title,vm.documents.value.single().name)
         click("清空回收站")
