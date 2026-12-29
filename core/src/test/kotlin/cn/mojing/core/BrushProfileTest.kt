@@ -29,7 +29,8 @@ class BrushProfileTest {
         for(pen in Pen.entries) for(taper in listOf(null,0,86,100)) {
             val nib=tip.copy(pen=pen,taper=taper)
             val original=Stroke("ink",nib,route)
-            for(s in listOf(original,original.copy(contours=listOf(route.take(3))))) {
+            val ring=listOf(Dot(0.0,0.0),Dot(3.0,1.0),Dot(6.0,0.0))
+            for(s in listOf(original,original.copy(contours=listOf(ring)))) {
                 val bytes=InkCodec.encode(s)
                 assertEquals(if(taper==null) 3 else 6,bytes[4].toInt())
                 assertEquals(s,InkCodec.decode(s.id,bytes))

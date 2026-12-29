@@ -1,5 +1,10 @@
 package cn.mojing
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.lifecycle.ViewModelProvider
+import cn.mojing.data.Kind
+import org.robolectric.shadows.ShadowDialog
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
@@ -17,10 +22,48 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk=[34],qualifiers="zh-rCN-w960dp-h800dp-land-mdpi")
+@Config(sdk=[34],qualifiers="zh-rCN-w1200dp-h800dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PaletteTest {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+
+    private fun captureDialog(name:String) {
+        ui.runOnIdle {
+            val root=requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
+            val image=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(image))
+            val file=java.io.File("build/verification/$name.png")
+            file.parentFile!!.mkdirs()
+            file.outputStream().use { out-> assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out)) }
+            image.recycle()
+        }
+    }
+
+    @Test fun editorOpensRealPanels() {
+        val vm=ui.runOnIdle { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.waitUntil(12_000) { !vm.busy.value }
+        ui.runOnIdle { vm.create("试笔",Kind.BOARD,null) }
+        ui.waitUntil(12_000) { !vm.busy.value && vm.session.value?.state?.value?.busy==false }
+        ui.onNodeWithText("钢笔").performScrollTo().performClick()
+        ui.onNodeWithText("调笔 · 钢笔").assertIsDisplayed()
+        ui.onNodeWithContentDescription("起收笔锋").assertExists()
+        captureDialog("pen-panel")
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithContentDescription("画笔颜色").performScrollTo().performClick()
+        ui.onNodeWithText("原色").assertIsDisplayed()
+        captureDialog("palette")
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithText("圆珠笔").performScrollTo().performClick()
+        ui.onNodeWithText("圆珠笔").performClick()
+        ui.onNodeWithText("调笔 · 圆珠笔").assertIsDisplayed()
+        ui.onNodeWithContentDescription("起收笔锋").assertDoesNotExist()
+        ui.onNodeWithContentDescription("压感强度").assertDoesNotExist()
+        ui.onNodeWithText("取消").performClick()
+        repeat(2) { ui.onNodeWithContentDescription("整笔擦除").performScrollTo().performClick() }
+        ui.onNodeWithContentDescription("橡皮范围预览").assertIsDisplayed()
+        captureDialog("eraser")
+        ui.onNodeWithText("取消").performClick()
+    }
 
     @Test fun reorderAndPersistRecent() {
         val a=Palette().toggle(-1).toggle(-2).toggle(-3)
