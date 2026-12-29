@@ -34,7 +34,6 @@ import cn.mojing.data.*
 import cn.mojing.editor.*
 import kotlin.math.roundToInt
 
-private val pens=listOf("钢笔","圆珠笔","铅笔","荧光笔")
 internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefba27,0xff805ca3).map{it.toInt()}
 
 @Composable fun Editor(vm:Workspace,s:Session,o:Options) {
@@ -60,7 +59,6 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var selecting by remember(s,side) { mutableStateOf(false) }
     var choose by remember { mutableStateOf(false) }
     var excerpts by remember { mutableStateOf(false) }
-    var panels by remember { mutableStateOf(false) }
     val active=if (side!=null && (display==2 || (display==0 && activeId==side.doc.id))) side else s
     val hiddenPdf by vm.hiddenPdf.collectAsStateWithLifecycle()
     val stack by active.layers.collectAsStateWithLifecycle()
@@ -99,7 +97,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
         },enabled=!primaryState.busy && !secondaryState.busy) { Text("丢弃并离开") }})
     if(study!=null) {
         study.editing?.let { q->
-            if(q.kind==FORMULA) FormulaEditor(vm,q) {study.editing=null}
+            if(q.kind==FORMULA) FormulaEditor(vm,q,active,view) {study.editing=null}
             else QuestionEditor(vm,q,true,{study.editing=null})
         }
         if(studyPanel) StudyDialog(vm,active,requireNotNull(view),{studyPanel=false})
@@ -148,7 +146,6 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var pageManager by remember(s) { mutableStateOf(false) }
     var pageMarks by remember(s) { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
-    var insertMenu by remember { mutableStateOf(false) }
     var adding by remember(active) { mutableStateOf<CardKind?>(null) }
     var listObjects by remember(active) { mutableStateOf(false) }
     fun add(kind:CardKind,text:String="",font:Int=20,color:Int=brush.argb,uri:android.net.Uri?=null) {
@@ -164,16 +161,86 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
     var shapeDialog by remember { mutableStateOf(false) }
     var eraserDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
-    var papers by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
     var regions by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
-    if(custom) PaperDialog(side ?: s,paper) { custom=false }
+    val activePaper=docs.find { it.id==active.doc.id }?.paper ?: active.doc.paper
+    val landscape=androidx.compose.ui.platform.LocalConfiguration.current.run { screenWidthDp>=screenHeightDp }
+    val leading=(active===s)!=swap
+    val pane=when {
+        side==null || display!=0 -> ""
+        landscape -> if(leading) "左栏 · " else "右栏 · "
+        else -> if(leading) "上栏 · " else "下栏 · "
+    }
+    val saveLabel=when {
+        hasError -> "保存出错"
+        primaryState.pending+secondaryState.pending>0 -> "保存中"
+        primaryState.loading || secondaryState.loading -> "加载中"
+        active.access!=null -> "只读"
+        else -> "已保存"
+    }
+    var menu by remember(active) { mutableStateOf("") }
+    var colorDialog by remember { mutableStateOf(false) }
+    var widthDialog by remember { mutableStateOf(false) }
+    var inputPanel by remember { mutableStateOf(false) }
+    var audioPanel by remember(active) { mutableStateOf(false) }
+    var info by remember(active) { mutableStateOf(false) }
+    var exportOptions by remember { mutableStateOf(false) }
+    var editablePdf by rememberSaveable { mutableStateOf(false) }
+    val savePdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        if(it!=null) vm.annotatedPdf(it,s.doc.id,editablePdf)
+    }
+    if(exportOptions) AlertDialog(onDismissRequest={exportOptions=false},title={Text("导出 PDF 副本")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("按当前页序导出可见笔迹。草稿、录音和历史请用资料库的导出工程保留。")
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Checkbox(editablePdf,{editablePdf=it})
+                Text("可编辑批注")
+            }
+            Text(if(editablePdf) "笔锋或字体可能变化，含图形、切割轮廓或连线时请取消勾选。" else "保留书写效果，批注与页面合并。")
+        }
+    },confirmButton={ TextButton({exportOptions=false;savePdf.launch(s.doc.name.take(100).replace('/','_')+".pdf")}) { Text("选择位置") } },
+        dismissButton={TextButton({exportOptions=false}){Text("取消")}})
+    if(info) AlertDialog(onDismissRequest={info=false},title={Text("文档信息")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(pane+active.doc.name)
+            Text(active.doc.displayKind+if(active.pdf!=null) " · "+active.plan.order.size+" 页" else " · 无固定边界")
+            Text(saveLabel+" · 本机保存")
+            Text("在资料库的文件菜单管理历史版本、标签与工程备份。")
+            Text("长按更多操作可打开快捷工具盘。")
+        }
+    },confirmButton={TextButton({info=false}) {Text("关闭")}})
+    fun adjustColor() {
+        if(brush.erase || brush.hand || brush.lasso) vm.switchTool()
+        colorDialog=true
+    }
+    fun adjustWidth() {
+        if(brush.erase) eraserDialog=true
+        else {
+            if(brush.hand || brush.lasso) vm.switchTool()
+            widthDialog=true
+        }
+    }
+    DisposableEffect(vm,firstView,otherView) {
+        vm.exitSelection={
+            selecting=false
+            for(v in listOfNotNull(firstView,otherView)) {
+                v.textSelection.clear()
+                if(v.study.mode!=StudyMode.OFF && v.study.mode!=StudyMode.SKETCH) v.study.select(StudyMode.OFF)
+            }
+        }
+        onDispose {vm.exitSelection=null}
+    }
+    if(custom) PaperDialog(vm,active,activePaper,pane) {custom=false}
+    if(audioPanel) AudioPanel(vm,active) {audioPanel=false}
+    if(colorDialog) PenColorDialog(vm,o,brush) {colorDialog=false}
+    if(widthDialog) PenWidthDialog(vm,o,brush) {widthDialog=false}
+    if(inputPanel) InputPanel(vm,o) {inputPanel=false}
     if(regions) RegionDialog(vm,side ?: s,if(side==null) firstView else otherView) { regions=false }
     fun show(n:Int) {
         display=n
         selecting=false
-        panels=false
+        menu=""
         vm.activeId.value=if(n==2 && side!=null) side.doc.id else s.doc.id
     }
     BackHandler { when {
@@ -211,171 +278,175 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             }
             HorizontalDivider()
         } else if (!focus) {
-            Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Tool(Glyph.BACK,"返回资料库"){leaveEditor()}
-                if(o.tools.left) {
-                    Tool(Glyph.STAR,"常用笔与工具设置"){toolPanel=true}
-                    Tool(Glyph.MORE,"快捷工具盘"){quick=Offset.Unspecified}
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact=maxWidth<740.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>1.35f
+                val wide=maxWidth>=1110.dp && !compact
+                val hidden=o.tools.hidden
+                val moreButton:@Composable ()->Unit = {
+                    Box {
+                        MoreButton({menu="更多"},{quick=Offset.Unspecified})
+                        DropdownMenu(menu=="更多",{menu=""}) {
+                            Text(active.doc.name,Modifier.padding(horizontal=16.dp,vertical=6.dp),
+                                maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium)
+                            Text(active.doc.displayKind+" · "+saveLabel,Modifier.padding(horizontal=16.dp),
+                                style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                            HorizontalDivider(Modifier.padding(vertical=6.dp))
+                            if(compact) {
+                                Entry("分栏与摘录"){menu="分栏"}
+                                Entry("专注模式"){menu="";focus=true}
+                            }
+                            if(compact || ToolGroup.INSERT in hidden) Entry("插入"){menu="插入"}
+                            if(compact || ToolGroup.SHAPES in hidden) {
+                                Entry("图形与直尺"){menu="";shapeDialog=true}
+                                if(brush.shape!=null) Entry("应用描边"){menu="";view?.applyShapeStyle()}
+                                if(brush.ruler || brush.shape!=null) Entry(if(brush.snap) "关闭吸附" else "开启吸附"){
+                                    menu="";vm.brush.value=brush.copy(snap=!brush.snap)
+                                }
+                            }
+                            if(study!=null && active.access==null) {
+                                Entry("学习工具"){menu="";studyPanel=true;selecting=false}
+                                Entry("文字识别与搜索"){menu="";indexDialog=true}
+                            }
+                            Entry("对象互链"){menu="";network=true}
+                            if(active.pdf==null) Entry("思维导图"){menu="";mind=true}
+                            HorizontalDivider()
+                            if(active.pdf==null) Entry("框选导出") {
+                                menu=""
+                                if(!s.penDown && side?.penDown!=true) {
+                                    vm.switchTool()
+                                    vm.activeId.value=active.doc.id
+                                    vm.selection.value=Workspace.Selection(active.doc.id)
+                                }
+                            } else if(active.access==null) {
+                                Entry(if(active.doc.template==null) "导出批注 PDF" else "导出整本 PDF") {
+                                    menu="";exportOptions=true
+                                }
+                            }
+                            Entry("常用笔与工具栏"){menu="";toolPanel=true}
+                            Entry("输入与手势"){menu="";inputPanel=true}
+                            Entry("文档信息"){menu="";info=true}
+                        }
+                        DropdownMenu(menu=="分栏",{menu=""}) {
+                            if(s.access==null && side!=null && display==0) Entry(if(selecting) "取消框选" else "框选摘录") {
+                                val start=!selecting
+                                vm.switchTool()
+                                selecting=start
+                                vm.activeId.value=s.doc.id
+                                menu=""
+                            }
+                            Entry(if(side==null) "打开双栏联动" else "更换关联文档"){menu="";choose=true}
+                            Entry("查看关联摘录"){menu="";excerpts=true}
+                            if(side!=null) {
+                                HorizontalDivider()
+                                if(display!=0) Entry("恢复双栏"){show(0)}
+                                else Entry("交换位置"){swap=!swap;menu=""}
+                                if(display!=1) Entry("仅显示"+s.doc.displayKind){show(1)}
+                                if(display!=2) Entry("仅显示画布"){show(2)}
+                                Entry("结束分栏，保留当前文档"){show(0);vm.standalone(active.doc)}
+                            }
+                        }
+                        DropdownMenu(menu=="插入",{menu=""}) {
+                            if(canEdit && !state.busy) {
+                                Entry("本地图片"){menu="";photo.launch(arrayOf("image/*"))}
+                                for(k in listOf(CardKind.TEXT,CardKind.NOTE)) Entry(k.label){menu="";adding=k}
+                                Entry("框选公式"){menu="";vm.switchTool();study?.select(StudyMode.MATH)}
+                                Entry("录音"){menu="";audioPanel=true}
+                                Entry("连接线与引用"){menu="";network=true}
+                            } else Text(when {
+                                state.busy -> "正在保存，请稍候"
+                                !layer.editable -> "请切换到可写图层"
+                                else -> "当前文档为只读"
+                            },Modifier.padding(16.dp))
+                        }
+                    }
                 }
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    val titleWidth=(maxWidth-360.dp).coerceAtLeast(72.dp)
-                    val compact=maxWidth<540.dp
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
-                        if(!compact) Text(active.doc.name,Modifier.width(titleWidth).padding(start=6.dp),fontSize=16.sp,
-                            fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(when { hasError->"出错"; primaryState.pending+secondaryState.pending>0->"保存中";primaryState.loading || secondaryState.loading->"加载中";else->"已保存" },
-                            Modifier.padding(horizontal=6.dp),color=if(!hasError) colors.onSurfaceVariant else colors.error,
-                            fontSize=12.sp)
-                        if(study!=null && active.access==null) {
-                            TextButton({indexDialog=true},enabled=!state.busy) { Text("离线识别") }
-                            TextButton({studyPanel=true;selecting=false}) { Text(study.mode.label) }
-                            if(study.mode!=StudyMode.OFF) TextButton({study.select(StudyMode.OFF)}) { Text("退出学习") }
+                Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Tool(Glyph.BACK,"返回资料库"){leaveEditor()}
+                    if(o.tools.left) moreButton()
+                    if(!compact) {
+                        Column(Modifier.widthIn(max=if(wide) 165.dp else 112.dp).padding(horizontal=6.dp)) {
+                            Text(active.doc.name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                            Text(saveLabel,maxLines=1,color=if(hasError) colors.error else colors.onSurfaceVariant,
+                                style=MaterialTheme.typography.labelSmall)
                         }
-                        if (s.access==null && side!=null && display==0) TextButton({
-                            if (brush.lasso) vm.brush.value=brush.copy(lasso=false)
-                            selecting=!selecting
-                            vm.activeId.value=s.doc.id
-                        },contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(selecting) "取消框选" else "框选摘录") }
-                        Box {
-                            TextButton({panels=true},contentPadding=PaddingValues(horizontal=6.dp)) {
-                                Text(if(side==null) "联动" else "分栏")
-                                Mark(Glyph.DOWN,size=16.dp)
-                            }
-                            DropdownMenu(panels,{panels=false}) {
-                                Entry(if(side==null) "打开双栏联动" else "更换关联文档"){panels=false;choose=true}
-                                Entry("查看关联摘录"){panels=false;excerpts=true}
-                                if (side!=null) {
+                        Separator()
+                    }
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                        WritingBar(vm,o.tools,brush,wide,compact,canUndo,canRedo,{active.history(it)},
+                            {dialog=true},{eraserDialog=true},{adjustColor()},{adjustWidth()},
+                            {menu="插入"},{shapeDialog=true},{view?.applyShapeStyle()})
+                    }
+                    Box {
+                        Tool(if(active.pdf==null) Glyph.BOARD else Glyph.NOTE,
+                            if(active.pdf==null) "画布与图层" else "页面"){menu="页面"}
+                        DropdownMenu(menu=="页面",{menu=""}) {
+                            if(active.pdf==null || active.doc.template!=null) Entry("纸张与背景"){menu="";custom=true}
+                            if(active.pdf==null) {
+                                Entry("图层 · "+layer.name){menu="";managing=true}
+                                Entry("对象列表"){menu="";listObjects=true}
+                                Entry("位置书签"){menu="";bookmarks=true}
+                                val mini by active.mini.collectAsStateWithLifecycle()
+                                Entry(if(mini) "关闭地图" else "缩略地图"){menu="";active.mini.value=!mini}
+                                Entry("全部内容"){menu="";scope.launch { view?.fitBoard(active.extent()) }}
+                                Entry("命名区域"){menu="";regions=true}
+                            } else {
+                                if(s.access==null) {
+                                    Entry("页面管理"){menu="";pageManager=true}
+                                    Entry(if(rail) "收起缩略图" else "缩略图"){menu="";rail=!rail;selecting=false}
+                                }
+                                Entry("页面书签"){menu="";pageMarks=true}
+                                Entry(s.plan.spread.label+" · "+mode.label+"  ›"){menu="阅读"}
+                                Entry("适应宽度"){menu="";firstView?.fitWidth()}
+                                if(s.access==null) {
                                     HorizontalDivider()
-                                    if(display!=0) Entry("恢复双栏"){show(0)}
-                                    else Entry("交换位置"){swap=!swap;panels=false}
-                                    if(display!=1) Entry("仅显示 PDF"){show(1)}
-                                    if(display!=2) Entry("仅显示画布"){show(2)}
-                                    Entry("结束分栏，保留当前文档"){show(0);vm.standalone(active.doc)}
-                                }
-                                if (side!=null || s.pdf==null) Entry("纸张背景"){panels=false;papers=true}
-                            }
-                        }
-                        if (s.pdf==null || side!=null) Box {
-                            if(side==null) Tool(Glyph.GRID,"纸张背景"){papers=true}
-                            DropdownMenu(papers,{papers=false}) {
-                                Entry("自定义背景") { papers=false;custom=true }
-                                listOf("空白","点阵","方格","横线","护眼纸").forEachIndexed { i,title ->
-                                    Entry((if(i==paper.ordinal) "✓  " else "")+title) { vm.paper(Paper.entries[i]); papers=false }
+                                    Entry(if(hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") {
+                                        menu=""
+                                        if(!s.penDown) vm.hiddenPdf.value=if(hiddenPdf==s.doc.id) null else s.doc.id
+                                    }
+                                    Entry("批注列表"){menu="";annotations=true}
+                                    if(s.doc.template==null) {
+                                        Entry("目录"){menu="";outline=true}
+                                        Entry("查找与复制 PDF 文字"){menu="";reader=true}
+                                        Entry("选字"){menu="";vm.switchTool(hand=true);vm.message.value="长按原页文字，拖动两端手柄选取"}
+                                    }
                                 }
                             }
                         }
-                        Tool(Glyph.SETTINGS,"笔触设置"){dialog=true}
+                        DropdownMenu(menu=="阅读",{menu=""}) {
+                            cn.mojing.core.Spread.entries.forEach { choice ->
+                                Entry((if(choice==s.plan.spread) "✓ " else "")+choice.label) {
+                                    menu="";vm.pages(s,s.plan.copy(spread=choice),page)
+                                }
+                            }
+                            HorizontalDivider()
+                            Reading.entries.forEach { m ->
+                                Entry((if(mode==m) "✓ " else "")+m.label) {firstView?.reading(m);menu=""}
+                            }
+                        }
+                    }
+                    if(!compact) {
+                        Tool(Glyph.SPLIT,"分栏与摘录",side!=null){menu="分栏"}
                         Tool(Glyph.FOCUS,"专注模式"){focus=true}
                     }
-                }
-                if(!o.tools.left) {
-                    Tool(Glyph.MORE,"快捷工具盘"){quick=Offset.Unspecified}
-                    Tool(Glyph.STAR,"常用笔与工具设置"){toolPanel=true}
+                    if(!o.tools.left) moreButton()
                 }
             }
             HorizontalDivider()
-            if(brush.lasso || o.tools.order.any { it !in o.tools.hidden && (it!=ToolGroup.FAVORITES || o.tools.pens.any { p->p.starred }) })
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min=54.dp).padding(horizontal=6.dp),
-                verticalAlignment=Alignment.CenterVertically) {
-                for(group in o.tools.order) {
-                    if(group in o.tools.hidden || (brush.lasso && group!=ToolGroup.MOVE && group!=ToolGroup.HISTORY)) continue
-                    key(group) {
-                        when(group) {
-                            ToolGroup.HISTORY -> {
-                                Tool(Glyph.UNDO,"撤销",enabled=canUndo){active.history(true)}
-                                Tool(Glyph.REDO,"重做",enabled=canRedo){active.history(false)}
-                            }
-                            ToolGroup.MOVE -> {
-                                Tool(Glyph.HAND,"移动",brush.hand){ vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false) }
-                                Tool(Glyph.LASSO,"套索",brush.lasso,enabled=canEdit || brush.lasso) {
-                                    selecting=false
-                                    vm.brush.value=brush.copy(shape=null,lasso=!brush.lasso,hand=false,erase=false)
-                                }
-                            }
-                            ToolGroup.FAVORITES -> {
-                                for(p in o.tools.pens.filter { it.starred }) PenChip(p) { vm.choose(p) }
-                            }
-                            ToolGroup.INSERT -> {
-                                Box {
-                                    TextButton({insertMenu=true},enabled=canEdit && !state.busy) { Text("＋ 插入") }
-                                    DropdownMenu(insertMenu,{insertMenu=false}) {
-                                        DropdownMenuItem({Text("本地图片")},{insertMenu=false;photo.launch(arrayOf("image/*"))})
-                                        for(k in listOf(CardKind.TEXT,CardKind.NOTE)) {
-                                            DropdownMenuItem({Text(k.label)},{insertMenu=false;adding=k})
-                                        }
-                                    }
-                                }
-                                if(active.pdf==null) TextButton({listObjects=true}) { Text("对象列表") }
-                            }
-                            ToolGroup.SHAPES -> {
-                                TextButton({ shapeDialog=true }) {
-                                    Text(brush.shape?.let { "✓ "+it.label } ?: if(brush.ruler) "图形 · 尺" else "图形")
-                                }
-                                if(brush.shape!=null) TextButton({view?.applyShapeStyle()},enabled=canEdit) { Text("应用描边") }
-                                if(brush.shape!=null || brush.ruler) {
-                                    TextButton({vm.brush.value=brush.copy(snap=!brush.snap)}) { Text(if(brush.snap) "✓ 吸附" else "吸附关") }
-                                }
-                            }
-                            ToolGroup.PENS -> {
-                                Pen.entries.forEach { pen ->
-                                    val chosen=brush.shape==null && brush.pen==pen && !brush.erase && !brush.hand
-                                    Surface(onClick={
-                                        val ink=when {
-                                            pen==Pen.MARKER && brush.pen!=pen->swatches[4]
-                                            pen!=Pen.MARKER && brush.pen==Pen.MARKER->swatches[0]
-                                            else->brush.argb
-                                        }
-                                        vm.brush.value=brush.copy(shape=null,pen=pen,hand=false,erase=false,argb=ink)
-                                    },shape=shape,color=if(chosen) colors.primaryContainer else Color.Transparent) {
-                                        Row(Modifier.padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                                            if (chosen) { Mark(Glyph.PEN,colors.onPrimaryContainer,17.dp); Spacer(Modifier.width(5.dp)) }
-                                            Text(pens[pen.ordinal],fontSize=14.sp,color=if(chosen) colors.onPrimaryContainer else colors.onSurface)
-                                        }
-                                    }
-                                }
-                            }
-                            ToolGroup.ERASER -> {
-                                Tool(Glyph.ERASER,brush.rubber.mode.label+"擦除",brush.erase) {
-                                    if(brush.erase) eraserDialog=true
-                                    else vm.brush.value=brush.copy(shape=null,hand=false,erase=true)
-                                }
-                                if(brush.erase) TextButton({ eraserDialog=true }) { Text("橡皮设置") }
-                            }
-                            ToolGroup.COLORS -> {
-                                swatches.forEachIndexed { i,argb ->
-                                    Box(Modifier.size(38.dp).clip(CircleShape).semantics { contentDescription=
-                                        listOf("墨黑","靛蓝","朱红","松绿","金黄","紫色")[i] }
-                                        .clickable {vm.brush.value=brush.copy(argb=argb,erase=false,hand=false)},
-                                        contentAlignment=Alignment.Center) {
-                                        Box(Modifier.size(28.dp).border(if(argb==brush.argb) 2.dp else 0.dp,
-                                            if(argb==brush.argb) colors.primary else Color.Transparent,CircleShape)
-                                            .padding(5.dp).background(Color(argb),CircleShape))
-                                    }
-                                }
-                            }
-                            ToolGroup.WIDTH -> {
-                                listOf(1.2f,2.4f,4.8f).forEach { w ->
-                                    Box(Modifier.size(40.dp).clip(shape)
-                                        .background(if(brush.width==w) colors.primaryContainer else Color.Transparent)
-                                        .semantics { contentDescription="笔宽 $w" }
-                                        .clickable {vm.brush.value=brush.copy(width=w,erase=false,hand=false)},
-                                        contentAlignment=Alignment.Center) {
-                                        Box(Modifier.size((w*2+2).dp).background(colors.onSurface,CircleShape))
-                                    }
-                                }
-                                TextButton({dialog=true}) { Text("调笔") }
-                            }
-                        }
+            if(brush.lasso || selecting || learning || route.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    if(selecting) TextButton({selecting=false}) { Text("取消框选摘录") }
+                    if(study!=null && learning) TextButton({study.select(StudyMode.OFF)}) { Text(study.mode.label+" · 退出学习") }
+                    route.lastOrNull()?.let { ref-> TextButton({vm.follow(ref,back=true)}) { Text("返回引用") } }
+                    if(brush.lasso) {
+                        val controller=view?.lasso
+                        if(!canEdit) Text(if(active.pdf!=null) "请先恢复批注" else "请切换到可写图层",color=colors.onSurfaceVariant)
+                        else if(controller!=null) LassoBar(vm,controller,!state.busy)
+                        TextButton({vm.switchTool()}) { Text("完成") }
                     }
                 }
-                if (brush.lasso) {
-                    val controller=view?.lasso
-                    if(!canEdit) Text(if(active.pdf!=null) "请先恢复 PDF 批注" else "请切换到可写图层",color=colors.onSurfaceVariant)
-                    else if(controller!=null) LassoBar(vm,controller,!state.busy)
-                    TextButton({vm.brush.value=brush.copy(lasso=false)}) { Text("完成") }
-                }
             }
-            HorizontalDivider()
         }
         listening?.let { audio->
             Row(Modifier.fillMaxWidth().background(colors.errorContainer).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
@@ -404,13 +475,42 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { origin=it.positionInWindow() }) {
-            Deck(vm,s,side,o,brush,paper,display,swap,selecting,active.doc.id,
+            Deck(vm,s,side,o,brush,paper,docs.find { it.id==s.doc.id }?.paper ?: s.doc.paper,display,swap,selecting,active.doc.id,
                 rail=rail && !focus && !exporting && !selecting,closeRail={rail=false},
                 onSelectDone={selecting=false;display=0},
                 onView={item,v-> if(item===s) firstView=v else otherView=v },
                 onZoom={item,value->if(item.pdf!=null || side==null) firstZoom=value else otherZoom=value})
+            if(!focus && !exporting) {
+                Surface(Modifier.align(if(o.tools.left) Alignment.BottomStart else Alignment.BottomEnd).padding(8.dp),
+                    shape=shape,shadowElevation=1.dp,color=colors.surface.copy(alpha=.94f)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                        if(brush.erase) {
+                            Text(if(brush.rubber.markersOnly) "仅荧光笔" else brush.rubber.mode.label+"擦除",
+                                Modifier.padding(horizontal=8.dp),color=colors.primary,style=MaterialTheme.typography.labelMedium)
+                        }
+                        if(s.pdf!=null && display!=2) {
+                            Tool(Glyph.LEFT,"上一页",enabled=s.plan.next(page,-1)>=0){vm.page(s.plan.next(page,-1))}
+                            TextButton({jump=true}) { Text("${s.number(page)} / ${s.plan.order.size} 页") }
+                            Tool(Glyph.RIGHT,"下一页",enabled=s.plan.next(page,1)>=0){vm.page(s.plan.next(page,1))}
+                            if(s.doc.template!=null && s.access==null) Tool(Glyph.PLUS,"新增页面",enabled=!primaryState.busy) {
+                                val next=s.plan.insert(page,false)
+                                vm.pages(s,next,next.leaves.lastIndex)
+                            }
+                            Separator()
+                        }
+                        Box {
+                            TextButton({menu="缩放"},Modifier.semantics { contentDescription="视图缩放" }) {Text("${(zoom*100).roundToInt()}%")}
+                            DropdownMenu(menu=="缩放",{menu=""}) {
+                                Entry("放大"){view?.zoom(1.25);menu=""}
+                                Entry("缩小"){view?.zoom(.8);menu=""}
+                                Entry(if(active.pdf!=null) "适应页面" else "回到原点"){view?.reset();menu=""}
+                            }
+                        }
+                    }
+                }
+            }
             if(!exporting && !layer.editable) {
-                Surface(onClick={managing=true},modifier=Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                Surface(onClick={managing=true},modifier=Modifier.align(Alignment.TopCenter).padding(10.dp),
                     shape=shape,color=colors.primaryContainer) {
                     Text(if(!layer.shown) "当前层已隐藏 · 管理图层" else "当前层已锁定 · 管理图层",
                         Modifier.padding(horizontal=12.dp,vertical=8.dp),color=colors.onPrimaryContainer,fontSize=13.sp)
@@ -435,88 +535,6 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 verticalAlignment=Alignment.CenterVertically) {
                 Text("包含纸张、可见图层和摘录图像，省略来源栏与链接",color=colors.onSurfaceVariant,fontSize=13.sp)
             }
-        } else if (!focus) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),
-                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-                if (paperDoc.kind!=Kind.PDF && display!=1) {
-                    TextButton({
-                        if(!s.penDown && side?.penDown!=true) {
-                            selecting=false
-                            if(brush.lasso) vm.brush.value=brush.copy(lasso=false)
-                            vm.activeId.value=paperDoc.id
-                            vm.selection.value=Workspace.Selection(paperDoc.id)
-                        }
-                    }) { Text("框选导出") }
-                    Separator()
-                }
-                if (s.pdf!=null && display!=2) {
-                    if(s.access!=null) Text("加密 · 只读") else {
-                        TextButton({
-                            if(!s.penDown) vm.hiddenPdf.value=if (hiddenPdf==s.doc.id) null else s.doc.id
-                        }) { Text(if (hiddenPdf==s.doc.id) "显示批注" else "隐藏批注") }
-                        Tool(Glyph.SEARCH,"查找与复制 PDF 文字"){reader=true}
-                        TextButton({outline=true}) { Text("目录") }
-                        TextButton({annotations=true}) { Text("批注列表") }
-                        TextButton({
-                            selecting=false
-                            vm.brush.value=brush.copy(shape=null,hand=true,erase=false,lasso=false)
-                            vm.message.value="长按原页文字，拖动两端手柄选取"
-                        }) { Text("选字") }
-                    }
-                    Tool(Glyph.LEFT,"上一页",enabled=s.plan.next(page,-1)>=0){vm.page(s.plan.next(page,-1))}
-                    TextButton({jump=true}) { Text("${s.number(page)} / ${s.plan.order.size} 页") }
-                    Tool(Glyph.RIGHT,"下一页",enabled=s.plan.next(page,1)>=0){vm.page(s.plan.next(page,1))}
-                    Box {
-                        TextButton({reading=true}) { Text(s.plan.spread.label+" · "+mode.label+" ▾") }
-                        DropdownMenu(reading,{reading=false}) {
-                            cn.mojing.core.Spread.entries.forEach { choice ->
-                                Entry((if(choice==s.plan.spread) "✓ " else "")+choice.label) {
-                                    reading=false
-                                    vm.pages(s,s.plan.copy(spread=choice),page)
-                                }
-                            }
-                            HorizontalDivider()
-                            Reading.entries.forEach { m ->
-                                Entry((if(mode==m) "✓ " else "")+m.label) {
-                                    firstView?.reading(m)
-                                    reading=false
-                                }
-                            }
-                        }
-                    }
-                    if(s.access==null) TextButton({pageManager=true}) { Text("页面管理") }
-                    TextButton({firstView?.fitWidth()}) { Text("适应宽度") }
-                    if(s.access==null) TextButton({rail=!rail;selecting=false}) { Text(if(rail) "收起缩略图" else "缩略图") }
-                    TextButton({pageMarks=true}) { Text("页面书签") }
-                    Separator()
-                }
-                if(active.pdf==null) {
-                    TextButton({bookmarks=true},enabled=view!=null && !active.penDown) { Text("位置书签") }
-                    TextButton({managing=true}) {
-                        Text("图层 · "+layer.name,Modifier.widthIn(max=150.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Mark(Glyph.UP,size=16.dp)
-                    }
-                    Separator()
-                }
-                Tool(Glyph.MINUS,"缩小"){view?.zoom(.8)}
-                Text("${(zoom*100).roundToInt()}%",fontSize=13.sp)
-                Tool(Glyph.PLUS,"放大"){view?.zoom(1.25)}
-                TextButton({view?.reset()}) {Text(if(active.pdf!=null) "适应页面" else "回到原点")}
-                Separator()
-                if(active.pdf==null) {
-                    val mini by active.mini.collectAsStateWithLifecycle()
-                    TextButton({active.mini.value=!mini}) { Text(if(mini) "关闭地图" else "缩略地图") }
-                    TextButton({scope.launch { view?.fitBoard(active.extent()) }}) { Text("全部内容") }
-                    TextButton({regions=true}) { Text("命名区域") }
-                }
-                TextButton({network=true},enabled=view!=null && !state.busy) { Text("对象互链") }
-                if(active.pdf==null) TextButton({mind=true},enabled=view!=null) { Text("思维导图") }
-                route.lastOrNull()?.let { ref->
-                    TextButton({vm.follow(ref,back=true)}) { Text("返回引用") }
-                }
-                TextButton({vm.finger(!o.finger)}){Text(if(o.finger) "手指书写 · 开" else "手指书写 · 关")}
-            }
         }
     }
     if(pageManager) PageManager(vm,s) { pageManager=false }
@@ -540,7 +558,7 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     kinds.forEach { kind ->
                         FilterChip(brush.shape==kind,{
-                            selecting=false
+                            vm.switchTool()
                             vm.brush.value=brush.copy(hand=false,erase=false,lasso=false,shape=kind,pen=Pen.BALL)
                             shapeDialog=false
                         },{Text(kind.label)})
@@ -549,15 +567,10 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             }
             Text("拖画图形，轻点轮廓选中。拖蓝点移动或改尺寸，拖橙点旋转。调色和笔宽后点「应用描边」。",fontSize=13.sp)
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("停笔识别",Modifier.weight(1f))
-                Switch(o.recognize,vm::recognize)
-            }
-            Text("用笔画完停留约半秒，预览后可拖动。松手确认，撤销恢复手写。",fontSize=13.sp)
-            Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("显示直尺",Modifier.weight(1f))
                 Switch(brush.ruler,{
-                    selecting=false
-                    vm.brush.value=brush.copy(ruler=it,hand=false,erase=false)
+                    vm.switchTool()
+                    vm.brush.value=brush.copy(ruler=it,hand=false,erase=false,lasso=false)
                 })
             }
             Text("拖尺身移动，拖右侧圆点旋转，沿刻度边划线。吸附可对齐端点和每 15° 的方向。",fontSize=13.sp)
@@ -568,11 +581,13 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
             shapeDialog=false
         }) {Text("返回手写")}})
     if(eraserDialog) EraserDialog(brush.rubber,{ eraserDialog=false }) {
-        vm.brush.value=brush.copy(shape=null,rubber=it,erase=true,hand=false,lasso=false)
+        vm.switchTool(erase=true)
+        vm.brush.value=vm.brush.value.copy(rubber=it)
+        vm.tools { kit -> kit.copy(rubber=it) }
         eraserDialog=false
     }
     if(toolPanel) ToolPanel(vm,o,brush){toolPanel=false}
-    if (dialog) Settings(vm,brush,o){dialog=false}
+    if(dialog) PenPanel(vm,o,brush){dialog=false}
     if(outline) OutlinePanel(s) { outline=false }
     if(annotations) Annotations(s,hiddenPdf!=s.doc.id) { annotations=false }
     if(reader && s.pdf!=null) TextReader(s,{reader=false}) { rows,index->matches=rows;visit(index) }
@@ -642,45 +657,6 @@ internal val swatches=listOf(0xff213451,0xff3568ad,0xffb44343,0xff25816a,0xffefb
 @Composable private fun Separator() {
     VerticalDivider(Modifier.padding(horizontal=6.dp).height(22.dp))
 }
-@Composable private fun Settings(vm:Workspace,b:Brush,o:Options,dismiss:()->Unit) {
-    var color by remember { mutableStateOf("%06X".format(b.argb and 0xffffff)) }
-    var w by remember {mutableFloatStateOf(b.width)}
-    var a by remember {mutableFloatStateOf(b.opacity)}
-    var smooth by remember {mutableFloatStateOf(b.smoothing ?: o.smooth)}
-    var pressure by remember {mutableFloatStateOf(b.pressure)}
-    var shortcuts by remember { mutableStateOf(o.gestures) }
-    var finger by remember {mutableStateOf(o.finger)}
-    AlertDialog(onDismissRequest=dismiss,title={Text("笔触与输入")},text={
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            PenPreview(b.copy(argb=(color.toIntOrNull(16) ?: b.argb) or 0xff000000.toInt(),width=w,opacity=a,pressure=pressure),smooth)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(color,{color=it.filter { c -> c.digitToIntOrNull(16)!=null }.take(6)},
-                label={Text("颜色 · RGB 十六进制")},prefix={ Text("#") },singleLine=true,shape=shape)
-            Spacer(Modifier.height(12.dp))
-            Text("基准笔宽  %.1f".format(w))
-            Slider(w,{w=it},valueRange=.5f..12f)
-            Text("不透明度  ${(a*100).roundToInt()}%")
-            Slider(a,{a=it},valueRange=.12f..1f)
-            Text("压感灵敏度  ${(pressure*100).roundToInt()}%")
-            Slider(pressure,{pressure=it},valueRange=0f..2f)
-            Text("平滑度  ${(smooth*100).roundToInt()}%")
-            Slider(smooth,{smooth=it},valueRange=0f.. .82f)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("允许单指书写",Modifier.weight(1f))
-                Switch(finger,{finger=it})
-            }
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("双指轻点撤销，三指轻点重做",Modifier.weight(1f))
-                Switch(shortcuts,{shortcuts=it})
-            }
-            Text("双指移动或缩放。在「常用笔与工具设置 → 操作习惯」中调整笔键或开启悬停快捷盘。",fontSize=13.sp,color=colors.onSurfaceVariant)
-        }
-    },confirmButton={TextButton({
-        vm.brush.value=b.copy(argb=color.toInt(16) or 0xff000000.toInt(),width=w,opacity=a,pressure=pressure,smoothing=smooth,erase=false,hand=false,lasso=false)
-        vm.finger(finger);vm.smooth(smooth);vm.gestures(shortcuts);dismiss()
-    },enabled=color.length==6){Text("应用")}},dismissButton={TextButton(dismiss){Text("取消")}})
-}
-
 @Composable private fun CardDialog(kind:CardKind,original:Stroke?,initialColor:Int,dismiss:()->Unit,
                                    apply:(String,Int,Int)->Unit) {
     var text by rememberSaveable { mutableStateOf(original?.card?.text.orEmpty()) }

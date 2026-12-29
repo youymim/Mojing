@@ -57,7 +57,7 @@ class ActivitySmokeTest {
         ui.onNodeWithText("本地自动备份").performClick()
         ui.onNodeWithText("选择本地文件夹").assertIsDisplayed()
         ui.onNodeWithText("返回").performClick()
-        ui.onNodeWithText("新建画布").performClick()
+        ui.onNodeWithText("无限画布").performClick()
         ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("函数图像")
         ui.onNodeWithText("确定").performClick()
         settle {
@@ -93,7 +93,21 @@ class ActivitySmokeTest {
         settle { vm.session.value?.state?.value?.busy==false }
         ui.runOnIdle { assertEquals(1,vm.session.value?.space?.size) }
         capture("editor")
-        ui.onNodeWithText("＋ 插入").performScrollTo().performClick()
+        // Real toolbar transition from lasso, followed by a single stylus contact and undo.
+        ui.onNodeWithContentDescription("套索").performClick()
+        settle { root.sheet()!!.brush.lasso }
+        ui.onNodeWithContentDescription("整笔擦除").performScrollTo().performClick()
+        settle { root.sheet()!!.brush.run { erase && !lasso && !hand } }
+        gesture(10 to -25,10 to 25)
+        settle { vm.session.value!!.space.size==0 && !vm.session.value!!.state.value.busy }
+        ui.onNodeWithContentDescription("撤销").performScrollTo().performClick()
+        settle { vm.session.value!!.space.size==1 && !vm.session.value!!.state.value.busy }
+        ui.onNodeWithText("钢笔").performScrollTo().performClick()
+        fun show(menu:String,label:String) {
+            ui.onNodeWithContentDescription(menu).performClick()
+            ui.onNodeWithText(label).performScrollTo().performClick()
+        }
+        ui.onNodeWithContentDescription("插入").performScrollTo().performClick()
         ui.onNodeWithText("便签").performClick()
         ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("第一行\n第二行")
         ui.onNodeWithText("确定").performClick()
@@ -118,7 +132,7 @@ class ActivitySmokeTest {
         ui.onNodeWithContentDescription("撤销").performClick()
         settle { vm.session.value!!.space.size==1 && !vm.session.value!!.state.value.busy }
         ui.onNodeWithText("图形").performClick()
-        ui.onNodeWithText("停笔识别").assertExists()
+        ui.onNodeWithText("显示直尺").assertExists()
         ui.onNodeWithText("椭圆").performClick()
         settle { root.sheet()?.brush?.shape==ShapeKind.ELLIPSE }
         gesture(-130 to -60,0 to 20,130 to 60)
@@ -130,7 +144,7 @@ class ActivitySmokeTest {
         settle { root.sheet()?.brush?.shape==null }
         ui.onNodeWithContentDescription("撤销").performClick()
         settle { vm.session.value!!.space.size==1 && !vm.session.value!!.state.value.busy }
-        ui.onNodeWithText("框选导出").performClick()
+        show("更多操作","框选导出")
         ui.onNodeWithText("存为 PNG").assertIsNotEnabled()
         gesture(120 to 70,-120 to -70,cancel=true)
         assertNull(vm.selection.value?.area)
@@ -193,7 +207,7 @@ class ActivitySmokeTest {
         ui.onNodeWithText("函数图像").performClick()
         settle { vm.session.value?.space?.size==3 && root.sheet()!=null }
         assertEquals(transformed,vm.session.value!!.space.query(area))
-        ui.onNodeWithText("图层 · 底稿").performClick()
+        show("画布与图层","图层 · 底稿")
         ui.onNodeWithText("新建图层").performClick()
         ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("推导")
         ui.onNodeWithText("确定").performClick()
@@ -202,13 +216,13 @@ class ActivitySmokeTest {
         ui.onNodeWithText("完成").performClick()
         gesture(0 to 10,30 to 20,55 to 10)
         assertEquals(1,vm.session.value!!.space.size)
-        ui.onNodeWithText("图层 · 推导").performClick()
+        show("画布与图层","图层 · 推导")
         ui.onAllNodesWithText("锁定")[0].performClick()
         settle { vm.session.value!!.currentLayer.locked && !vm.session.value!!.state.value.busy }
         ui.onNodeWithText("完成").performClick()
         gesture(20 to 10,40 to 10,55 to 30)
         assertEquals(1,vm.session.value!!.space.size)
-        ui.onNodeWithText("框选导出").performClick()
+        show("更多操作","框选导出")
         gesture(200 to 120,-200 to -120)
         ui.onNodeWithText("存为 PNG").assertIsEnabled()
         capture("board-selection")
@@ -231,25 +245,26 @@ class ActivitySmokeTest {
         ui.runOnIdle { root.sheet()!!.locate(Box(1500.0,-2000.0,1700.0,-1800.0)) }
         val saved=vm.session.value!!.pose!!
         assertEquals(1600.0,saved.x,0.0)
-        click("位置书签")
+        show("画布与图层","位置书签")
         click("收藏当前位置")
         enter("第二题")
         waitForText("第二题")
         click("完成")
+        ui.onNodeWithContentDescription("视图缩放").performClick()
         click("回到原点")
         ui.onNodeWithContentDescription("返回资料库").performClick()
         settle { !vm.busy.value && root.sheet()==null }
         click("函数图像")
         settle { (root.sheet()?.width ?: 0)>0 && vm.session.value?.state?.value?.busy==false }
         assertEquals(Pose(0.0,0.0),vm.session.value!!.pose)
-        click("位置书签")
+        show("画布与图层","位置书签")
         click("重命名")
         enter("二次函数")
         click("二次函数")
         ui.waitForIdle()
         assertEquals(saved,vm.session.value?.pose)
         settle { vm.session.value?.state?.value?.busy==false }
-        click("位置书签")
+        show("画布与图层","位置书签")
         click("删除")
         click("取消")
         click("删除")
@@ -258,11 +273,10 @@ class ActivitySmokeTest {
         assertEquals(saved,vm.session.value?.pose)
         click("完成")
         fun bottom(label:String) {
-            ui.onNodeWithText(label).performScrollTo()
-            click(label)
+            show(if(label in listOf("思维导图","对象互链")) "更多操作" else "画布与图层",label)
         }
         bottom("缩略地图")
-        waitForText("关闭地图")
+        settle { vm.session.value!!.mini.value }
         capture("board-map")
         bottom("关闭地图")
         bottom("命名区域")

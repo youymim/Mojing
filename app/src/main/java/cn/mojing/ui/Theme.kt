@@ -35,6 +35,7 @@ val shape=RoundedCornerShape(9.dp)
     val error by vm.message.collectAsStateWithLifecycle()
     val scheme=when(options.theme) {
         Theme.LIGHT -> lightColorScheme(primary=Color(0xff416891),onPrimary=Color.White,
+            surfaceContainerHigh=Color(0xfff7f9fd),secondaryContainer=Color(0xffdfeaf7),onSecondaryContainer=Color(0xff274e77),
             primaryContainer=Color(0xffdfeaf7),onPrimaryContainer=Color(0xff274e77),
             background=Color(0xfff6f8fb),surface=Color.White,onSurface=Color(0xff1d2c3e),
             onSurfaceVariant=Color(0xff607084),surfaceVariant=Color(0xffeff3f8),
@@ -63,13 +64,13 @@ val shape=RoundedCornerShape(9.dp)
             val cancel={ prompt.answer.complete(null);Unit }
             AlertDialog(onDismissRequest=cancel,title={Text("本地解锁 PDF")},text={
                 Column {
-                    Text(if(prompt.retry) "密码不正确，请重试。" else "仅限有权阅读的文件。以只读模式打开，本次关闭后需重新输入。")
+                    Text(if(prompt.retry) "密码不正确，请重试。" else "仅用于本次查看或删除授权，密码不会保存。")
                     OutlinedTextField(value,{value=it},singleLine=true,label={Text("打开密码")},
                         visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
                             keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
                 }
-            },confirmButton={TextButton({prompt.answer.complete(value);value=""},enabled=value.isNotEmpty()) { Text("打开") }},
+            },confirmButton={TextButton({prompt.answer.complete(value);value=""},enabled=value.isNotEmpty()) { Text("验证") }},
                 dismissButton={TextButton(cancel) { Text("取消") }})
         }
         Surface(Modifier.fillMaxSize(),color=colors.background,contentColor=colors.onSurface) {
@@ -104,7 +105,7 @@ val shape=RoundedCornerShape(9.dp)
 }
 
 enum class Glyph {
-    MENU,HOME,STAR,FOLDER,TAG,TRASH,SEARCH,BOARD,NOTE,PDF,MORE,GRID,LIST,PLUS,MINUS,BACK,UNDO,REDO,
+    SPLIT,SORT,MENU,HOME,STAR,FOLDER,TAG,TRASH,SEARCH,BOARD,NOTE,PDF,MORE,GRID,LIST,PLUS,MINUS,BACK,UNDO,REDO,
     LASSO,ERASER,PEN,HAND,FOCUS,LEFT,RIGHT,SETTINGS,CLOSE,CHECK,PIN,UP,DOWN
 }
 
@@ -123,6 +124,8 @@ enum class Glyph {
             fun box(x:Int,y:Int,w:Int,h:Int)=drawRoundRect(tint,Offset(x.toFloat(),y.toFloat()),
                 Size(w.toFloat(),h.toFloat()),CornerRadius(1.7f),style=stroke)
             when(g) {
+                Glyph.SPLIT -> { box(3,4,7,16);box(14,4,7,16) }
+                Glyph.SORT -> { line(3,6,21,6); line(3,12,16,12); line(3,18,10,18) }
                 Glyph.MENU -> { box(3,4,18,16); line(9,4,9,20) }
                 Glyph.HOME -> { drawCircle(tint,9f,Offset(12f,12f),style=stroke); path(12,7,12,12,16,14) }
                 Glyph.STAR -> path(12,3,15,9,22,10,17,15,18,21,12,18,6,21,7,15,2,10,9,9,12,3)
@@ -168,11 +171,15 @@ enum class Glyph {
         }
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Tool(g:Glyph,label:String,selected:Boolean=false,enabled:Boolean=true,click:()->Unit) {
-    IconButton(click,Modifier.size(44.dp).semantics { contentDescription=label },
+    TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip={ PlainTooltip { Text(label) } },state=rememberTooltipState()) {
+    IconButton(click,Modifier.size(48.dp).semantics { contentDescription=label;this.selected=selected },
         enabled=enabled,colors=IconButtonDefaults.iconButtonColors(
             containerColor=if(selected) colors.primaryContainer else Color.Transparent,
             contentColor=if(selected) colors.onPrimaryContainer else colors.onSurface)) { Mark(g) }
+    }
 }
 @Composable fun Entry(name:String,click:()->Unit) {
     DropdownMenuItem(text={ Text(name) },onClick=click)

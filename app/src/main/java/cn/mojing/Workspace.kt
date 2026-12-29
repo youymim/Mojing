@@ -151,7 +151,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
         } finally { transfer.value=null }
     }
     fun annotatedPdf(uri:Uri,id:String,editable:Boolean=false)=transition {
-        if (session.value!=null) return@transition
+        if (session.value!=null && (session.value?.doc?.id!=id || !ready())) return@transition
         try {
             val pages=PdfExport(getApplication(),catalog,editable).export(id,uri) { transfer.value=it }
             message.value="已另存 $pages 页 PDF，原件和可编辑笔迹保留在墨境中。"
@@ -273,10 +273,46 @@ class Workspace(app:Application):AndroidViewModel(app) {
         busy.value=true
         perform { try { action() } finally { busy.value=false } }
     }
+    internal val trashBin=TrashBin(app,database)
+    internal fun recycleFolder(folder:Folder)=transition {
+        check(session.value==null && batchJob?.isActive!=true) { "请等待当前操作完成" }
+        trashBin.recycle(folder)
+        message.value=if(folder.trash) "已恢复文件夹及其中的文件。" else "文件夹及内容已移入回收站。"
+    }
+    internal fun purge(plan:TrashPlan?)=transition {
+        check(session.value==null && secondary.value==null && batchJob?.isActive!=true) { "请先退出编辑器并等待批量处理结束" }
+        try {
+            transfer.value="正在检查文件引用"
+            indexJob?.cancelAndJoin()
+            voice.stopAndJoin()
+            graphHistory.busy.first { !it }
+            edits.children.toList().joinAll()
+            graphHistory.forget(plan?.documents.orEmpty().mapTo(hashSetOf()){it.id})
+            inkClipboard.value=null
+            route.value=emptyList()
+            selection.value=null
+            covers.trim()
+            if(plan==null) trashBin.resume()
+            else trashBin.purge(plan,::askPassword) { transfer.value=it }
+            message.value=if(plan==null) "已完成待处理的文件清理。" else "已彻底删除 "+plan.documents.size+" 份文件和 "+plan.folders.size+" 个文件夹。"
+        } finally {
+            covers.trim()
+            transfer.value=null
+        }
+    }
+    internal fun clearBackupPoint(name:String,expected:BackupLocation)=transition {
+        check(preferences.options.first().backup==expected) { "备份目录已变更，请重新选择" }
+        rolling(expected).removePoint(name,expected.owner)
+        message.value="已单独删除所选自动备份。"
+    }
+
     init {
         perform {
             try {
                 withContext(Dispatchers.IO) { catalog.find("") }
+                try { trashBin.resume() }
+                catch(e:CancellationException) { throw e }
+                catch(_:Exception) { message.value="部分文件清理未完成，请在回收站重试。" }
                 viewModelScope.launch { try { covers.observe() } catch(e:Exception) { alert(e) } }
                 var rejected=0
                 val pending=journal.replay(catalog) { rejected++ }
@@ -287,6 +323,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
                     warnings.add("本机剩余空间不足 64 MiB，请释放空间或将资料另存至其他设备。")
                 if(warnings.isNotEmpty()) message.value=warnings.joinToString(" ")
                 val prefs=preferences.options.first()
+                brush.value=prefs.tools.restore(brush.value)
                 if (prefs.last.isNotEmpty()) catalog.find(prefs.last)?.takeUnless { it.trash }?.let { main ->
                     val other=if (prefs.companionId.isBlank()) null
                         else catalog.find(prefs.companionId)?.takeUnless { it.trash || it.kind==Kind.PDF }
@@ -410,7 +447,7 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun moveClip(board:Session,clip:Excerpt) { if(clip.board==board.doc.id) changeClip(clip) }
     fun editClip(clip:Excerpt,value:String)=changeClip(clip,text=value)
     fun deleteClip(clip:Excerpt)=changeClip(clip,remove=true)
-    fun addCard(target:Session,area:Box,kind:CardKind,value:String="",font:Int=20,color:Int=0xff213451.toInt(),uri:Uri?=null)=perform {
+    fun addCard(target:Session,area:Box,kind:CardKind,value:String="",font:Int=20,color:Int=0xff213451.toInt(),uri:Uri?=null,png:ByteArray?=null)=perform {
         check(target.access==null && target.currentLayer.editable && !target.penDown && !target.state.value.busy) { "请先切换到可写图层并等待保存完成" }
         target.penDown=true
         try {
@@ -419,7 +456,9 @@ class Workspace(app:Application):AndroidViewModel(app) {
                 val w=(area.r-area.l)*.62;val h=(area.b-area.t)*.68
                 require(w>0 && h>0)
                 if(kind==CardKind.IMAGE) {
-                    val (key,ratio)=Pictures(getApplication()).import(requireNotNull(uri))
+                    val pictures=Pictures(getApplication())
+                    val (key,ratio)=if(png!=null) png.inputStream().use { pictures.store(it) }
+                        else pictures.import(requireNotNull(uri))
                     val size=minOf(w,h/ratio,600.0)
                     Card(kind,center,size,size*ratio,image=key)
                 } else {
@@ -570,7 +609,14 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun star(d:Document)=perform { catalog.star(d.id) }
     fun pin(d:Document)=perform { catalog.pin(d.id) }
     fun trash(d:Document)=perform { operations.apply(d.id,if(d.trash) BatchAction.RESTORE else BatchAction.TRASH,null) }
-    fun paper(p:Paper)=perform { (secondary.value ?: session.value)?.let { catalog.paper(it.doc.id,p) } }
+    fun paper(target:Session,p:Paper,style:BoardStyle)=transition {
+        check((target===session.value || target===secondary.value) && target.doc.id==style.doc)
+        check(target.access==null && (target.pdf==null || target.doc.template!=null))
+        database.withTransaction {
+            catalog.paper(style.doc,p)
+            catalog.saveStyle(style)
+        }
+    }
     internal val performance=Performance()
     fun fastInk(value:Boolean)=perform { preferences.fastInk(value) }
     fun theme(t:Theme)=perform { preferences.theme(t) }
@@ -581,21 +627,24 @@ class Workspace(app:Application):AndroidViewModel(app) {
     fun smooth(value:Float)=perform { preferences.smooth(value) }
     val palette=MutableSharedFlow<Pair<Float,Float>>(extraBufferCapacity=1)
     fun tools(update:(ToolKit)->ToolKit)=perform { preferences.tools(update) }
+    internal var exitSelection:(()->Unit)?=null
     fun choose(p:FavoritePen) {
         if(session.value?.penDown==true || secondary.value?.penDown==true) return
+        exitSelection?.invoke()
         brush.value=p.applyTo(brush.value)
         smooth(p.smooth)
+        tools { it.rememberPen(p) }
     }
     fun switchTool(pen:Pen?=null,erase:Boolean=false,hand:Boolean=false,lasso:Boolean=false) {
         if(session.value?.penDown==true || secondary.value?.penDown==true) return
         val b=brush.value
-        val color=when {
-            pen==null || pen==b.pen -> b.argb
-            pen==Pen.MARKER -> 0xffefba27.toInt()
-            b.pen==Pen.MARKER -> Brush().argb
-            else -> b.argb
+        exitSelection?.invoke()
+        val selected=options.value.tools.select(b,pen,erase,hand,lasso)
+        brush.value=selected
+        if(pen!=null && pen!=options.value.tools.lastPen) {
+            val profile=FavoritePen.capture(pen.name,selected,options.value.smooth,false)
+            tools { it.rememberPen(profile) }
         }
-        brush.value=b.copy(erase=erase,hand=hand,lasso=lasso,shape=null,ruler=false,pen=pen ?: b.pen,argb=color)
     }
     fun shortcut(key:Int,shift:Boolean):Boolean {
         if(selection.value!=null || busy.value) return false

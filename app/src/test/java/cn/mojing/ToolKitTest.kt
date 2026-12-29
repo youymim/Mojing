@@ -119,7 +119,8 @@ class ToolKitTest {
         icon("文件导航")
         ui.runOnIdle { vm.create("工具测试",Kind.BOARD,null) }
         waitFor { !vm.busy.value && root.sheet()!=null && vm.session.value?.state?.value?.busy==false }
-        icon("常用笔与工具设置")
+        icon("更多操作")
+        ui.onNodeWithText("常用笔与工具栏").performScrollTo().performClick()
         ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("课堂")
         ui.onNodeWithText("＋ 保存当前笔并收藏").performScrollTo().performClick()
         text("保存设置")
@@ -129,7 +130,8 @@ class ToolKitTest {
         }
         waitFor { root.sheet()?.options?.tools?.floating==true }
         ui.onNodeWithText("钢笔").assertDoesNotExist()
-        icon("常用笔与工具设置")
+        icon("更多操作")
+        ui.onNodeWithText("常用笔与工具栏").performScrollTo().performClick()
         text("工具栏")
         ui.onNodeWithText("恢复默认工具栏").performScrollTo().performClick()
         text("保存设置")

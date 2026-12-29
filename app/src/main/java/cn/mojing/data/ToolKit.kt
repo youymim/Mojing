@@ -8,8 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class ToolGroup(val label:String) {
-    HISTORY("撤销与重做"), MOVE("移动与套索"), FAVORITES("收藏笔"), INSERT("插入与对象"),
-    SHAPES("图形与直尺"), PENS("四种笔"), ERASER("橡皮"), COLORS("颜色"), WIDTH("粗细")
+    HISTORY("撤销与重做"), MOVE("移动与套索"), PENS("四种笔"), ERASER("橡皮"),
+    COLORS("颜色"), WIDTH("粗细"), FAVORITES("收藏笔"), INSERT("插入与对象"), SHAPES("图形与直尺")
 }
 enum class PenAction(val label:String) {
     ERASE("临时橡皮"), MENU("快捷盘"), UNDO("撤销"), REDO("重做"), IGNORE("忽略")
