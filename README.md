@@ -1,12 +1,18 @@
 # 墨境 Android 原版
 
+[下载原版 1.4.7 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [完整源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [测试版说明与备用下载](https://github.com/youymim/Mojing/releases/tag/v1.4.7)
+
+Android 10 及以上，包名 cn.mojing，版本码 32。请先备份资料库并在应用外保留副本，再直接覆盖安装。不要卸载或清除数据。与 0.8.0、0.14.0 的包名、签名和版本递增检查通过，实机迁移待验证。
+
+[文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/52336501955) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
+
+## 历史版本（预览版已停更）
+
 [下载原版 0.14.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.14.0.apk) · [0.14.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/fbddc604959049fe18cfb6e07c341dada9c59347.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.14.0)
 
 Android 10 及以上，包名 `cn.mojing`，版本码 15。包含 0.13.0 画布里程碑，新增缩略地图、命名区域、背景自定义、对象互链、连接线和思维导图。可从 0.12.0 直接升级。请在旧版设置中「备份资料库」并保留应用外副本，再直接覆盖安装。请勿卸载或清除数据。新归档 v11 需要 0.14.0 或更新版本。小米平板真机升级仍待验证。
 
 [文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/52051077924) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
-
-## 历史版本（预览版已停更）
 
 [下载原版 0.12.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.12.0.apk) · [0.12.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/e6b3372034f7e4bb9a710b821a45539a5b3039ea.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.12.0)
 
