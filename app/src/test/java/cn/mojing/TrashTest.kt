@@ -195,6 +195,52 @@ class TrashTest {
         assertEquals(1,Archive(ctx,db).save(ByteArrayOutputStream(),board.id))
     }
 
+    @Test fun detachedLongTextPreservesLastLineAndRemainsEditable()=isolated { db,dao,bin->
+        val pdf=Notebooks(ctx,db).create("教材",null,SheetSize.A5,false,Paper.LINES,1)
+        val board=Document(name="课堂笔记",kind=Kind.BOARD)
+        dao.create(board)
+        db.relations().connect(Pairing(pdf.id,board.id))
+        val value="摘".repeat(MAX_CLIP_TEXT-13)+"\n"+"末".repeat(12)
+        val clip=Excerpt(pdf=pdf.id,board=board.id,title="教材",page=0,crop=box,x=0.0,y=0.0,width=400.0,
+            original="原文",content="剪辑",coordinates="10,10,90,10,90,40,10,40",textHeight=40.0).withText(value)
+        val original=clip.asStroke()
+        val row=original.copy(tip=original.tip.copy(argb=0)).row(board.id,0)
+        dao.insertStroke(row)
+        dao.setTrash(pdf.id,true)
+        bin.purge(bin.preview(TrashRequest(setOf(pdf.id))))
+        val saved=dao.inkBatch(board.id,0).single().stroke()
+        val c=requireNotNull(saved.card)
+        assertEquals(value,c.text)
+        assertEquals(CardKind.TEXT,c.kind)
+        assertEquals(16,c.font)
+        assertEquals(0xff213451.toInt(),saved.tip.argb)
+        assertEquals(original.bounds,saved.bounds)
+        assertNull(c.source)
+        assertTrue(c.height>4096)
+        val editable=textCard(CardKind.TEXT,value,c.font,c.center,c.width,c.angle)
+        assertEquals(value,editable.text)
+        assertTrue(runCatching { textCard(CardKind.TEXT,value+"x",16,c.center,c.width) }.isFailure)
+        val last=android.graphics.Bitmap.createBitmap(400,40,android.graphics.Bitmap.Config.ARGB_8888)
+        val preview=renderCard(ctx,saved,1024)
+        drawCard(android.graphics.Canvas(last),c,preview,0.0,c.height-40.0,1.0,true)
+        val expected=android.graphics.Bitmap.createBitmap(400,40,android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(expected).apply {
+            translate(12f,12f-(c.height-40.0).toFloat())
+            clipLayout(value).draw(this)
+        }
+        assertTrue((0 until last.height).any { y->(0 until last.width).any { x->
+            android.graphics.Color.alpha(last.getPixel(x,y))>180
+        } })
+        assertTrue(expected.sameAs(last))
+        expected.recycle();last.recycle();preview.recycle()
+        val output=ByteArrayOutputStream()
+        val archive=Archive(ctx,db)
+        assertEquals(1,archive.save(output,board.id))
+        assertEquals(1,archive.restore(output.toByteArray().inputStream()))
+        val restored=dao.documents().first().single { it.id!=board.id }
+        assertEquals(value,dao.inkBatch(restored.id,0).single().stroke().card?.text)
+    }
+
     @Test fun failedFilePhaseResumesAfterReopenAndRechecksReferences()=runBlocking {
         val name=uid()
         val d=Document(name="清理续作",kind=Kind.NOTE,trash=true)

@@ -48,6 +48,7 @@ internal class TrashFiles(private val context:Context) {
     }
 
     suspend fun clean(keys:Set<String>) {
+        clearLongTextPreviews()
         for(key in keys) {
             currentCoroutineContext().ensureActive()
             owned(key).forEach(::remove)
@@ -103,8 +104,12 @@ internal class TrashFiles(private val context:Context) {
     suspend fun detach(stroke:Stroke):Stroke {
         val card=requireNotNull(stroke.card)
         require(card.kind==CardKind.CLIP && card.source!=null)
-        if(card.text.isNotEmpty())
-            return stroke.copy(card=card.copy(kind=CardKind.TEXT,source=null))
+        if(card.text.isNotEmpty()) {
+            // CLIP has always ignored both the card's stored size and the stroke's tip colour.
+            // Keep the complete text, rotated bounds and centre, including invisible undo revisions.
+            return stroke.copy(card=card.copy(kind=CardKind.TEXT,source=null,font=16),
+                tip=stroke.tip.copy(argb=0xff213451.toInt()))
+        }
         check(stage.isDirectory || stage.mkdirs())
         val temp=File.createTempFile("clip-",".part",stage)
         try {

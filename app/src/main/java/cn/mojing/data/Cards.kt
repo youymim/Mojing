@@ -83,15 +83,16 @@ internal class Pictures(private val ctx:Context) {
     }
 }
 
-private fun layout(text:String,size:Int,color:Int):StaticLayout {
+private fun layout(text:String,size:Int,color:Int,spacing:Float=3f):StaticLayout {
     val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize=size.toFloat();this.color=color }
-    return StaticLayout.Builder.obtain(text,0,text.length,paint,376).setLineSpacing(3f,1f).build()
+    return StaticLayout.Builder.obtain(text,0,text.length,paint,376).setLineSpacing(spacing,1f).build()
 }
 
 internal fun textCard(kind:CardKind,text:String,font:Int,center:Dot,width:Double,angle:Double=0.0):Card {
-    require(text.isNotBlank() && text.length<=4000 && font in 8..96)
+    val limit=if(kind==CardKind.TEXT) MAX_CLIP_TEXT else 4000
+    require(text.isNotBlank() && text.length<=limit && font in 8..96)
     val height=max(if(kind==CardKind.NOTE) 192 else 48,layout(text,font,Color.BLACK).height+24)
-    require(height<=4096) { "文字过长，请分成多个文本框" }
+    require((kind==CardKind.TEXT || height<=4096) && width*height/400<=1e6) { "文字过长，请分成多个文本框" }
     return Card(kind,center,width,width*height/400,angle,text,font)
 }
 
@@ -102,6 +103,19 @@ internal suspend fun Catalog.previewSource(s:Stroke):Stroke {
     if(card.text.isNotEmpty()) return s
     val slot=originalPage(link.pdf,link.page) ?: return s
     return s.copy(card=card.copy(source=link.copy(page=slot)))
+}
+
+// The card cache owns the bitmaps. Keep only a bounded set of their precomputed long-text
+// layouts so a zoomed-in viewport can draw the visible lines at device resolution.
+private val longTextPreviews=java.util.WeakHashMap<Bitmap,StaticLayout>()
+internal fun clearLongTextPreviews()=synchronized(longTextPreviews) { longTextPreviews.clear() }
+
+private fun StaticLayout.drawTextBox(canvas:Canvas,w:Float,h:Float) {
+    canvas.save()
+    canvas.scale(w/400f,min(w/400f,h/(height+24)))
+    canvas.translate(12f,12f)
+    draw(canvas)
+    canvas.restore()
 }
 
 internal fun renderCard(context:Context,s:Stroke,edge:Int):Bitmap {
@@ -131,8 +145,16 @@ internal fun renderCard(context:Context,s:Stroke,edge:Int):Bitmap {
             canvas.drawColor(0xffffedab.toInt())
             canvas.drawRect(0f,0f,400f,6f,Paint().apply { color=0xffe9b944.toInt() })
         }
-        canvas.translate(12f,12f)
-        layout(card.text,card.font,s.tip.argb).draw(canvas)
+        // Original text excerpts used 2 px line spacing. A detached card keeps its exact
+        // geometry, so fit the layout even on devices with different font metrics.
+        val normal=layout(card.text,card.font,s.tip.argb)
+        val body=if(card.kind==CardKind.TEXT && card.font==16 && normal.height+24>h+.01)
+            layout(card.text,16,s.tip.argb,2f) else normal
+        body.drawTextBox(canvas,400f,h.toFloat())
+        if(card.kind==CardKind.TEXT && body.height>4096) synchronized(longTextPreviews) {
+            if(longTextPreviews.size>=32) longTextPreviews.keys.iterator().run { if(hasNext()) { next();remove() } }
+            longTextPreviews[bitmap]=body
+        }
     }
     return bitmap
 }
@@ -144,7 +166,15 @@ internal fun drawCard(canvas:Canvas,card:Card,bitmap:Bitmap?,left:Double,top:Dou
     canvas.rotate(Math.toDegrees(card.angle).toFloat())
     val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val dest=RectF(-w/2,-h/2,w/2,h/2)
-    if(bitmap!=null) canvas.drawBitmap(bitmap,null,dest,paint)
+    val body=if(bitmap!=null && card.kind==CardKind.TEXT && h>0 && w>0)
+        synchronized(longTextPreviews) { longTextPreviews[bitmap] } else null
+    if(body!=null) {
+        canvas.save()
+        canvas.clipRect(dest)
+        canvas.translate(dest.left,dest.top)
+        body.drawTextBox(canvas,w,h)
+        canvas.restore()
+    } else if(bitmap!=null) canvas.drawBitmap(bitmap,null,dest,paint)
     else {
         paint.color=0xffe2eaf2.toInt()
         canvas.drawRect(dest,paint)
