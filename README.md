@@ -1,12 +1,18 @@
 # 墨境 Android 原版
 
+[下载原版 1.4.8 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.8.apk) · [完整源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.8/Mojing-1.4.8-src.zip) · [测试版说明与备用下载](https://github.com/youymim/Mojing/releases/tag/v1.4.8)
+
+Android 10 及以上，包名 cn.mojing，版本码 33。请先备份资料库并在应用外保留副本，再直接覆盖安装。不要卸载或清除数据。与 1.4.7 的包名、签名和版本递增检查通过，实机迁移待验证。
+
+[文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/52482548016) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
+
+## 历史版本（预览版已停更）
+
 [下载原版 1.4.7 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-1.4.7.apk) · [完整源码 ZIP](https://github.com/youymim/Mojing/releases/download/v1.4.7/Mojing-1.4.7-src.zip) · [测试版说明与备用下载](https://github.com/youymim/Mojing/releases/tag/v1.4.7)
 
 Android 10 及以上，包名 cn.mojing，版本码 32。请先备份资料库并在应用外保留副本，再直接覆盖安装。不要卸载或清除数据。与 0.8.0、0.14.0 的包名、签名和版本递增检查通过，实机迁移待验证。
 
 [文件校验值](SHA256SUMS) · [原版签名](https://github.com/youymim/Mojing/actions/runs/52336501955) · [验证记录](https://github.com/youymim/Mojing/blob/main/docs/验证记录.md)
-
-## 历史版本（预览版已停更）
 
 [下载原版 0.14.0 测试 APK](https://raw.githubusercontent.com/youymim/Mojing/downloads/Mojing-0.14.0.apk) · [0.14.0 完整源码 ZIP](https://github.com/youymim/Mojing/archive/fbddc604959049fe18cfb6e07c341dada9c59347.zip) · [测试版说明](https://github.com/youymim/Mojing/releases/tag/v0.14.0)
 
