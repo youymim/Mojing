@@ -55,17 +55,27 @@ import kotlinx.coroutines.CancellationException
 }
 
 @Composable internal fun NewNotebook(vm:Workspace,folder:String?,source:Document?,close:()->Unit) {
-    var name by rememberSaveable { mutableStateOf(source?.let { it.name.take(145)+" · 纸本" }.orEmpty()) }
-    var count by rememberSaveable { mutableStateOf("1") }
+    var name by rememberSaveable { mutableStateOf(source?.let { it.name.take(145)+" · 多页笔记" }.orEmpty()) }
+    var count by rememberSaveable { mutableStateOf("3") }
     var paper by rememberSaveable { mutableStateOf(Paper.LINES) }
     var size by rememberSaveable { mutableStateOf(SheetSize.A4) }
     var landscape by rememberSaveable { mutableStateOf(false) }
     val n=count.toIntOrNull()
-    AlertDialog(onDismissRequest=close,title={Text(if(source==null) "新建纸本" else "另存为纸本")},text={
+    AlertDialog(onDismissRequest=close,title={Text(if(source==null) "新建笔记" else "另存为多页笔记")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            if(source!=null) Text("可见画布将成为固定首页，保留原画布和编辑历史。以下设置用于追加的书写页。")
-            OutlinedTextField(name,{name=it.take(160)},label={Text("纸本名称")},singleLine=true)
-            OutlinedTextField(count,{count=it.filter(Char::isDigit).take(3)},label={Text("书写页数 · 1 至 200")},singleLine=true)
+            if(source!=null) {
+                LibraryImage(vm,source,Modifier.fillMaxWidth().height(124.dp)) { Text("暂无封面预览") }
+                Text("可见内容将作为固定首页。原文件、录音、图层和链接仍在原处，副本不含编辑历史。")
+            } else Text("固定纸张，连续翻阅。打开后可随时增减页面。",style=MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(name,{name=it.take(160)},label={Text("笔记名称")},singleLine=true)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Tool(Glyph.MINUS,"减少页数",enabled=n!=null && n>1){ count=(requireNotNull(n)-1).toString() }
+                OutlinedTextField(count,{count=it.filter(Char::isDigit).take(3)},Modifier.weight(1f),
+                    label={Text("初始页数")},singleLine=true,isError=n==null || n !in 1..200,
+                    keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                Tool(Glyph.PLUS,"增加页数",enabled=n!=null && n<200){ count=(requireNotNull(n)+1).toString() }
+            }
+            if(n==null || n !in 1..200) Text("请选择 1 至 200 页",color=colors.error)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                 SheetSize.entries.forEach { s->FilterChip(s==size,{size=s},{Text(s.label)}) }
             }
@@ -78,11 +88,15 @@ import kotlinx.coroutines.CancellationException
                     FilterChip(paper.ordinal==i,{paper=Paper.entries[i]},{Text(label)})
                 }
             }
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                val ratio=if(landscape) size.h.toFloat()/size.w else size.w.toFloat()/size.h
+                PaperSample(paper,BoardStyle("preview"),Modifier.height(112.dp).aspectRatio(ratio).border(1.dp,colors.outlineVariant))
+            }
         }
     },confirmButton={TextButton({
         vm.notebook(name,if(source!=null) source.folder else folder,size,landscape,paper,requireNotNull(n),source)
         close()
-    },enabled=name.isNotBlank() && n!=null && n in 1..200) { Text("创建纸本") }},
+    },enabled=name.isNotBlank() && n!=null && n in 1..200) { Text(if(source==null) "创建笔记" else "另存副本") }},
         dismissButton={TextButton(close) { Text("取消") }})
 }
 

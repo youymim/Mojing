@@ -96,6 +96,7 @@ import kotlin.math.*
                 var label by remember { mutableStateOf(old?.label.orEmpty()) }
                 val free=first.type==ObjectType.POINT || last.type==ObjectType.POINT
                 var wire by remember { mutableStateOf(old?.wire ?: if(free && same) Wire.LINE else Wire.NONE) }
+                var lineColor by remember { mutableIntStateOf(old?.lineColor ?: 0) }
                 var dx by remember { mutableStateOf((old?.dx ?: 0.0).toString()) }
                 var dy by remember { mutableStateOf((old?.dy ?: 0.0).toString()) }
                 val bend=wire==Wire.CURVE || wire==Wire.ARROW
@@ -113,15 +114,24 @@ import kotlin.math.*
                             if(w==Wire.CURVE && x==0.0 && y==0.0) dy="-80"
                         },{Text(w.label)}) }
                     } else Text("跨文档或跨页只保存引用")
-                    if(bend) Row {
-                        OutlinedTextField(dx,{dx=it},Modifier.weight(1f),label={Text("控制点距中点 X")},singleLine=true)
-                        OutlinedTextField(dy,{dy=it},Modifier.weight(1f),label={Text("控制点距中点 Y")},singleLine=true)
+                    if(wire!=Wire.NONE) ColorPicker("连接线颜色",lineColor.takeUnless { it==0 } ?: 0xff335c90.toInt()) {lineColor=it}
+                    if(bend) Column {
+                        Text("向左或向右弯曲")
+                        Slider((x ?: 0.0).toFloat().coerceIn(-300f,300f),{dx=it.toInt().toString()},valueRange=-300f..300f)
+                        Text("向上或向下弯曲")
+                        Slider((y ?: 0.0).toFloat().coerceIn(-300f,300f),{dy=it.toInt().toString()},valueRange=-300f..300f)
+                        var precise by remember { mutableStateOf(false) }
+                        TextButton({precise=!precise}) { Text("精确调整") }
+                        if(precise) Row {
+                        OutlinedTextField(dx,{dx=it},Modifier.weight(1f),label={Text("水平偏移")},singleLine=true)
+                        OutlinedTextField(dy,{dy=it},Modifier.weight(1f),label={Text("垂直偏移")},singleLine=true)
+                        }
                     }
                     if(duplicate) Text("已存在同向引用",color=MaterialTheme.colorScheme.error)
                     Row {
                         TextButton(::reset) { Text("取消") }
                         Button({
-                            vm.graphHistory.edge(old,Reference(first,last,label,wire,x!!,y!!,old?.id ?: uid()))
+                            vm.graphHistory.edge(old,Reference(first,last,label,wire,x!!,y!!,old?.id ?: uid(),lineColor))
                             reset()
                         },enabled=!duplicate && x!=null && y!=null && x in -1e10..1e10 && y in -1e10..1e10) { Text("保存引用") }
                     }
@@ -183,7 +193,7 @@ import kotlin.math.*
                     TextButton({menu=true}) { Text("切换文档 · "+doc.name) }
                     DropdownMenu(menu,{menu=false}) {
                         docs.filterNot { it.trash }.forEach { d->
-                            DropdownMenuItem({Text(d.name+" · "+d.kind.name)},onClick={doc=d;offset=0;menu=false})
+                            DropdownMenuItem({Text(d.name+" · "+d.displayKind)},onClick={doc=d;offset=0;menu=false})
                         }
                     }
                     TextButton({offset-=50},enabled=offset>0) { Text("上一批") }

@@ -118,7 +118,7 @@ import cn.mojing.editor.*
 
 /** Pane bounds are measured independently of the zoom and last page on either side. */
 @Composable internal fun Deck(
-    vm:Workspace,s:Session,board:Session?,o:Options,brush:Brush,paper:Paper,
+    vm:Workspace,s:Session,board:Session?,o:Options,brush:Brush,paper:Paper,primaryPaper:Paper,
     display:Int,swap:Boolean,selecting:Boolean,active:String,rail:Boolean,closeRail:()->Unit,
     onSelectDone:()->Unit,onView:(Session,SheetView)->Unit,onZoom:(Session,Float)->Unit
 ) {
@@ -182,7 +182,7 @@ import cn.mojing.editor.*
                         v.showInk=item.access==null && item.doc.id!=hiddenPdf
                         v.brush=brush
                         v.options=o
-                        v.paper=paper
+                        v.paper=if(item===s) primaryPaper else paper
                         v.style=style
                         v.diagram=diagram
                         v.clips=clips

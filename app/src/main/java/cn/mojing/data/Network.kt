@@ -18,9 +18,11 @@ data class Ref(val doc:String,val key:String,val type:ObjectType=ObjectType.INK,
 
 @Entity(indices=[Index(value=["a_doc","a_type","a_key","b_doc","b_type","b_key"],unique=true),Index("b_doc")])
 data class Reference(@Embedded(prefix="a_") val start:Ref,@Embedded(prefix="b_") val end:Ref,
-    val label:String="",val wire:Wire=Wire.NONE,val dx:Double=0.0,val dy:Double=0.0,@PrimaryKey val id:String=uid()) {
+    val label:String="",val wire:Wire=Wire.NONE,val dx:Double=0.0,val dy:Double=0.0,@PrimaryKey val id:String=uid(),
+    @androidx.room.ColumnInfo(defaultValue="0") val lineColor:Int=0) {
     init {
         require(start!=end && label.length<=120 && dx in -1e10..1e10 && dy in -1e10..1e10)
+        require(lineColor==0 || lineColor ushr 24==255)
         require(wire==Wire.NONE || start.doc==end.doc)
     }
 }

@@ -21,29 +21,57 @@ import cn.mojing.data.*
 import cn.mojing.editor.*
 import kotlin.math.*
 
-@Composable internal fun PaperDialog(s:Session,paper:Paper,close:()->Unit) {
+@Composable internal fun PaperSample(paper:Paper,style:BoardStyle,modifier:Modifier) {
+    Canvas(modifier) {
+        val c=drawContext.canvas.nativeCanvas
+        c.save()
+        c.clipRect(0f,0f,size.width,size.height)
+        drawPaper(c,paper,Bounds(0.0,0.0,0.0,0.0),
+            BoardSize(size.width.toInt(),size.height.toInt(),density.toDouble()),style)
+        c.restore()
+    }
+}
+
+@Composable internal fun PaperDialog(vm:Workspace,s:Session,paper:Paper,side:String,close:()->Unit) {
     val saved by s.style.collectAsStateWithLifecycle(null)
     val initial=saved ?: BoardStyle(s.doc.id)
-    var hex by remember(initial) { mutableStateOf(if(initial.tint==0) "" else "%06X".format(initial.tint and 0xffffff)) }
-    var step by remember(initial) { mutableIntStateOf(initial.spacing) }
-    var alpha by remember(initial) { mutableIntStateOf(initial.opacity) }
-    val valid=hex.isEmpty() || hex.matches(Regex("[0-9A-Fa-f]{6}"))
-    val draft=BoardStyle(s.doc.id,if(valid && hex.isNotEmpty()) hex.toInt(16) or -0x1000000 else 0,step,alpha)
-    AlertDialog(close,title={Text("自定义背景")},text={
+    var draft by remember(initial) { mutableStateOf(initial) }
+    var kind by remember(s,paper) { mutableStateOf(paper) }
+    val presets=listOf("纯白" to 0xffffff,"暖白" to 0xfffbf2,"米黄" to 0xf9f2dc,
+        "浅灰" to 0xf2f3f5,"护眼绿" to 0xe0f0e3,"深色" to 0x202833)
+    val tint=draft.tint.takeUnless { it==0 } ?: if(kind==Paper.CREAM) 0xfff9f2dc.toInt() else 0xfffdfdfc.toInt()
+    AlertDialog(close,title={Text("纸张与背景")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Canvas(Modifier.fillMaxWidth().height(112.dp)) {
-                drawPaper(drawContext.canvas.nativeCanvas,paper,Bounds(0.0,0.0,0.0,0.0),
-                    BoardSize(size.width.toInt(),size.height.toInt(),density.toDouble()),draft)
+            Text(side+s.doc.name,style=MaterialTheme.typography.titleSmall)
+            Text(if(s.doc.template!=null) "应用到本笔记的模板页，保留原首页快照。" else "只更改当前画布的背景。")
+            PaperSample(kind,draft,Modifier.fillMaxWidth().height(112.dp).border(1.dp,colors.outlineVariant))
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                listOf("空白","点阵","方格","横线","护眼").forEachIndexed { i,name ->
+                    FilterChip(kind.ordinal==i,{
+                        kind=Paper.entries[i]
+                        if(kind==Paper.CREAM) draft=draft.copy(tint=0)
+                    },{Text(name)})
+                }
             }
-            OutlinedTextField(hex,{hex=it.removePrefix("#").take(6)},singleLine=true,isError=!valid,
-                label={Text("色值 RRGGBB · 留空随纸张")})
-            Text("网格间距  "+(if(step==0) "默认" else step.toString()))
-            Slider((if(step!=0) step else if(paper==Paper.LINES) 32 else 24).toFloat(),{step=it.roundToInt()},valueRange=8f..128f)
-            Text("网格不透明度  $alpha%")
-            Slider(alpha.toFloat(),{alpha=it.roundToInt()},valueRange=0f..100f)
-            TextButton({hex="";step=0;alpha=100}) { Text("恢复默认") }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                for((name,rgb) in presets) {
+                    val color=rgb or -0x1000000
+                    ColorSwatch(name,color,tint==color) {draft=draft.copy(tint=color)}
+                }
+            }
+            ColorPicker("自定义纸色",tint) { draft=draft.copy(tint=it) }
+            if(kind!=Paper.CREAM && kind!=Paper.PLAIN) {
+                val step=draft.spacing.takeUnless { it==0 } ?: if(kind==Paper.LINES) 32 else 24
+                Text("间距  $step")
+                Slider(step.toFloat(),{draft=draft.copy(spacing=it.roundToInt())},valueRange=8f..128f)
+                ColorPicker("线条与点阵颜色",draft.gridColor.takeUnless { it==0 }
+                    ?: if(kind==Paper.DOTS) 0xffcad3df.toInt() else 0xffdce4ed.toInt()) {draft=draft.copy(gridColor=it)}
+                Text("线条不透明度  ${draft.opacity}%")
+                Slider(draft.opacity.toFloat(),{draft=draft.copy(opacity=it.roundToInt())},valueRange=0f..100f)
+            }
+            TextButton({draft=BoardStyle(s.doc.id);kind=if(s.doc.kind==Kind.BOARD) Paper.DOTS else Paper.LINES}) {Text("恢复默认")}
         }
-    },confirmButton={TextButton({s.save(draft);close()},enabled=valid){Text("应用")}},
+    },confirmButton={TextButton({vm.paper(s,kind,draft);close()}) {Text("应用")}},
         dismissButton={TextButton(close){Text("取消")}})
 }
 

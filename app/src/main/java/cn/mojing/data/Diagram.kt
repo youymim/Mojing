@@ -21,7 +21,7 @@ private fun Box.dock(toward:Dot):Dot {
     return Dot(c.x+x*k,c.y+y*k)
 }
 
-data class Connector(val page:Int,val line:List<Dot>) {
+data class Connector(val page:Int,val line:List<Dot>,val color:Int=0) {
     val bounds=line.map { Box(it.x,it.y,it.x,it.y) }.reduce(Box::union).expand(2.0)
 }
 
@@ -61,6 +61,7 @@ data class Diagram(val topics:List<Topic> = emptyList(),val paths:List<Connector
             strokeJoin=Paint.Join.ROUND
         }
         for(path in paths) if(path.page==page && path.bounds.touches(area)) {
+            paint.color=path.color.takeUnless { it==0 } ?: (BLUE or -0x1000000)
             val p=Path()
             path.line.forEachIndexed { i,d->if(i==0) p.moveTo(x(d.x),y(d.y)) else p.lineTo(x(d.x),y(d.y)) }
             canvas.drawPath(p,paint)
@@ -83,9 +84,10 @@ data class Diagram(val topics:List<Topic> = emptyList(),val paths:List<Connector
         val lines=paths.filter { it.page==page }
         if(lines.isEmpty()) return
         out.saveGraphicsState()
-        out.setStrokingColor(51/255f,92/255f,144/255f)
         out.setLineWidth(2f)
         lines.forEach { path->
+            val c=path.color.takeUnless { it==0 } ?: BLUE
+            out.setStrokingColor((c ushr 16 and 255)/255f,(c ushr 8 and 255)/255f,(c and 255)/255f)
             path.line.forEachIndexed { i,d->if(i==0) out.moveTo(d.x.toFloat(),d.y.toFloat())
                 else out.lineTo(d.x.toFloat(),d.y.toFloat()) }
             out.stroke()
@@ -110,6 +112,6 @@ suspend fun Catalog.diagram(doc:String):Diagram=withContext(Dispatchers.IO) {
         val a=targets[link.start] ?: return@mapNotNull null
         val b=targets[link.end] ?: return@mapNotNull null
         if(!a.shown || !b.shown || a.page!=b.page) null
-        else connect(a.page,a.box,b.box,link.wire,link.dx,link.dy)
+        else connect(a.page,a.box,b.box,link.wire,link.dx,link.dy).copy(color=link.lineColor)
     })
 }

@@ -164,7 +164,7 @@ internal fun drawPaper(canvas:Canvas,paper:Paper,area:Box,size:BoardSize,style:B
     if(paper==Paper.PLAIN || paper==Paper.CREAM) return
     val thickness=min(2.0,size.scale)
     val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color=if(paper==Paper.DOTS) 0xffcad3df.toInt() else 0xffdce4ed.toInt()
+        color=style?.gridColor?.takeUnless { it==0 } ?: if(paper==Paper.DOTS) 0xffcad3df.toInt() else 0xffdce4ed.toInt()
         alpha=255*(style?.opacity ?: 100)/100
         strokeWidth=max(1f,(.45*thickness).toFloat())
     }

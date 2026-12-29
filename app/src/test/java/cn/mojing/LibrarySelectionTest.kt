@@ -28,8 +28,8 @@ class LibrarySelectionTest {
         }
         fun click(label:String)=ui.onNodeWithText(label).performClick()
         settle { !vm.busy.value }
-        click("新建纸本")
-        ui.onNodeWithText("创建纸本").assertIsNotEnabled()
+        click("新建笔记")
+        ui.onNodeWithText("创建笔记").assertIsNotEnabled()
         click("取消")
         for(i in 1..2) {
             ui.runOnIdle { vm.create("选择样本"+i,Kind.NOTE,null) }

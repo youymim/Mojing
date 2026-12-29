@@ -90,6 +90,7 @@ internal class Notebooks(private val context:Context,private val lib:Library) {
                     lib.withTransaction {
                         require(!dao.conflict(parent,d.name,id)) { "目录中已有同名文档，请换一个名称" }
                         dao.create(d)
+                        dao.putReader(ReaderSettings(id,Reading.DOWN))
                         dao.savePages(plan.rows(id))
                     }
                 } catch(e:Exception) { dest.delete();throw e }

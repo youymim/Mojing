@@ -112,6 +112,39 @@ class LibraryToolsTest {
         assertEquals("函数",dao.find(pair.board)?.name)
     }
 
+    @Test fun newTemplateAndWireRoundTripWithoutRewritingPdf()=check { db,dao->
+        val book=Notebooks(ctx,db).create("纸色",null,SheetSize.A4,false,Paper.GRID,1)
+        val file=Originals(ctx,dao).file(book.id)
+        val original=file.readBytes()
+        assertEquals(Reading.DOWN,dao.reader(book.id)?.mode)
+        val style=BoardStyle(book.id,0xffe0f0e3.toInt(),26,60,0xff52708b.toInt())
+        dao.saveStyle(style)
+        val page=File(ctx.cacheDir,"custom-paper.pdf")
+        PdfExport(ctx,dao,false).compose(file,page,book,emptyList(),{}) { 595 to 842 }
+        PDDocument.load(page).use { pdf ->
+            val rendered=pdf.protectedTile(0,120,0,0,1f)
+            val color=rendered.getPixel(10,10)
+            assertTrue(kotlin.math.abs(android.graphics.Color.red(color)-224)<=2)
+            assertNotEquals(color,rendered.getPixel(26,10))
+            rendered.recycle()
+        }
+        assertArrayEquals(original,file.readBytes())
+        val board=Document(name="线色",kind=Kind.BOARD)
+        dao.create(board)
+        val edge=Reference(Ref(board.id,uid(),ObjectType.POINT),Ref(board.id,uid(),ObjectType.POINT,90.0,60.0),
+            wire=Wire.ARROW,lineColor=0xffb43543.toInt())
+        dao.insertReference(edge)
+        assertEquals(edge.lineColor,dao.diagram(board.id).paths.single().color)
+        val archive=Archive(ctx,db) { 1 }
+        val bytes=ByteArrayOutputStream()
+        assertEquals(2,archive.save(bytes))
+        assertEquals(2,archive.restore(bytes.toByteArray().inputStream()))
+        val copies=dao.documents().first().filter { it.id!=book.id && it.id!=board.id }
+        val copy=copies.single { it.template!=null }
+        assertEquals(style.copy(doc=copy.id),dao.style(copy.id).first())
+        assertEquals(edge.lineColor,dao.wires(copies.single { it.kind==Kind.BOARD }.id).first().single().lineColor)
+    }
+
     @Test fun realPreviewsEvictionAndCanvasCopy()=check { db,dao->
         val cache=Covers(ctx,db,512*1024)
         val board=Document(name="负坐标",kind=Kind.BOARD,paper=Paper.PLAIN)

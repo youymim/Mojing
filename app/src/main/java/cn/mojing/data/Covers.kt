@@ -36,10 +36,11 @@ class Covers(private val context:Context,private val lib:Library,bytes:Int=8*102
     internal val used get()=cache.size()
 
     suspend fun load(d:Document,page:Int?=d.cover,revision:Long=generation.value,opened:cn.mojing.core.PagePlan?=null):Bitmap=withContext(Dispatchers.IO) {
-        val key=Key(d.id,d.access,d.paper,page,revision)
         val started=synchronized(cache) { epoch }
         lock.withLock {
-            cache.get(key) ?: (if(d.kind==Kind.PDF) pdf(d,page,opened) else board(d)).also {
+            val current=requireNotNull(dao.find(d.id)) { "文档已移除" }
+            val key=Key(current.id,current.access,current.paper,page,revision)
+            cache.get(key) ?: (if(current.kind==Kind.PDF) pdf(current,page,opened) else board(current)).also {
                 ensureActive()
                 synchronized(cache) { if(started==epoch) cache.put(key,it) }
             }
@@ -93,6 +94,13 @@ class Covers(private val context:Context,private val lib:Library,bytes:Int=8*102
             }
             val canvas=Canvas(image)
             canvas.concat(matrix)
+            if(d.template==leaf.source) dao.style(d.id).first()?.let { style ->
+                canvas.save()
+                canvas.clipRect(0f,0f,t.raw.width.toFloat(),t.raw.height.toFloat())
+                drawPaper(canvas,d.paper,Box(0.0,0.0,t.raw.width.toDouble(),t.raw.height.toDouble()),
+                    BoardSize(t.raw.width,t.raw.height,1.0),style)
+                canvas.restore()
+            }
             dao.diagram(d.id).draw(canvas,id,Box(0.0,0.0,t.raw.width.toDouble(),t.raw.height.toDouble()),1.0)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)
             var offset=0L

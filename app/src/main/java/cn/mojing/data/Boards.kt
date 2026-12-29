@@ -6,8 +6,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlin.math.max
 
 @Entity
-data class BoardStyle(@PrimaryKey val doc:String,val tint:Int=0,val spacing:Int=0,val opacity:Int=100) {
-    init { require((tint==0 || tint ushr 24==255) && (spacing==0 || spacing in 8..128) && opacity in 0..100) }
+data class BoardStyle(@PrimaryKey val doc:String,val tint:Int=0,val spacing:Int=0,val opacity:Int=100,
+    @ColumnInfo(defaultValue="0") val gridColor:Int=0) {
+    init { require(gridColor==0 || gridColor ushr 24==255); require((tint==0 || tint ushr 24==255) && (spacing==0 || spacing in 8..128) && opacity in 0..100) }
 }
 
 @Entity(indices=[Index("doc")])

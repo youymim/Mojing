@@ -1,5 +1,7 @@
 package cn.mojing.data
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import android.net.Uri
 import cn.mojing.core.*
@@ -49,7 +51,7 @@ class PdfExport(private val context:Context,private val catalog:Catalog,private 
         check(sha.digest().joinToString("") { "%02x".format(it) }==doc.sha256) { "原始 PDF 校验失败" }
         val plan=catalog.plan(doc)
         val pages=catalog.markedPages(id).filter { plan.position(it)>=0 }
-        val changed=plan.leaves.withIndex().any { (i,p) -> p!=Leaf(i) }
+        val changed=(doc.template!=null && catalog.style(doc.id).first()!=null) || plan.leaves.withIndex().any { (i,p) -> p!=Leaf(i) }
         val temp=File.createTempFile("mojing-export-", ".pdf",context.cacheDir)
         try {
             val result=if (pages.isEmpty() && !changed) source else {
@@ -105,13 +107,15 @@ class PdfExport(private val context:Context,private val catalog:Catalog,private 
             require(!editable || diagram.paths.isEmpty()) { "连线需要合并保真副本，请切换导出方式" }
             val arranged=pdf.arrange(plan)
             val marked=pages.toSet()
+            val style=doc.template?.let { catalog.style(doc.id).first() }
             for((n,index) in plan.order.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 require(index in 0 until doc.pages)
                 val leaf=plan.byId.getValue(index)
                 val page=arranged.getValue(index)
                 val draw=index in marked || diagram.paths.any { it.page==index }
-                if(!draw && leaf.turn==0 && leaf.edges==Insets()) continue
+                val background=style?.takeIf { doc.template==leaf.source }
+                if(background==null && !draw && leaf.turn==0 && leaf.edges==Insets()) continue
                 progress("正在生成页面  ${n+1} / ${plan.order.size}")
                 val (width,height)=if(leaf.source<0) blankSize.width to blankSize.height else dimensions(leaf.source)
                 val matrix=toPdf(page,width,height)
@@ -140,6 +144,14 @@ class PdfExport(private val context:Context,private val catalog:Catalog,private 
                         out.clip()
                     }
                     PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,false).use { it.restoreGraphicsState() }
+                }
+                if(background!=null) {
+                    PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { out ->
+                        out.saveGraphicsState()
+                        out.transform(matrix)
+                        out.templatePaper(doc.paper,background,width,height)
+                        out.restoreGraphicsState()
+                    }
                 }
                 page.adjust(leaf,geo)
                 if(!draw) continue
@@ -205,6 +217,11 @@ class PdfExport(private val context:Context,private val catalog:Catalog,private 
 }
 
 internal fun PDPageContentStream.drawInk(stroke:Stroke,area:Box?=null) {
+    drawBaseInk(stroke,area)
+    if(stroke.tip.textured) drawGraphite(stroke,area)
+}
+
+private fun PDPageContentStream.drawBaseInk(stroke:Stroke,area:Box?) {
     val ox=area?.l ?: 0.0
     val oy=area?.t ?: 0.0
     val argb=stroke.tip.argb

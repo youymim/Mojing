@@ -21,7 +21,7 @@ class Archive(private val ctx:Context,private val lib:Library,
     private fun sha()=MessageDigest.getInstance("SHA-256")
     private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
     private val magic="MOJING-ARCHIVE"
-    private val version=16
+    private val version=17
     private val pictures=Pictures(ctx)
 
     suspend fun export(uri:Uri,root:String?):Int=withContext(Dispatchers.IO) {
@@ -92,7 +92,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                 writeInt(dirs.size)
                 for (key in dirs) with(folders.getValue(key)) {
                     writeUTF(id); writeUTF(name)
-                    data.key(parent)
+                    data.key(parent);writeBoolean(trash)
                 }
                 writeInt(tags.size)
                 tags.forEach { writeUTF(it.id);writeUTF(it.name) }
@@ -116,9 +116,18 @@ class Archive(private val ctx:Context,private val lib:Library,
                         require(length==size && actual==d.sha256) { "原件校验失败「${d.name}」" }
                         writeUTF(actual)
                     }
+                    // Only generated paper can have a custom background. Preserve unstyled
+                    // templates exactly as encoded in the original embedded PDF.
+                    val style=when {
+                        d.kind!=Kind.PDF -> dao.style(d.id).first() ?: BoardStyle(d.id)
+                        d.template!=null -> dao.style(d.id).first()
+                        else -> null
+                    }
+                    if(d.template!=null) writeBoolean(style!=null)
+                    if(style!=null) {
+                        writeInt(style.tint);writeInt(style.spacing);writeInt(style.opacity);writeInt(style.gridColor)
+                    }
                     if(d.kind!=Kind.PDF) {
-                        val style=dao.style(d.id).first() ?: BoardStyle(d.id)
-                        writeInt(style.tint);writeInt(style.spacing);writeInt(style.opacity)
                         val regions=dao.regions(d.id).first()
                         writeInt(regions.size)
                         for(region in regions) {
@@ -225,7 +234,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                             writeUTF(ref.doc);writeUTF(ref.key);writeUTF(ref.type.name)
                             writeDouble(ref.x);writeDouble(ref.y)
                         }
-                        writeUTF(edge.label);writeUTF(edge.wire.name);writeDouble(edge.dx);writeDouble(edge.dy)
+                        writeUTF(edge.label);writeUTF(edge.wire.name);writeDouble(edge.dx);writeDouble(edge.dy);writeInt(edge.lineColor)
                         remaining--
                     }
                     cursor=batch.last().ordinal
@@ -294,11 +303,12 @@ class Archive(private val ctx:Context,private val lib:Library,
         repeat(count()) {
             val old=key()
             require(old !in folders)
-            val item=Folder(name=label(),parent=readUTF())
+            val item=Folder(name=label(),parent=readUTF(),trash=format>=17 && readBoolean())
             folders[old]=item.id
             pending.add(item)
         }
         val parents=pending.associate { it.id to folders.getValue(it.parent.orEmpty()) }
+        val trashedFolders=pending.filter { it.trash }.mapTo(hashSetOf()) { it.id }
         val checked=hashSetOf(wrapper.id)
         for (folder in pending) {
             val path=hashSetOf<String>()
@@ -308,6 +318,7 @@ class Archive(private val ctx:Context,private val lib:Library,
                 current=parents.getValue(current)
             }
             checked.addAll(path)
+            require(folder.trash || parents[folder.id] !in trashedFolders) { "回收站文件夹状态异常" }
             dao.folder(folder.copy(parent=parents.getValue(folder.id)))
         }
         val tags=mutableMapOf<String,String>()
@@ -338,6 +349,7 @@ class Archive(private val ctx:Context,private val lib:Library,
             val page=index(pages)
             val time=readLong()
             val star=readBoolean();val pin=readBoolean();val trash=readBoolean()
+            require(trash || folder !in trashedFolders) { "回收站中的文档状态异常" }
             val paper=Paper.valueOf(readUTF())
             val template=if(format>=13) readInt().takeUnless { it==-1 } else null
             val cover=if(format>=13) readInt().takeUnless { it==-1 } else null
@@ -349,8 +361,10 @@ class Archive(private val ctx:Context,private val lib:Library,
             val d=Document(id,title,kind,folder,pages,page,digest,time,star,pin,trash,paper,template,cover)
             docs[old]=d;dao.create(d)
             if(plan!=null) dao.savePages(plan.rows(id))
+            if((format>=10 && kind!=Kind.PDF) || (format>=17 && template!=null && readBoolean())) {
+                dao.saveStyle(BoardStyle(id,readInt(),readInt(),readInt(),if(format>=17) readInt() else 0))
+            }
             if(format>=10 && kind!=Kind.PDF) {
-                dao.saveStyle(BoardStyle(id,readInt(),readInt(),readInt()))
                 val areas=ids(old,ObjectType.AREA)
                 repeat(count()) {
                     val region=uid()
@@ -514,7 +528,8 @@ class Archive(private val ctx:Context,private val lib:Library,
             }
             repeat(count()) {
                 job.ensureActive()
-                dao.insertReference(Reference(endpoint(),endpoint(),readUTF(),Wire.valueOf(readUTF()),readDouble(),readDouble()))
+                dao.insertReference(Reference(endpoint(),endpoint(),readUTF(),Wire.valueOf(readUTF()),readDouble(),readDouble(),
+                    lineColor=if(format>=17) readInt() else 0))
             }
         }
         if(format>=9) repeat(count()) {
