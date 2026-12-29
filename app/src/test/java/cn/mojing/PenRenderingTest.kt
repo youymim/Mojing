@@ -1,5 +1,12 @@
 package cn.mojing
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.robolectric.annotation.SQLiteMode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -16,6 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
 class PenRenderingTest {
     private fun render(s:Stroke,repeats:Int=1):Bitmap {
         val dst=Bitmap.createBitmap(280,50,Bitmap.Config.ARGB_8888)
@@ -39,6 +47,42 @@ class PenRenderingTest {
         assertTrue(density(145)>density(24))
         val cut=s.copy(contours=listOf(listOf(Dot(8.0,4.0),Dot(60.0,4.0),Dot(60.0,20.0),Dot(8.0,20.0))))
         assertEquals(0,render(cut).getPixel(160,24))
+    }
+
+    @Test fun oldAndNewInkShareAnArchiveAndClipToExport()=runBlocking {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val database=Library.open(context,uid())
+        val dao=database.catalog()
+        try {
+            val doc=Document(name="混合笔型往返",kind=Kind.BOARD)
+            dao.create(doc)
+            val points=List(24) { Dot(it*6.0-10,24.0,it/24f,3*it) }
+            val old=Tip(Pen.FOUNTAIN,-1,3f,dynamic=true)
+            val strokes=(Pen.entries.map { Brush.default(it).tip() }+old).map { Stroke(uid(),it,points) }
+            val cut=strokes[2].copy(id=uid(),contours=listOf(
+                listOf(Dot(45.0,23.0),Dot(65.0,23.0),Dot(65.0,25.0),Dot(45.0,25.0))))
+            val originals=strokes+cut
+            for(s in originals) dao.record(Edit(token=uid(),doc=doc.id,page=0,draw=true,ids=s.id),s.row(doc.id,0))
+            val archive=Archive(context,database)
+            val bytes=ByteArrayOutputStream()
+            archive.save(bytes)
+            assertEquals(1,archive.restore(bytes.toByteArray().inputStream()))
+            val copy=dao.documents().first().single { it.id!=doc.id }
+            val rows=dao.inkBatch(copy.id,0).map { InkCodec.decode(it.id,it.data) }
+            assertEquals(originals.size,rows.size)
+            for(s in originals) {
+                val restored=rows.single { it.tip==s.tip && it.contours==s.contours }
+                assertTrue(render(s).sameAs(render(restored)))
+            }
+            val target=ByteArrayOutputStream()
+            BoardExport(context,database).writeVerified(copy.id,Box(0.0,0.0,110.0,60.0),BoardFormat.PDF,{}) { target }
+            PDDocument.load(target.toByteArray()).use { pdf->
+                val commands=pdf.getPage(0).contents.bufferedReader().use { it.readText() }
+                val path=commands.lineSequence().filter { it.endsWith(" m") || it.endsWith(" l") }.toList()
+                assertTrue(path.size>100)
+                for(command in path) assertTrue(command.substringBefore(' ').toFloat() in 0f..110f)
+            }
+        } finally { database.close() }
     }
 
     @Test fun legacyFavoriteSurvivesAndNewPensRestoreIndependently() {

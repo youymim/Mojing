@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import cn.mojing.core.Pen
 import cn.mojing.editor.EraserTrace
@@ -218,7 +219,7 @@ private fun Workspace.updatePen(brush:Brush,smooth:Float) {
 }
 
 @Composable private fun WidthSlider(brush:Brush,change:(Brush)->Unit) {
-    Text("粗细  %.1f".format(brush.width))
+    Text("粗细  %.1f".format(brush.tip().width))
     Slider(brush.width,{ change(brush.copy(width=it)) },valueRange=.5f..12f,
         modifier=Modifier.semantics { contentDescription="粗细" })
 }
@@ -248,43 +249,52 @@ private fun Workspace.updatePen(brush:Brush,smooth:Float) {
         vm.choose(profile)
         close()
     }
+    val pin=LocalConfiguration.current.screenHeightDp>=560
     AlertDialog(onDismissRequest=close,title={Text("调笔 · "+pen.title)},text={
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Text(pen.usage,style=MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
-            PenPreview(draft,smooth,compare=true)
-            TextButton({picker=true}) {
-                Box(Modifier.size(24.dp).background(Color(draft.argb),CircleShape).border(1.dp,colors.outline,CircleShape))
-                Spacer(Modifier.width(8.dp));Text("选择颜色")
+        Column(Modifier.fillMaxWidth()) {
+            if(pin) PenPreview(draft,smooth,compare=true)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if(!pin) PenPreview(draft,smooth,compare=true)
+                Spacer(Modifier.height(8.dp))
+                Text(pen.usage,style=MaterialTheme.typography.bodyMedium)
+                TextButton({picker=true}) {
+                    Box(Modifier.size(24.dp).background(Color(draft.argb),CircleShape).border(1.dp,colors.outline,CircleShape))
+                    Spacer(Modifier.width(8.dp));Text("选择颜色")
+                }
+                WidthSlider(draft) { draft=it }
+                val strength=when(pen) {
+                    Pen.MARKER -> "荧光笔浓度"
+                    Pen.PENCIL -> "铅笔浓度"
+                    else -> "不透明度"
+                }
+                Text("$strength  ${(100*draft.opacity).roundToInt()}%")
+                Slider(draft.opacity,{ draft=draft.copy(opacity=it) },valueRange=.12f..1f,
+                    modifier=Modifier.semantics { contentDescription=strength })
+                if(pen==Pen.FOUNTAIN || pen==Pen.PENCIL) {
+                    Text("压感强度  ${(draft.pressure*100).roundToInt()}%")
+                    Slider(draft.pressure,{ draft=draft.copy(pressure=it) },valueRange=0f..2f,
+                        modifier=Modifier.semantics { contentDescription="压感强度" })
+                }
+                if(pen==Pen.FOUNTAIN) {
+                    Text("起收笔锋  ${draft.taper}%")
+                    Slider(draft.taper.toFloat(),{ draft=draft.copy(taper=it.roundToInt()) },valueRange=0f..100f,
+                        modifier=Modifier.semantics { contentDescription="起收笔锋" })
+                }
+                if(pen==Pen.MARKER) {
+                    TogglePreference("直线高亮",draft.straight) { draft=draft.copy(straight=it) }
+                    Text("荧光笔会自动透出下方文字。可在橡皮设置中只擦荧光笔。",style=MaterialTheme.typography.bodySmall)
+                }
+                if(pen!=Pen.MARKER || !draft.straight) {
+                    Text("平滑度  ${(smooth*100).roundToInt()}%")
+                    Slider(smooth,{ draft=draft.copy(smoothing=it) },valueRange=0f.. .82f,
+                        modifier=Modifier.semantics { contentDescription="平滑度" })
+                }
+                TogglePreference("收藏这支笔",star) { star=it }
+                if(star) OutlinedTextField(name,{name=it.take(24)},singleLine=true,
+                    label={Text("收藏名称")},isError=duplicate,modifier=Modifier.fillMaxWidth(),
+                    supportingText={if(duplicate) Text("已有同名画笔，请换一个名称。")})
+                TextButton({ draft=Brush.default(pen).copy(smoothing=.32f) }) { Text("恢复"+pen.title+"默认设置") }
             }
-            WidthSlider(draft) { draft=it }
-            Text("不透明度  ${(100*draft.opacity).roundToInt()}%")
-            Slider(draft.opacity,{ draft=draft.copy(opacity=it) },valueRange=.12f..1f,
-                modifier=Modifier.semantics { contentDescription="不透明度" })
-            if(pen==Pen.FOUNTAIN || pen==Pen.PENCIL) {
-                Text("压感强度  ${(draft.pressure*100).roundToInt()}%")
-                Slider(draft.pressure,{ draft=draft.copy(pressure=it) },valueRange=0f..2f,
-                    modifier=Modifier.semantics { contentDescription="压感强度" })
-            }
-            if(pen==Pen.FOUNTAIN) {
-                Text("起收笔锋  ${draft.taper}%")
-                Slider(draft.taper.toFloat(),{ draft=draft.copy(taper=it.roundToInt()) },valueRange=0f..100f,
-                    modifier=Modifier.semantics { contentDescription="起收笔锋" })
-            }
-            if(pen==Pen.MARKER) {
-                TogglePreference("直线高亮",draft.straight) { draft=draft.copy(straight=it) }
-                Text("荧光笔会自动透出下方文字。可在橡皮设置中只擦荧光笔。",style=MaterialTheme.typography.bodySmall)
-            }
-            if(pen!=Pen.MARKER || !draft.straight) {
-                Text("平滑度  ${(smooth*100).roundToInt()}%")
-                Slider(smooth,{ draft=draft.copy(smoothing=it) },valueRange=0f.. .82f,
-                    modifier=Modifier.semantics { contentDescription="平滑度" })
-            }
-            TogglePreference("收藏这支笔",star) { star=it }
-            if(star) OutlinedTextField(name,{name=it.take(24)},singleLine=true,
-                label={Text("收藏名称")},isError=duplicate,modifier=Modifier.fillMaxWidth(),
-                supportingText={if(duplicate) Text("已有同名画笔，请换一个名称。")})
-            TextButton({ draft=Brush.default(pen).copy(smoothing=.32f) }) { Text("恢复"+pen.title+"默认设置") }
         }
     },confirmButton={TextButton(::save,enabled=!star || (name.isNotBlank() && !duplicate)) { Text("应用") }},
         dismissButton={TextButton(close) { Text("取消") }})

@@ -70,12 +70,7 @@ import kotlinx.coroutines.*
 }
 
 @Composable internal fun ColorChoices(current:Int,choose:(Int)->Unit) {
-    swatches.forEach { color ->
-        Box(Modifier.size(40.dp).semantics { contentDescription="颜色 #%06X".format(color and 0xffffff) }
-            .clickable { choose(color) }.padding(4.dp)
-            .border(if(current==color) 2.dp else 0.dp,if(current==color) colors.primary else Color.Transparent,CircleShape)
-            .padding(5.dp).background(Color(color),CircleShape))
-    }
+    ColorPicker("选择颜色",current,onColor=choose)
 }
 
 @Composable internal fun SelectionBar(s:Session,controller:TextSelection,editable:Boolean,paired:Boolean) {
@@ -97,14 +92,28 @@ import kotlinx.coroutines.*
     }
 }
 
-@Composable private fun Filter(title:String,options:List<String>,selected:String?,choose:(String?)->Unit) {
+@Composable private fun <T:Any> Filter(title:String,options:List<T>,selected:T?,
+    label:@Composable (T)->Unit={ Text(it.toString()) },choose:(T?)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton({open=true}) { Text((selected ?: title)+" ▾") }
+        TextButton({open=true}) {
+            if(selected==null) Text(title) else label(selected)
+            Mark(Glyph.DOWN)
+        }
         DropdownMenu(open,{open=false},Modifier.heightIn(max=260.dp)) {
             Entry(title){choose(null);open=false}
-            options.forEach { value->Entry(value){choose(value);open=false} }
+            options.forEach { value->
+                DropdownMenuItem(text={label(value)},onClick={choose(value);open=false})
+            }
         }
+    }
+}
+
+@Composable private fun AnnotationColor(color:Int) {
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.size(20.dp).background(Color(color),CircleShape).border(1.dp,colors.outline,CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(colorName(color))
     }
 }
 
@@ -115,7 +124,7 @@ import kotlinx.coroutines.*
     var failed by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<String?>(null) }
     var kind by remember { mutableStateOf<String?>(null) }
-    var rgb by remember { mutableStateOf<String?>(null) }
+    var rgb by remember { mutableStateOf<Int?>(null) }
     var editing by remember { mutableStateOf<AnnotationRow?>(null) }
     val state by s.state.collectAsStateWithLifecycle()
     LaunchedEffect(s,state.busy) {
@@ -126,7 +135,7 @@ import kotlinx.coroutines.*
     val all=remember(rows,s) { rows.orEmpty().filter { s.plan.position(it.page)>=0 }.sortedBy { s.plan.position(it.page) } }
     val list=remember(all,page,kind,rgb,query,texts) { all.filter {
         (query.isBlank() || texts[it.id].orEmpty().contains(query,true)) &&
-        (page==null || page=="第 ${s.number(it.page)} 页") && (kind==null || kind==it.label) && (rgb==null || rgb=="#"+it.rgb)
+        (page==null || page=="第 ${s.number(it.page)} 页") && (kind==null || kind==it.label) && (rgb==null || rgb==it.color)
     } }
     editing?.let { item ->
         var style by remember { mutableStateOf(item.style) }
@@ -150,7 +159,7 @@ import kotlinx.coroutines.*
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Filter("全部页",remember(all){all.map { "第 ${s.number(it.page)} 页" }.distinct()},page){page=it}
                 Filter("全部类型",remember(all){all.map { it.label }.distinct()},kind){kind=it}
-                Filter("全部颜色",remember(all){all.map { "#"+it.rgb }.distinct()},rgb){rgb=it}
+                Filter("全部颜色",remember(all){all.map { it.color }.distinct()},rgb,{AnnotationColor(it)}){rgb=it}
             }
             when {
                 failed || state.error!=null -> Text("批注读取失败，请稍后重试")

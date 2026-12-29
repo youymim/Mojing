@@ -49,14 +49,15 @@ internal val Pen.usage get()=when(this) {
         .semantics { contentDescription="笔触预览" }) {
         for(pen in pens) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                if(comparing) Text(pen.title,color=ink,style=MaterialTheme.typography.labelMedium)
+                if(comparing) Text(pen.title,Modifier.width(54.dp),color=ink,style=MaterialTheme.typography.labelMedium)
                 Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
                     if(pen==Pen.MARKER) Text("在这里标出重点",color=ink,style=MaterialTheme.typography.bodyMedium)
                     val tip=brush.copy(pen=pen).tip()
                     val points=if(pen==Pen.MARKER && brush.straight) listOf(sample.first(),sample.last()) else sample
                     Canvas(Modifier.fillMaxWidth().height(if(comparing) 52.dp else 72.dp)) {
                         if(size.minDimension<=0) return@Canvas
-                        val k=min(size.width/240.0,size.height/76.0)
+                        val k=if(pen==Pen.MARKER) min(size.width/272.0,size.height/92.0)
+                            else min(size.width/240.0,size.height/76.0)
                         val ribbon=Ribbon(tip,120-size.width/2/k,38-size.height/2/k,k)
                         ribbon.load(Stroke("preview",tip,points))
                         ribbon.draw(drawContext.canvas.nativeCanvas,Paint(Paint.ANTI_ALIAS_FLAG))
@@ -83,7 +84,8 @@ internal val Pen.usage get()=when(this) {
                     drawCircle(outline,tool.radius.dp.toPx(),style=Outline(1.5.dp.toPx()))
                 }
                 Text("大小  ${(tool.radius*2).roundToInt()}")
-                Slider(tool.radius,{tool=tool.copy(radius=it)},valueRange=2f..48f)
+                Slider(tool.radius,{tool=tool.copy(radius=it)},valueRange=2f..48f,
+                    modifier=Modifier.semantics { contentDescription="橡皮大小" })
             } else Text(if(tool.mode==EraseMode.RECT) "拖动对角线，在松手时擦除矩形内的笔迹。"
                 else "沿边界圈选，松手时自动闭合并擦除内部笔迹。")
             Row(verticalAlignment=Alignment.CenterVertically) {

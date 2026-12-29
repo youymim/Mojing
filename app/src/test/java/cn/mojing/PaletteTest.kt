@@ -27,6 +27,16 @@ import org.robolectric.annotation.GraphicsMode
 class PaletteTest {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
 
+    private fun settle(ready:()->Boolean) {
+        repeat(300) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            ui.waitForIdle()
+            if(ready()) return
+            Thread.sleep(15)
+        }
+        fail("等待画笔或选色设置生效超时")
+    }
+
     private fun captureDialog(name:String) {
         ui.runOnIdle {
             val root=requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
@@ -41,9 +51,9 @@ class PaletteTest {
 
     @Test fun editorOpensRealPanels() {
         val vm=ui.runOnIdle { ViewModelProvider(ui.activity)[Workspace::class.java] }
-        ui.waitUntil(12_000) { !vm.busy.value }
+        settle { !vm.busy.value }
         ui.runOnIdle { vm.create("试笔",Kind.BOARD,null) }
-        ui.waitUntil(12_000) { !vm.busy.value && vm.session.value?.state?.value?.busy==false }
+        settle { !vm.busy.value && vm.session.value?.state?.value?.busy==false }
         ui.onNodeWithText("钢笔").performScrollTo().performClick()
         ui.onNodeWithText("调笔 · 钢笔").assertIsDisplayed()
         ui.onNodeWithContentDescription("起收笔锋").assertExists()
@@ -98,7 +108,7 @@ class PaletteTest {
         ui.onNodeWithContentDescription("蓝色").performScrollTo().performClick()
         ui.onNodeWithText("收藏颜色").performScrollTo().performClick()
         click("确定")
-        ui.waitUntil(5_000) { color==0x80265cd2.toInt() }
+        settle { color==0x80265cd2.toInt() }
         val stored=runBlocking { Palette.read(ui.activity.applicationContext).first() }
         assertTrue(color in stored.favorites)
         assertEquals(color,stored.recent.first())

@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import cn.mojing.data.Palette
@@ -32,6 +33,35 @@ internal val readingColors=listOf("柠檬黄" to 0xffda55,"薄荷绿" to 0x71dca
     "天空蓝" to 0x78c3ff,"浅粉色" to 0xff93ad,"浅紫色" to 0xc0a4f5)
 private const val OPAQUE=-0x1000000
 private fun hex(color:Int)="%06X".format(color and 0xffffff)
+
+internal fun colorName(argb:Int):String {
+    val rgb=argb and 0xffffff
+    basics.find { it.second==rgb }?.let { return it.first }
+    readingColors.find { it.second==rgb }?.let { return it.first }
+    val hsv=FloatArray(3)
+    AndroidColor.colorToHSV(argb,hsv)
+    if(hsv[2]<.1f) return "黑色"
+    if(hsv[1]<.08f) return when {
+        hsv[2]>.95f -> "白色"
+        hsv[2]<.42f -> "深灰"
+        else -> "灰色"
+    }
+    val shade=when {
+        hsv[2]<.55f -> "深"
+        hsv[1]<.4f -> "浅"
+        else -> ""
+    }
+    return shade+when(hsv[0].toInt()) {
+        in 16..41 -> "橙色"
+        in 42..74 -> "黄色"
+        in 75..159 -> "绿色"
+        in 160..199 -> "青色"
+        in 200..251 -> "蓝色"
+        in 252..309 -> "紫色"
+        in 310..343 -> "粉色"
+        else -> "红色"
+    }
+}
 
 @Composable internal fun ColorPicker(label:String,color:Int,alpha:Boolean=false,onColor:(Int)->Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -161,57 +191,65 @@ private fun hex(color:Int)="%06X".format(color and 0xffffff)
         }
     }
     val cancel={ if(!writing) dismiss() }
+    val header:@Composable ()->Unit={
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            CompareColor("原色",original,Modifier.weight(1f))
+            CompareColor("新颜色",result,Modifier.weight(1f))
+        }
+        preview?.invoke(result)
+    }
+    val pin=LocalConfiguration.current.screenHeightDp>=560
     AlertDialog(onDismissRequest=cancel,title={Text(label)},text={
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                CompareColor("原色",original,Modifier.weight(1f))
-                CompareColor("新颜色",result,Modifier.weight(1f))
-            }
-            preview?.invoke(result)
-            if(marker) {
-                Text("阅读常用",style=MaterialTheme.typography.labelLarge)
-                FlowRow {
-                    for((title,c) in readingColors) ColorSwatch(title,c or OPAQUE,rgb==(c or OPAQUE)) { pick(c) }
+        Column(Modifier.fillMaxWidth()) {
+            if(pin) header()
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if(!pin) header()
+                if(marker) {
+                    Text("阅读常用",style=MaterialTheme.typography.labelLarge)
+                    FlowRow {
+                        for((title,c) in readingColors) ColorSwatch(title,c or OPAQUE,rgb==(c or OPAQUE)) { pick(c) }
+                    }
                 }
-            }
-            FlowRow {
-                for((title,c) in basics) ColorSwatch(title,c or OPAQUE,rgb==(c or OPAQUE)) { pick(c) }
-            }
-            Shade(hue,saturation,value) { h,s,v ->
-                hue=h;saturation=s;value=v
-                input=hex(AndroidColor.HSVToColor(floatArrayOf(h,s,v)))
-            }
-            if(alpha) {
-                Text("不透明度  ${(opacity*100).roundToInt()}%")
-                Slider(opacity,{opacity=it},valueRange=minAlpha..1f,
-                    modifier=Modifier.semantics { contentDescription="不透明度" })
-            }
-            if(saved.recent.isNotEmpty()) {
-                Text("最近使用",style=MaterialTheme.typography.labelLarge)
+                FlowRow(Modifier.fillMaxWidth(),maxItemsInEachRow=6,horizontalArrangement=Arrangement.SpaceEvenly) {
+                    for((title,c) in basics) ColorSwatch(title,c or OPAQUE,rgb==(c or OPAQUE)) { pick(c) }
+                }
+                Shade(hue,saturation,value) { h,s,v ->
+                    hue=h;saturation=s;value=v
+                    input=hex(AndroidColor.HSVToColor(floatArrayOf(h,s,v)))
+                }
+                if(alpha) {
+                    Text("不透明度  ${(opacity*100).roundToInt()}%")
+                    Slider(opacity,{opacity=it},valueRange=minAlpha..1f,
+                        modifier=Modifier.semantics { contentDescription="不透明度" })
+                }
+                if(saved.recent.isNotEmpty()) {
+                    Text("最近使用",style=MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        saved.recent.forEachIndexed { i,c-> ColorSwatch("最近颜色 ${i+1}，${colorName(c)}",c,c==result) { choose(c) } }
+                    }
+                }
+                val favorite=if(alpha) result else saved.favorites.firstOrNull { (it or OPAQUE)==result } ?: result
+                val index=saved.favorites.indexOf(favorite)
+                Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                    TextButton({ edits=saved.toggle(favorite) },enabled=palette!=null) {
+                        Mark(Glyph.STAR);Text(if(index<0) "收藏颜色" else "取消收藏")
+                    }
+                    if(index>=0) {
+                        Tool(Glyph.LEFT,"前移颜色",enabled=index>0) { edits=saved.move(favorite,-1) }
+                        Tool(Glyph.RIGHT,"后移颜色",enabled=index<saved.favorites.lastIndex) { edits=saved.move(favorite,1) }
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    saved.recent.forEachIndexed { i,c-> ColorSwatch("最近颜色 ${i+1}",c,c==result) { choose(c) } }
+                    saved.favorites.forEachIndexed { i,c-> ColorSwatch("收藏颜色 ${i+1}，${colorName(c)}",c,c==favorite) { choose(c) } }
                 }
+                TextButton({ advanced=!advanced;input=hex(rgb) }) { Text(if(advanced) "收起高级选项" else "高级选项") }
+                if(advanced) OutlinedTextField(input,{ raw->
+                    input=raw.removePrefix("#").filter { it.digitToIntOrNull(16)!=null }.take(6)
+                    if(input.length==6) pick(input.toInt(16))
+                },label={Text("十六进制颜色")},prefix={Text("#")},singleLine=true,
+                    isError=input.length!=6,modifier=Modifier.fillMaxWidth())
+                if(failed) Text("未能保存颜色，请检查可用空间并重试。",color=colors.error)
             }
-            val index=saved.favorites.indexOf(result)
-            Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
-                TextButton({ edits=saved.toggle(result) },enabled=palette!=null) {
-                    Mark(Glyph.STAR);Text(if(index<0) "收藏颜色" else "取消收藏")
-                }
-                if(index>=0) {
-                    Tool(Glyph.LEFT,"前移颜色",enabled=index>0) { edits=saved.move(result,-1) }
-                    Tool(Glyph.RIGHT,"后移颜色",enabled=index<saved.favorites.lastIndex) { edits=saved.move(result,1) }
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                saved.favorites.forEachIndexed { i,c-> ColorSwatch("收藏颜色 ${i+1}",c,c==result) { choose(c) } }
-            }
-            TextButton({ advanced=!advanced;input=hex(rgb) }) { Text(if(advanced) "收起高级选项" else "高级选项") }
-            if(advanced) OutlinedTextField(input,{ raw->
-                input=raw.removePrefix("#").filter { it.digitToIntOrNull(16)!=null }.take(6)
-                if(input.length==6) pick(input.toInt(16))
-            },label={Text("十六进制颜色")},prefix={Text("#")},singleLine=true,
-                isError=input.length!=6,modifier=Modifier.fillMaxWidth())
-            if(failed) Text("未能保存颜色，请检查可用空间并重试。",color=colors.error)
         }
     },confirmButton={TextButton(::confirm,enabled=!writing && (!advanced || input.length==6)) { Text("确定") }},
         dismissButton={TextButton(cancel,enabled=!writing) { Text("取消") }})
