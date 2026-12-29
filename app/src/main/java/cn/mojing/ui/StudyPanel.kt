@@ -27,11 +27,14 @@ import java.util.Date
     var audio by remember { mutableStateOf(false) }
     var formulas by remember { mutableStateOf(false) }
     if(audio) { AudioPanel(vm,s,dismiss);return }
-    if(formulas) { FormulaList(vm,dismiss);return }
+    if(formulas) { FormulaList(vm,s,view,dismiss);return }
     var book by remember { mutableStateOf(false) }
     val state by s.state.collectAsStateWithLifecycle()
     if(book) { QuestionBook(vm,s,dismiss);return }
-    fun mode(value:StudyMode,old:StudyItem?=null) { layer.select(value,old);dismiss() }
+    fun mode(value:StudyMode,old:StudyItem?=null) {
+        if(value!=StudyMode.OFF && value!=StudyMode.SKETCH) vm.switchTool()
+        layer.select(value,old);dismiss()
+    }
     val drafts=layer.drafts
     val masks=layer.masks
     AlertDialog(onDismissRequest=dismiss,title={Text("学习工具")},text={
@@ -46,7 +49,7 @@ import java.util.Date
                 }
                 Row {
                     TextButton({mode(StudyMode.MATH)}) {Text("框选公式")}
-                    TextButton({formulas=true}) {Text("本地公式")}
+                    TextButton({formulas=true}) {Text("我的公式")}
                 }
                 Text("草稿 · "+drafts.size+" 笔",style=MaterialTheme.typography.titleMedium)
                 Text("退出学习后恢复正常书写与缩放。草稿保存在工程中，默认不进入图片和 PDF 导出。")
@@ -126,7 +129,7 @@ import java.util.Date
 @Composable internal fun QuestionEditor(vm:Workspace,q:StudyItem,exists:Boolean,dismiss:()->Unit,leave:()->Unit=dismiss,initialEdit:Boolean=true) {
     val scope=rememberCoroutineScope()
     var math by remember { mutableStateOf(false) }
-    if(math) { FormulaEditor(vm,q.copy(id=uid(),kind=FORMULA,title="",answer="",tags="")) {math=false};return }
+    if(math) { FormulaEditor(vm,remember(q.id){q.copy(id=uid(),kind=FORMULA,title="",answer="",tags="")}) {math=false};return }
     var editing by remember(q.id) { mutableStateOf(!exists || initialEdit) }
     var title by remember(q.id) { mutableStateOf(q.title) }
     var category by remember(q.id) { mutableStateOf(q.category) }
